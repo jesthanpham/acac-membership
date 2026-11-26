@@ -64,7 +64,10 @@ export default function MemberHome() {
 
   const live = memberships !== null && user !== null;
   const year = live ? membershipYear(serverNow(offsetMs)) : snapshot?.year;
-  const status = live ? cardStatus(memberships, serverNow(offsetMs)) : snapshot?.status;
+  // A cached "active" card from a past year must not keep saying ACTIVE offline.
+  const snapshotStatus =
+    snapshot?.status === 'active' && snapshot.year !== membershipYear(serverNow(offsetMs)) ? 'expired' : snapshot?.status;
+  const status = live ? cardStatus(memberships, serverNow(offsetMs)) : snapshotStatus;
   const name = live ? user.name : snapshot?.name;
   const photoDataUrl = photoPath ? (dataUrl ?? snapshot?.photoDataUrl ?? null) : null;
   const photoUri = live && !photoPath ? null : (liveUrl ?? snapshot?.photoDataUrl ?? null);

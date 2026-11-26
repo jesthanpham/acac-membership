@@ -59,3 +59,18 @@ test('claimImport is not called for an active member', async () => {
   expect(screen.getByText('ACTIVE')).toBeTruthy();
   expect(claimImport).not.toHaveBeenCalled();
 });
+
+test('an active snapshot from a past year shows Not active offline, no shimmer', async () => {
+  (watchMyMemberships as jest.Mock).mockImplementation(() => () => {});
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-10-15T16:00:00Z'));
+  localStorage.setItem(
+    'acac.card.v1',
+    JSON.stringify({ name: 'Ann', status: 'active', year: '2025-26', photoDataUrl: null, qrValue: 'acac:m:u1', offsetMs: 0, savedAt: 1 }),
+  );
+  await render(<MemberHome />);
+  expect(screen.getByText('Not active')).toBeTruthy();
+  expect(screen.queryByText('ACTIVE')).toBeNull();
+  expect(screen.queryByTestId('shimmer')).toBeNull();
+  jest.useRealTimers();
+});
