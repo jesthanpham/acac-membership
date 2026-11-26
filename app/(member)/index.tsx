@@ -1,14 +1,123 @@
-import { Text, View } from 'react-native';
+import { Link } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { signOutNow, useSession } from '@/auth/useSession';
+import { loadSnapshot, saveSnapshot } from '@/card/cardSnapshot';
+import { MembershipCard } from '@/card/MembershipCard';
+import { useServerClock } from '@/card/useServerClock';
+import { claimImport, watchMyMemberships } from '@/data/memberships';
+import { photoDownloadUrl, urlToDataUrl } from '@/data/photos';
+import { serverNow } from '@/domain/clock';
+import { cardStatus } from '@/domain/cardStatus';
+import { membershipYear } from '@/domain/membershipYear';
+import { encodeMemberQr } from '@/domain/qr';
+import type { MembershipDoc } from '@/types';
 import { Button } from '@/ui/form';
 
-// Placeholder: Task 6 replaces this with the membership card (and keeps Sign out).
+const NO_CARD_MS = 5000;
+const claimedFor = new Set<string>(); // once per app open
+
 export default function MemberHome() {
-  const { user } = useSession();
+  const { user, uid } = useSession();
+  const qrValue = uid ? encodeMemberQr(uid) : null;
+  const [snapshot] = useState(() => {
+    const s = loadSnapshot();
+    return s && s.qrValue === qrValue ? s : null; // never show someone else's cached card
+  });
+  const [memberships, setMemberships] = useState<MembershipDoc[] | null>(null);
+  const [photo, setPhoto] = useState<{ path: string; liveUrl: string | null; dataUrl: string | null } | null>(null);
+  const [slow, setSlow] = useState(false);
+  const offsetMs = useServerClock(snapshot?.offsetMs ?? 0);
+
+  useEffect(() => {
+    if (!uid) return;
+    return watchMyMemberships(uid, setMemberships);
+  }, [uid]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), NO_CARD_MS);
+    return () => clearTimeout(t);
+  }, []);
+
+  const photoPath = user?.photoPath ?? null;
+  useEffect(() => {
+    if (!photoPath) return;
+    let live = true;
+    (async () => {
+      try {
+        const url = await photoDownloadUrl(photoPath);
+        if (!live) return;
+        setPhoto({ path: photoPath, liveUrl: url, dataUrl: null });
+        const data = await urlToDataUrl(url);
+        if (live) setPhoto({ path: photoPath, liveUrl: url, dataUrl: data });
+      } catch {
+        // Offline: the snapshot photo (if any) stays on screen.
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [photoPath]);
+  const current = photo && photo.path === photoPath ? photo : null;
+  const liveUrl = current?.liveUrl ?? null;
+  const dataUrl = current?.dataUrl ?? null;
+
+  const live = memberships !== null && user !== null;
+  const year = live ? membershipYear(serverNow(offsetMs)) : snapshot?.year;
+  const status = live ? cardStatus(memberships, serverNow(offsetMs)) : snapshot?.status;
+  const name = live ? user.name : snapshot?.name;
+  const photoDataUrl = photoPath ? (dataUrl ?? snapshot?.photoDataUrl ?? null) : null;
+  const photoUri = live && !photoPath ? null : (liveUrl ?? snapshot?.photoDataUrl ?? null);
+  const photoPending = live ? !photoPath : !snapshot?.photoDataUrl;
+
+  // Whatever we last saw live is what the card shows next time we're offline.
+  useEffect(() => {
+    if (!live || !status || !year || !qrValue) return;
+    saveSnapshot({ name: user.name, status, year, photoDataUrl, qrValue, offsetMs, savedAt: Date.now() });
+  }, [live, status, year, user?.name, photoDataUrl, qrValue, offsetMs]);
+
+  // A paid list from last year may already cover this member: ask once per open if not active.
+  useEffect(() => {
+    if (!live || !uid || status === 'active' || claimedFor.has(uid)) return;
+    claimedFor.add(uid);
+    claimImport().catch((e) => console.warn('claimImport failed', e));
+  }, [live, uid, status]);
+
+  const card =
+    name && status && year && qrValue ? (
+      <MembershipCard
+        name={name}
+        photoUri={photoUri}
+        status={status}
+        year={year}
+        photoPending={photoPending}
+        qrValue={qrValue}
+        offsetMs={offsetMs}
+      />
+    ) : null;
+
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
-      <Text accessibilityRole="header">{user?.name ?? ''}</Text>
-      <Button secondary label="Sign out" onPress={() => void signOutNow()} />
-    </View>
+    <ScrollView contentContainerStyle={styles.screen}>
+      {card ?? (
+        <Text style={styles.message}>
+          {slow ? 'Connect to the internet once to load your card.' : 'Loading your card…'}
+        </Text>
+      )}
+      <View style={styles.actions}>
+        {card ? (
+          <Link href="/photo" style={styles.link}>
+            Change photo
+          </Link>
+        ) : null}
+        <Button secondary label="Sign out" onPress={() => void signOutNow()} />
+      </View>
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flexGrow: 1, padding: 16, justifyContent: 'center', gap: 20 },
+  message: { fontSize: 20, textAlign: 'center' },
+  actions: { alignItems: 'center', gap: 8, maxWidth: 380, width: '100%', alignSelf: 'center' },
+  link: { color: '#0b57d0', fontSize: 16, paddingVertical: 8 },
+});

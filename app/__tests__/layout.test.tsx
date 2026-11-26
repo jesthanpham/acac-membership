@@ -62,3 +62,11 @@ test('loading keeps (auth) mounted and shows a spinner', async () => {
   expect(screens()).toEqual(['screen:(auth)']);
   expect(screen.getByLabelText('Loading')).toBeTruthy();
 });
+
+test('the layout no longer calls claimImport itself (the card does, when not active)', async () => {
+  const { claimImport } = jest.requireMock('@/data/memberships');
+  claimImport.mockClear();
+  mockSession('signed-in', 'member');
+  await render(<RootLayout />);
+  expect(claimImport).not.toHaveBeenCalled();
+});

@@ -1,5 +1,5 @@
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { ref, uploadBytes } from 'firebase/storage';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { storage } from '@/firebase';
 
 const SIZE = 480;
@@ -32,4 +32,23 @@ export async function uploadPhoto(uid: string, photo: Blob): Promise<string> {
   const path = `photos/${uid}/${Date.now()}.jpg`;
   await uploadBytes(ref(storage, path), photo, { contentType: 'image/jpeg' });
   return path;
+}
+
+export function photoDownloadUrl(path: string): Promise<string> {
+  return getDownloadURL(ref(storage, path));
+}
+
+/** Fetch an image and return it as a data URL (for the offline card). Null if anything fails. */
+export async function urlToDataUrl(url: string): Promise<string | null> {
+  try {
+    const blob = await (await fetch(url)).blob();
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
 }

@@ -1,0 +1,46 @@
+import { installFakeStorage } from './fakeStorage';
+import { loadSnapshot, saveSnapshot, type CardSnapshot } from '../cardSnapshot';
+
+const snap: CardSnapshot = {
+  name: 'Jesthan Pham',
+  status: 'active',
+  year: '2026-27',
+  photoDataUrl: 'data:image/jpeg;base64,AAA',
+  qrValue: 'acac:m:u1',
+  offsetMs: 1234,
+  savedAt: 1000,
+};
+
+const storage = installFakeStorage();
+afterEach(() => {
+  jest.restoreAllMocks();
+  storage.clear();
+});
+
+test('round-trips', () => {
+  saveSnapshot(snap);
+  expect(loadSnapshot()).toEqual(snap);
+});
+
+test('returns null when nothing is saved', () => {
+  expect(loadSnapshot()).toBeNull();
+});
+
+test('returns null when storage throws', () => {
+  jest.spyOn(storage, 'getItem').mockImplementation(() => {
+    throw new Error('denied');
+  });
+  expect(loadSnapshot()).toBeNull();
+});
+
+test('save does not throw when storage throws', () => {
+  jest.spyOn(storage, 'setItem').mockImplementation(() => {
+    throw new Error('quota');
+  });
+  expect(() => saveSnapshot(snap)).not.toThrow();
+});
+
+test('returns null for corrupt data', () => {
+  localStorage.setItem('acac.card.v1', '{nope');
+  expect(loadSnapshot()).toBeNull();
+});

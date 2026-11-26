@@ -1,5 +1,5 @@
 import { createUserWithEmailAndPassword, deleteUser, sendEmailVerification } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { normalizeEmail } from '@/domain/email';
 import { auth, db } from '@/firebase';
 import { uploadPhoto } from './photos';
@@ -60,4 +60,10 @@ const MESSAGES: Record<string, string> = {
 export function authErrorMessage(e: unknown): string {
   const code = (e as { code?: string } | null)?.code;
   return (code && MESSAGES[code]) || 'Something went wrong. Please try again.';
+}
+
+/** Upload a new selfie for exec approval. The card keeps the approved photo until then. */
+export async function submitNewPhoto(uid: string, photo: Blob): Promise<void> {
+  const pendingPhotoPath = await uploadPhoto(uid, photo);
+  await updateDoc(doc(db, 'users', uid), { pendingPhotoPath });
 }

@@ -1,5 +1,7 @@
 import { httpsCallable } from 'firebase/functions';
-import { functions } from '../firebase';
+import { collection, onSnapshot, query, where, type Unsubscribe } from 'firebase/firestore';
+import type { MembershipDoc } from '../types';
+import { db, functions } from '../firebase';
 
 export type ClaimResult = {
   claimed: boolean;
@@ -16,4 +18,22 @@ export async function fetchServerTime(): Promise<number> {
 export async function claimImport(): Promise<ClaimResult> {
   const res = await httpsCallable<void, ClaimResult>(functions, 'claimImportedMembership')();
   return res.data;
+}
+
+/**
+ * Live list of the signed-in member's own memberships. Must be a query on uid: the rules deny a
+ * getDoc of a membership that doesn't exist. An empty result served only from the local cache is
+ * skipped, since it may just mean "offline", not "no membership".
+ */
+export function watchMyMemberships(uid: string, cb: (memberships: MembershipDoc[]) => void): Unsubscribe {
+  const q = query(collection(db, 'memberships'), where('uid', '==', uid));
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (snap.empty && snap.metadata.fromCache) return;
+      cb(snap.docs.map((d) => d.data() as MembershipDoc));
+    },
+    (e) => console.warn('watchMyMemberships failed', e),
+  );
 }
