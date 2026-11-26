@@ -164,8 +164,8 @@ it creates are real; delete them afterwards.) `npm run emulators` on a laptop is
       confirms. The card turns **ACTIVE**.
 - [ ] Door scan: a member shows green **Member price** with their photo. Holding the same phone in front of the
       scanner afterwards does **not** flip to the warning.
-- [ ] Door scan: scanning the same card again (after about 10 seconds) shows the red-orange **Already checked in
-      at …** warning.
+- [ ] Door scan: wait 10 seconds after the result disappears, then scan the same card again. It shows the
+      red-orange **Already checked in at …** warning.
 - [ ] Door scan: a **pending or expired** card shows amber **Not a member: regular price**.
 - [ ] Door scan: a QR code that isn't an ACAC card (a poster, a Wi-Fi code) shows **Not an ACAC card** and
       records nothing.
