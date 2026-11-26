@@ -12,6 +12,7 @@ import { serverNow } from '@/domain/clock';
 import { cardStatus } from '@/domain/cardStatus';
 import { membershipYear } from '@/domain/membershipYear';
 import { encodeMemberQr } from '@/domain/qr';
+import { AddToHomeScreen } from '@/pwa/AddToHomeScreen';
 import type { MembershipDoc } from '@/types';
 import { Button } from '@/ui/form';
 
@@ -118,6 +119,7 @@ export default function MemberHome() {
           {slow ? 'Connect to the internet once to load your card.' : 'Loading your card…'}
         </Text>
       )}
+      {card ? <AddToHomeScreen /> : null}
       <View style={styles.actions}>
         <Link href={"/partners" as Href} style={styles.link}>
           Partners & discounts

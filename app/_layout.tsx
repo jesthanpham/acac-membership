@@ -1,13 +1,17 @@
 import { Tabs } from 'expo-router/js-tabs';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import { gateFor } from '@/auth/gate';
 import { isSigningUp } from '@/auth/signingUp';
 import { StatusOverlay } from '@/auth/StatusOverlay';
 import { useSession } from '@/auth/useSession';
+import { registerServiceWorker } from '@/pwa/registerServiceWorker';
 
 export default function RootLayout() {
   const session = useSession();
   const gate = gateFor(session, isSigningUp());
+
+  useEffect(registerServiceWorker, []);
 
   // The navigator stays mounted while loading so screens keep their state and errors.
   return (

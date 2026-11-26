@@ -39,19 +39,22 @@
     "jest": "^30.5.2",
     "jest-expo": "^58.0.16",
     "react-test-renderer": "^19.3.0",
-    "typescript": "~6.0.3"
+    "sharp": "^0.35.5",
+    "typescript": "~6.0.3",
+    "workbox-cli": "^7.4.1"
   },
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "build:web": "expo export --platform web",
+    "build:web": "expo export --platform web && node scripts/inject-head.mjs && workbox generateSW workbox-config.js",
     "test": "jest",
     "test:rules": "npm --prefix functions run build && firebase emulators:exec --only firestore,storage,functions,auth \"jest -c jest.rules.config.js --runInBand\"",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "emulators": "firebase emulators:start"
+    "emulators": "firebase emulators:start",
+    "icons": "node scripts/make-icons.mjs"
   },
   "private": true
 }
