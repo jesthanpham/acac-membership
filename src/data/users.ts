@@ -46,21 +46,7 @@ export function createAccount({ name, email, password, photo }: CreateAccountInp
   });
 }
 
-const MESSAGES: Record<string, string> = {
-  'auth/email-already-in-use': 'An account with this email already exists. Sign in instead.',
-  'auth/weak-password': 'Use at least 8 characters.',
-  'auth/invalid-email': 'That email address does not look right.',
-  'auth/network-request-failed': 'No connection. Check your internet and try again.',
-  'auth/invalid-credential': 'Wrong email or password.',
-  'auth/wrong-password': 'Wrong email or password.',
-  'auth/user-not-found': 'Wrong email or password.',
-  'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
-};
-
-export function authErrorMessage(e: unknown): string {
-  const code = (e as { code?: string } | null)?.code;
-  return (code && MESSAGES[code]) || 'Something went wrong. Please try again.';
-}
+export { authErrorMessage } from '@/auth/errorMessages';
 
 /** Upload a new selfie for exec approval. The card keeps the approved photo until then. */
 export async function submitNewPhoto(uid: string, photo: Blob): Promise<void> {

@@ -1,12 +1,14 @@
 import { Link, type Href } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { authErrorMessage } from '@/auth/errorMessages';
+import { isEmailVerified, refreshEmailVerified, resendVerificationEmail } from '@/auth/emailVerification';
 import { signOutNow, useSession } from '@/auth/useSession';
 import { loadSnapshot, saveSnapshot } from '@/card/cardSnapshot';
 import { claimedFor, claiming } from '@/card/claimState';
 import { MembershipCard } from '@/card/MembershipCard';
 import { useServerClock } from '@/card/useServerClock';
-import { claimImport, watchMyMemberships } from '@/data/memberships';
+import { claimImport, watchMyMemberships, type ClaimResult } from '@/data/memberships';
 import { photoDownloadUrl, urlToDataUrl } from '@/data/photos';
 import { serverNow } from '@/domain/clock';
 import { cardStatus } from '@/domain/cardStatus';
@@ -14,9 +16,14 @@ import { membershipYear } from '@/domain/membershipYear';
 import { encodeMemberQr } from '@/domain/qr';
 import { AddToHomeScreen } from '@/pwa/AddToHomeScreen';
 import type { MembershipDoc } from '@/types';
-import { Button } from '@/ui/form';
+import { Button, formStyles } from '@/ui/form';
+import { useOnResume } from '@/ui/useOnResume';
 
 const NO_CARD_MS = 5000;
+const RESEND_WAIT_MS = 60_000;
+
+/** A claim answer that will not change by asking again during this open. 'not-verified' and errors will. */
+const claimSettled = (r: ClaimResult) => r.claimed || r.reason === 'not-on-list' || r.reason === 'already-claimed';
 
 export default function MemberHome() {
   const { user, uid } = useSession();
@@ -87,17 +94,71 @@ export default function MemberHome() {
     saveSnapshot({ name: user.name, status, year, photoPath, photoDataUrl, qrValue, offsetMs, savedAt: Date.now() });
   }, [live, status, year, user?.name, photoPath, photoDataUrl, qrValue, offsetMs]);
 
-  // A paid list from last year may already cover this member. Ask once per open, but only on
-  // server-confirmed data, and retry on the next server snapshot if the call fails.
+  const [verified, setVerified] = useState(isEmailVerified);
+  const [claimTick, setClaimTick] = useState(0);
+  const rerunClaim = useRef(false);
+
+  // A paid list from last year may already cover this member. Ask on server-confirmed data, and ask again
+  // (next server snapshot, or after the email is verified) until the answer can't change.
   useEffect(() => {
     if (!live || !uid || serverTick === 0 || status === 'active') return;
-    if (claimedFor.has(uid) || claiming.has(uid)) return;
+    if (claimedFor.has(uid)) return;
+    if (claiming.has(uid)) {
+      rerunClaim.current = true; // e.g. verified while a claim with the old token was in flight
+      return;
+    }
     claiming.add(uid);
     claimImport()
-      .then(() => claimedFor.add(uid))
+      .then((res) => {
+        if (claimSettled(res)) claimedFor.add(uid);
+      })
       .catch((e) => console.warn('claimImport failed', e))
-      .finally(() => claiming.delete(uid));
-  }, [live, uid, status, serverTick]);
+      .finally(() => {
+        claiming.delete(uid);
+        if (rerunClaim.current) {
+          rerunClaim.current = false;
+          setClaimTick((t) => t + 1);
+        }
+      });
+  }, [live, uid, status, serverTick, claimTick]);
+
+  // The verification link is clicked in a mail app or another tab, so re-check on open and on return.
+  const recheckEmail = useCallback(() => {
+    if (!uid || status === 'active') return;
+    if (verified && claimedFor.has(uid)) return;
+    refreshEmailVerified()
+      .then((ok) => {
+        if (!ok) return;
+        setVerified(true);
+        setClaimTick((t) => t + 1);
+      })
+      .catch((e) => console.warn('could not refresh the email status', e));
+  }, [uid, status, verified]);
+  const checkedOnOpen = useRef(false);
+  useEffect(() => {
+    if (checkedOnOpen.current || !uid) return;
+    checkedOnOpen.current = true;
+    if (!isEmailVerified()) recheckEmail();
+  }, [uid, recheckEmail]);
+  useOnResume(recheckEmail);
+
+  const [resend, setResend] = useState<{ note: string | null; waiting: boolean }>({ note: null, waiting: false });
+  const resendTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (resendTimer.current) clearTimeout(resendTimer.current);
+  }, []);
+  const resendEmail = async () => {
+    if (resend.waiting) return;
+    setResend({ note: null, waiting: true });
+    try {
+      await resendVerificationEmail();
+      setResend({ note: 'Sent. Check your inbox, and your spam folder.', waiting: true });
+      resendTimer.current = setTimeout(() => setResend((r) => ({ ...r, waiting: false })), RESEND_WAIT_MS);
+    } catch (e) {
+      setResend({ note: authErrorMessage(e), waiting: false });
+    }
+  };
+  const showVerify = !verified && !!status && status !== 'active';
 
   const card =
     name && status && year && qrValue ? (
@@ -119,6 +180,15 @@ export default function MemberHome() {
           {slow ? 'Connect to the internet once to load your card.' : 'Loading your card…'}
         </Text>
       )}
+      {showVerify ? (
+        <View style={styles.verify}>
+          <Text style={styles.verifyText}>
+            Check your inbox to confirm your email. If you paid last year&apos;s list, your card activates automatically.
+          </Text>
+          <Button secondary label="Resend email" disabled={resend.waiting} onPress={() => void resendEmail()} />
+          {resend.note ? <Text style={resend.waiting ? styles.verifyNote : formStyles.error}>{resend.note}</Text> : null}
+        </View>
+      ) : null}
       {card ? <AddToHomeScreen /> : null}
       <View style={styles.actions}>
         <Link href={"/partners" as Href} style={styles.link}>
@@ -140,4 +210,7 @@ const styles = StyleSheet.create({
   message: { fontSize: 20, textAlign: 'center' },
   actions: { alignItems: 'center', gap: 8, maxWidth: 380, width: '100%', alignSelf: 'center' },
   link: { color: '#0b57d0', fontSize: 16, paddingVertical: 8 },
+  verify: { gap: 8, maxWidth: 380, width: '100%', alignSelf: 'center' },
+  verifyText: { fontSize: 16, textAlign: 'center' },
+  verifyNote: { fontSize: 15, textAlign: 'center', color: '#1b5e20' },
 });
