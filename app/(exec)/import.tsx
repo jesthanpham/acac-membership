@@ -1,0 +1,101 @@
+import { useRouter } from 'expo-router';
+import * as DocumentPicker from 'expo-document-picker';
+import { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { importMembers } from '@/data/imports';
+import { parseMemberCsv } from '@/domain/csv';
+import { formatYear, membershipYear } from '@/domain/membershipYear';
+import { Button, Field, formStyles } from '@/ui/form';
+
+const PREVIEW_ROWS = 10;
+
+export default function ImportScreen() {
+  const router = useRouter();
+  const year = membershipYear(new Date());
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ added: number; skipped: number } | null>(null);
+  const parsed = useMemo(() => (text.trim() ? parseMemberCsv(text) : { rows: [], errors: [] }), [text]);
+  const n = parsed.rows.length;
+
+  const pick = async () => {
+    setError(null);
+    try {
+      const res = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'text/plain'], copyToCacheDirectory: true });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      const content = asset.file ? await asset.file.text() : await (await fetch(asset.uri)).text();
+      setResult(null);
+      setText(content);
+    } catch {
+      setError('Could not read that file.');
+    }
+  };
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await importMembers(parsed.rows, year));
+      setText('');
+    } catch {
+      setError('Import failed. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.screen}>
+      <Button label="Back to members" secondary onPress={() => router.back()} />
+      <Text style={formStyles.heading} accessibilityRole="header">Import list</Text>
+      <Text style={styles.note}>Importing for {formatYear(year)}</Text>
+      <Text style={styles.note}>CSV with name and email columns. People on the list are activated when they sign up with that email.</Text>
+      <Button label="Choose CSV file" secondary onPress={pick} />
+      <Field
+        value={text}
+        onChangeText={(t) => {
+          setResult(null);
+          setText(t);
+        }}
+        placeholder="Paste CSV here (name,email)"
+        multiline
+        numberOfLines={6}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={styles.area}
+      />
+      {text.trim() ? (
+        <View style={styles.block}>
+          <Text style={styles.count}>{n === 1 ? '1 member ready to import' : `${n} members ready to import`}</Text>
+          {parsed.errors.length ? (
+            <View style={styles.block}>
+              <Text style={styles.errorHead}>{parsed.errors.length === 1 ? '1 problem (skipped)' : `${parsed.errors.length} problems (skipped)`}</Text>
+              {parsed.errors.map((e, i) => (
+                <Text key={i} style={formStyles.error}>Line {e.line}: {e.message}</Text>
+              ))}
+            </View>
+          ) : null}
+          {parsed.rows.slice(0, PREVIEW_ROWS).map((r) => (
+            <Text key={r.email} style={styles.row}>{r.name} · {r.email}</Text>
+          ))}
+          {n > PREVIEW_ROWS ? <Text style={styles.note}>…and {n - PREVIEW_ROWS} more</Text> : null}
+        </View>
+      ) : null}
+      {error ? <Text style={formStyles.error}>{error}</Text> : null}
+      {result ? <Text style={formStyles.info}>Added {result.added} · Skipped {result.skipped} (already imported)</Text> : null}
+      <Button label="Import" disabled={busy || n === 0} onPress={run} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: 16, gap: 12, maxWidth: 520, width: '100%', alignSelf: 'center' },
+  note: { fontSize: 15, color: '#555' },
+  area: { minHeight: 120, textAlignVertical: 'top' },
+  block: { gap: 4 },
+  count: { fontSize: 18, fontWeight: '700' },
+  errorHead: { fontSize: 16, fontWeight: '600', color: '#b00020' },
+  row: { fontSize: 15 },
+});

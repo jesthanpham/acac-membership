@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
 import { approvePhoto, getMembership, getUser, markPaid, setRole } from '@/data/memberships';
+import { linkImport, searchImports, type ImportRow } from '@/data/imports';
 import { photoDownloadUrl } from '@/data/photos';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
 import type { MembershipDoc, PaymentMethod, UserDoc } from '@/types';
-import { Button, formStyles } from '@/ui/form';
+import { Button, Field, formStyles } from '@/ui/form';
 
 const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'cash', etransfer: 'e-transfer', imported: 'imported' };
 
@@ -21,6 +22,10 @@ export default function MemberDetail() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmRole, setConfirmRole] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [linkQ, setLinkQ] = useState('');
+  const [linkRows, setLinkRows] = useState<ImportRow[]>([]);
+  const [linkPick, setLinkPick] = useState<ImportRow | null>(null);
   const year = membershipYear(new Date());
 
   const load = useCallback(async (): Promise<'paid' | 'unpaid' | 'error'> => {
@@ -43,6 +48,43 @@ export default function MemberDetail() {
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
+
+  useEffect(() => {
+    if (!linking) return;
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const rows = await searchImports(linkQ);
+        if (!cancelled) setLinkRows(rows);
+      } catch {
+        if (!cancelled) setError('Could not search the imported list.');
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [linking, linkQ]);
+
+  const doLink = async (row: ImportRow) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await linkImport(row.email, uid, execUid!);
+      setLinking(false);
+      setLinkPick(null);
+      setLinkQ('');
+      await load();
+    } catch (e) {
+      setLinkPick(null);
+      const msg = e instanceof Error ? e.message : '';
+      const known = ['Already linked', 'Not on the imported list', 'Already paid for this year', 'That list entry is for a different year'];
+      // Reload first (it clears the error), then show why the link failed.
+      if ((await load()) !== 'error') setError(known.includes(msg) ? msg : 'That did not work. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const act = async (fn: () => Promise<void>, payment = false) => {
     setBusy(true);
@@ -94,6 +136,30 @@ export default function MemberDetail() {
         <>
           <Button label="Paid · cash" disabled={busy} onPress={() => act(() => markPaid(uid, 'cash', execUid!), true)} />
           <Button label="Paid · e-transfer" disabled={busy} onPress={() => act(() => markPaid(uid, 'etransfer', execUid!), true)} />
+          {linking ? (
+            <View style={styles.confirm}>
+              <Field value={linkQ} onChangeText={setLinkQ} placeholder="Search imported email" autoCapitalize="none" autoCorrect={false} />
+              {linkPick ? (
+                <>
+                  <Text style={styles.confirmText}>Link {member.name} to {linkPick.name} ({linkPick.email})?</Text>
+                  <Button label="Confirm link" disabled={busy} onPress={() => doLink(linkPick)} />
+                  <Button label="Cancel" secondary onPress={() => setLinkPick(null)} />
+                </>
+              ) : (
+                <>
+                  {linkRows.map((r) => (
+                    <Pressable key={r.email} accessibilityRole="button" style={styles.linkRow} onPress={() => setLinkPick(r)}>
+                      <Text style={styles.confirmText}>{r.name} · {r.email}</Text>
+                    </Pressable>
+                  ))}
+                  {linkQ.trim() && !linkRows.length ? <Text style={styles.email}>No unclaimed matches.</Text> : null}
+                  <Button label="Close" secondary onPress={() => setLinking(false)} />
+                </>
+              )}
+            </View>
+          ) : (
+            <Button label="Link to imported member" secondary disabled={busy} onPress={() => setLinking(true)} />
+          )}
         </>
       )}
       {member.pendingPhotoPath ? <Button label="Approve photo" secondary disabled={busy} onPress={() => act(() => approvePhoto(uid))} /> : null}
@@ -130,5 +196,6 @@ const styles = StyleSheet.create({
   pending: { color: '#b26a00' },
   paid: { fontSize: 18, fontWeight: '600' },
   confirm: { gap: 8 },
+  linkRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#bbb' },
   confirmText: { fontSize: 17 },
 });

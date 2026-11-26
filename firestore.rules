@@ -48,7 +48,7 @@ service cloud.firestore {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isExec());
 
       allow create: if isExec()
-        && request.resource.data.method in ['cash', 'etransfer']
+        && request.resource.data.method in ['cash', 'etransfer', 'imported']
         && request.resource.data.markedBy == request.auth.uid
         && membershipId == request.resource.data.year + '_' + request.resource.data.uid;
     }

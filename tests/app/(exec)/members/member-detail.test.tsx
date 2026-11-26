@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { approvePhoto, getMembership, getUser, listPhotosWaiting, markPaid, searchMembers, setRole } from '@/data/memberships';
+import { linkImport, searchImports } from '@/data/imports';
 import { membershipYear } from '@/domain/membershipYear';
 import MemberDetail from '../../../../app/(exec)/members/[uid]';
 import Members from '../../../../app/(exec)/members/index';
@@ -10,6 +11,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { role: 'exec' } }) }));
 jest.mock('@/data/photos', () => ({ photoDownloadUrl: jest.fn(async (p: string) => `https://x/${p}`) }));
+jest.mock('@/data/imports', () => ({ linkImport: jest.fn(async () => {}), searchImports: jest.fn(async () => []) }));
 jest.mock('@/data/memberships', () => ({
   getUser: jest.fn(),
   getMembership: jest.fn(),
@@ -100,4 +102,40 @@ test('a failed reload after a payment error keeps the load error, not the generi
   await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
   expect(await screen.findByText('Could not load this member. Check your connection.')).toBeTruthy();
   expect(screen.queryByText('That did not work. Try again.')).toBeNull();
+});
+
+test('Link to imported member searches, confirms, links, then shows paid · imported', async () => {
+  (searchImports as jest.Mock).mockResolvedValue([{ name: 'Ann Lee', email: 'ann@old.ca', year, claimedBy: null }]);
+  await render(<MemberDetail />);
+  await screen.findByText('Ann');
+  await act(async () => fireEvent.press(screen.getByText('Link to imported member')));
+  await act(async () => fireEvent.changeText(screen.getByPlaceholderText('Search imported email'), 'ann'));
+  await act(async () => new Promise((r) => setTimeout(r, 300)));
+  await act(async () => fireEvent.press(screen.getByText('Ann Lee · ann@old.ca')));
+  expect(linkImport).not.toHaveBeenCalled();
+  (getMembership as jest.Mock).mockResolvedValue({ method: 'imported', year });
+  await act(async () => fireEvent.press(screen.getByText('Confirm link')));
+  expect(linkImport).toHaveBeenCalledWith('ann@old.ca', 'u1', 'exec1');
+  expect(await screen.findByText(`Paid for ${year.replace('-', '–')} · imported`)).toBeTruthy();
+  expect(screen.queryByText('Link to imported member')).toBeNull();
+});
+
+test('a link failure shows its message', async () => {
+  (searchImports as jest.Mock).mockResolvedValue([{ name: 'Ann Lee', email: 'ann@old.ca', year, claimedBy: null }]);
+  (linkImport as jest.Mock).mockRejectedValueOnce(new Error('Already linked'));
+  await render(<MemberDetail />);
+  await screen.findByText('Ann');
+  await act(async () => fireEvent.press(screen.getByText('Link to imported member')));
+  await act(async () => fireEvent.changeText(screen.getByPlaceholderText('Search imported email'), 'ann'));
+  await act(async () => new Promise((r) => setTimeout(r, 300)));
+  await act(async () => fireEvent.press(screen.getByText('Ann Lee · ann@old.ca')));
+  await act(async () => fireEvent.press(screen.getByText('Confirm link')));
+  expect(await screen.findByText('Already linked')).toBeTruthy();
+});
+
+test('no link button once paid', async () => {
+  (getMembership as jest.Mock).mockResolvedValue({ method: 'cash', year });
+  await render(<MemberDetail />);
+  await screen.findByText('Ann');
+  expect(screen.queryByText('Link to imported member')).toBeNull();
 });

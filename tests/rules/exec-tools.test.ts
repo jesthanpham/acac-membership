@@ -12,6 +12,7 @@ jest.mock('../../src/firebase', () => ({
   functions: {},
 }));
 import { approvePhoto, getMembership, markPaid, searchMembers, setRole } from '../../src/data/memberships';
+import { importMembers, linkImport, searchImports } from '../../src/data/imports';
 import { membershipYear } from '../../src/domain/membershipYear';
 
 let env: RulesTestEnvironment;
@@ -71,5 +72,29 @@ describe('exec tools against the rules', () => {
   it('searchMembers matches name or email prefix', async () => {
     expect((await searchMembers('al')).map((u) => u.uid)).toEqual(['alice', 'carol']);
     expect((await searchMembers('bob@')).map((u) => u.uid)).toEqual(['bob']);
+  });
+});
+
+describe('import tools against the rules', () => {
+  it('importMembers writes new entries and skips existing ones', async () => {
+    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }], year)).toEqual({ added: 1, skipped: 0 });
+    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }, { name: 'Zoe', email: 'zoe@x.ca' }], year)).toEqual({ added: 1, skipped: 1 });
+    expect((await searchImports('z')).map((r) => r.email)).toEqual(['zed@x.ca', 'zoe@x.ca']);
+  });
+  it('linkImport creates the imported membership and claims the entry, once', async () => {
+    await importMembers([{ name: 'Alan', email: 'alan@x.ca' }], year);
+    await assertSucceeds(linkImport('Alan@x.ca', 'alice', 'exec1'));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const m = (await getDoc(doc(ctx.firestore(), `memberships/${year}_alice`))).data()!;
+      expect(m).toMatchObject({ uid: 'alice', year, method: 'imported', markedBy: 'exec1' });
+      expect((await getDoc(doc(ctx.firestore(), 'importedMembers/alan@x.ca'))).data()!.claimedBy).toBe('alice');
+    });
+    await expect(linkImport('alan@x.ca', 'bob', 'exec1')).rejects.toThrow('Already linked');
+    expect(await searchImports('alan')).toEqual([]);
+  });
+  it('linkImport refuses a member who already paid', async () => {
+    await importMembers([{ name: 'Al', email: 'al@x.ca' }], year);
+    await markPaid('alice', 'cash', 'exec1');
+    await expect(linkImport('al@x.ca', 'alice', 'exec1')).rejects.toThrow('Already paid for this year');
   });
 });

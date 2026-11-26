@@ -148,8 +148,15 @@ describe('memberships', () => {
     await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol')));
     await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2026-27_dave'), m('dave', { method: 'etransfer' })));
   });
-  it('exec cannot create imported from client', async () => {
+  it('exec can create imported when markedBy is their own uid', async () => {
+    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { method: 'imported' })));
+  });
+  it('exec cannot create imported with null or another exec as markedBy', async () => {
     await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { method: 'imported', markedBy: null })));
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { method: 'imported', markedBy: 'exec2' })));
+  });
+  it('member cannot create an imported membership', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'memberships/2026-27_carol'), m('carol', { method: 'imported', markedBy: 'carol' })));
   });
   it('exec must set markedBy to own uid', async () => {
     await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { markedBy: 'exec2' })));

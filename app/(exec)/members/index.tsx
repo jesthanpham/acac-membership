@@ -41,6 +41,7 @@ export default function Members() {
     <View style={styles.screen}>
       <Text style={styles.heading} accessibilityRole="header">Members</Text>
       <Button label="Scan QR" onPress={() => router.push('/scan-member' as Href)} />
+      <Button label="Import list" secondary onPress={() => router.push('/import' as Href)} />
       <Field
         value={q}
         onChangeText={(t) => {
