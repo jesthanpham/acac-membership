@@ -79,3 +79,15 @@ test('Photos waiting filter lists only members with pending photos', async () =>
   expect(await screen.findByText('Pat')).toBeTruthy();
   expect(searchMembers).not.toHaveBeenCalled();
 });
+
+test('a markPaid rejection reloads and shows the already-paid state with a message', async () => {
+  await render(<MemberDetail />);
+  await screen.findByText('Ann');
+  (markPaid as jest.Mock).mockRejectedValueOnce(new Error('permission-denied'));
+  (getMembership as jest.Mock).mockResolvedValue({ method: 'cash', year });
+  await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+  expect(await screen.findByText('Already marked paid by another exec.')).toBeTruthy();
+  expect(screen.getByText('ACTIVE')).toBeTruthy();
+  expect(screen.queryByText('Paid · cash')).toBeNull();
+  expect(screen.queryByText('That did not work. Try again.')).toBeNull();
+});

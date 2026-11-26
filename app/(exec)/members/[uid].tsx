@@ -23,7 +23,7 @@ export default function MemberDetail() {
   const [confirmRole, setConfirmRole] = useState(false);
   const year = membershipYear(new Date());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const [u, m] = await Promise.all([getUser(uid), getMembership(uid, year)]);
       setMember(u);
@@ -31,8 +31,10 @@ export default function MemberDetail() {
       const path = u?.pendingPhotoPath ?? u?.photoPath ?? null;
       setPhotoUrl(path ? await photoDownloadUrl(path).catch(() => null) : null);
       setError(null);
+      return m !== null;
     } catch {
       setError('Could not load this member. Check your connection.');
+      return false;
     } finally {
       setLoaded(true);
     }
@@ -42,14 +44,16 @@ export default function MemberDetail() {
     void Promise.resolve().then(load);
   }, [load]);
 
-  const act = async (fn: () => Promise<void>) => {
+  const act = async (fn: () => Promise<void>, payment = false) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
       await load();
     } catch {
-      setError('That did not work. Try again.');
+      // Reload either way: another exec (or a double tap) may already have recorded the payment.
+      const paid = await load();
+      setError(payment && paid ? 'Already marked paid by another exec.' : 'That did not work. Try again.');
     } finally {
       setBusy(false);
     }
@@ -87,8 +91,8 @@ export default function MemberDetail() {
         </Text>
       ) : (
         <>
-          <Button label="Paid · cash" disabled={busy} onPress={() => act(() => markPaid(uid, 'cash', execUid!))} />
-          <Button label="Paid · e-transfer" disabled={busy} onPress={() => act(() => markPaid(uid, 'etransfer', execUid!))} />
+          <Button label="Paid · cash" disabled={busy} onPress={() => act(() => markPaid(uid, 'cash', execUid!), true)} />
+          <Button label="Paid · e-transfer" disabled={busy} onPress={() => act(() => markPaid(uid, 'etransfer', execUid!), true)} />
         </>
       )}
       {member.pendingPhotoPath ? <Button label="Approve photo" secondary disabled={busy} onPress={() => act(() => approvePhoto(uid))} /> : null}
