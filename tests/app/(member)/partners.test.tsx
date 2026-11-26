@@ -53,3 +53,10 @@ test('no empty state while loading', async () => {
   await render(<Partners />);
   expect(screen.queryByText('No partners yet.')).toBeNull();
 });
+
+test('renders no link for a non-http(s) url from legacy data', async () => {
+  set([p('Evil', { url: 'javascript:alert(1)' }), p('Ftp', { url: 'ftp://x.ca' })]);
+  await render(<Partners />);
+  expect(screen.queryByText('Visit website')).toBeNull();
+  expect(screen.getByText('Evil')).toBeTruthy();
+});

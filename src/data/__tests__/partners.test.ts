@@ -1,5 +1,6 @@
-import { addDoc, updateDoc } from 'firebase/firestore';
-import { groupByCategory, normalizeUrl, savePartner, setPartnerHidden } from '../partners';
+import { renderHook } from '@testing-library/react-native';
+import { addDoc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
+import { groupByCategory, normalizeUrl, savePartner, setPartnerHidden, usePartnersState } from '../partners';
 
 jest.mock('../../firebase', () => ({ db: {} }));
 jest.mock('firebase/firestore', () => ({
@@ -59,4 +60,16 @@ test('with an id it updates and keeps sortOrder/hidden unless given', async () =
 test('setPartnerHidden updates the flag', async () => {
   await setPartnerHidden('p1', true);
   expect(updateDoc).toHaveBeenCalledWith({ n: 'partners', id: 'p1' }, { hidden: true });
+});
+
+test('usePartnersState(false) filters hidden in the query; true does not', async () => {
+  (onSnapshot as jest.Mock).mockReturnValue(() => {});
+  await renderHook(() => usePartnersState(false));
+  expect(where).toHaveBeenCalledWith('hidden', '==', false);
+  expect(query).toHaveBeenCalledTimes(1);
+  expect((query as jest.Mock).mock.calls[0]).toHaveLength(2);
+  jest.clearAllMocks();
+  (onSnapshot as jest.Mock).mockReturnValue(() => {});
+  await renderHook(() => usePartnersState(true));
+  expect(where).not.toHaveBeenCalled();
 });

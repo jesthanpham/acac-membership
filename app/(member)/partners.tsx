@@ -18,7 +18,7 @@ export default function Partners() {
               <Text style={styles.name}>{p.name}</Text>
               <Text style={styles.discount}>{p.discount}</Text>
               {p.address ? <Text style={styles.address}>{p.address}</Text> : null}
-              {p.url ? (
+              {p.url && /^https?:\/\//i.test(p.url) ? (
                 <Text
                   style={styles.link}
                   accessibilityRole="link"

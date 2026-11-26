@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { savePartner, setPartnerHidden, usePartnersState } from '@/data/partners';
-import ExecPartners from '../../../app/(exec)/partners';
+import ExecPartners from '../../../app/(exec)/manage-partners';
 
 jest.mock('@/firebase', () => ({ db: {} }));
 jest.mock('@/data/partners', () => ({
