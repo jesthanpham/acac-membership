@@ -1,0 +1,106 @@
+import { act, renderHook } from '@testing-library/react-native';
+import { MISSING_DOC_GRACE_MS, RETRY_BASE_MS, useSession } from '../useSession';
+import { whileSigningUp } from '../signingUp';
+
+type SnapCb = (s: unknown) => void;
+type ErrCb = (e: unknown) => void;
+let authCb: (u: { uid: string } | null) => void;
+let mockSnaps: { next: SnapCb; err: ErrCb; unsub: jest.Mock }[];
+
+jest.mock('@/firebase', () => ({ auth: {}, db: {} }));
+jest.mock('firebase/auth', () => ({
+  onAuthStateChanged: jest.fn((_a: unknown, cb: typeof authCb) => {
+    authCb = cb;
+    return jest.fn();
+  }),
+  signOut: jest.fn(),
+}));
+jest.mock('firebase/firestore', () => ({
+  doc: jest.fn(() => ({})),
+  onSnapshot: jest.fn((_ref: unknown, _opts: unknown, next: SnapCb, err: ErrCb) => {
+    const unsub = jest.fn();
+    mockSnaps.push({ next, err, unsub });
+    return unsub;
+  }),
+}));
+
+const snap = (exists: boolean, fromCache: boolean) => ({
+  exists: () => exists,
+  data: () => ({ name: 'Ada', role: 'member' }),
+  metadata: { fromCache },
+});
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  mockSnaps = [];
+});
+afterEach(() => jest.useRealTimers());
+
+async function signedIn() {
+  const hook = await renderHook(() => useSession());
+  await act(async () => authCb({ uid: 'u1' }));
+  return hook;
+}
+
+test('signed out when no auth user', async () => {
+  const hook = await renderHook(() => useSession());
+  expect(hook.result.current.status).toBe('loading');
+  await act(async () => authCb(null));
+  expect(hook.result.current.status).toBe('signed-out');
+});
+
+test('doc present -> signed-in', async () => {
+  const hook = await signedIn();
+  await act(async () => mockSnaps[0].next(snap(true, false)));
+  expect(hook.result.current).toMatchObject({ status: 'signed-in', uid: 'u1' });
+});
+
+test('doc missing from the server -> needs-profile after the grace period', async () => {
+  const hook = await signedIn();
+  await act(async () => mockSnaps[0].next(snap(false, false)));
+  expect(hook.result.current.status).toBe('loading');
+  await act(async () => jest.advanceTimersByTime(MISSING_DOC_GRACE_MS + 1));
+  expect(hook.result.current).toMatchObject({ status: 'needs-profile', uid: 'u1' });
+});
+
+test('doc appearing during the grace period wins', async () => {
+  const hook = await signedIn();
+  await act(async () => mockSnaps[0].next(snap(false, false)));
+  await act(async () => mockSnaps[0].next(snap(true, false)));
+  await act(async () => jest.advanceTimersByTime(MISSING_DOC_GRACE_MS * 2));
+  expect(hook.result.current.status).toBe('signed-in');
+});
+
+test('doc missing only from cache stays loading forever', async () => {
+  const hook = await signedIn();
+  await act(async () => mockSnaps[0].next(snap(false, true)));
+  await act(async () => jest.advanceTimersByTime(60000));
+  expect(hook.result.current.status).toBe('loading');
+});
+
+test('no needs-profile while createAccount is running', async () => {
+  const hook = await signedIn();
+  let release!: () => void;
+  const pending = whileSigningUp(() => new Promise<void>((r) => (release = r)));
+  await act(async () => mockSnaps[0].next(snap(false, false)));
+  await act(async () => jest.advanceTimersByTime(MISSING_DOC_GRACE_MS + 1));
+  expect(hook.result.current.status).toBe('loading');
+  release();
+  await act(async () => {
+    await pending;
+  });
+});
+
+test('snapshot error -> error state with backoff retry, never signed-out', async () => {
+  const hook = await signedIn();
+  await act(async () => mockSnaps[0].err(new Error('denied')));
+  expect(hook.result.current).toMatchObject({ status: 'error', uid: 'u1' });
+  await act(async () => jest.advanceTimersByTime(RETRY_BASE_MS));
+  expect(mockSnaps).toHaveLength(2);
+  await act(async () => mockSnaps[1].err(new Error('again')));
+  expect(hook.result.current.status).toBe('error');
+  await act(async () => jest.advanceTimersByTime(RETRY_BASE_MS * 2));
+  expect(mockSnaps).toHaveLength(3);
+  await act(async () => mockSnaps[2].next(snap(true, false)));
+  expect(hook.result.current.status).toBe('signed-in');
+});

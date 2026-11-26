@@ -1,62 +1,89 @@
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { auth, db } from '@/firebase';
 import type { UserDoc } from '@/types';
+import { isSigningUp, subscribeSigningUp } from './signingUp';
 
-export type Session = {
-  status: 'loading' | 'signed-out' | 'signed-in';
-  user: UserDoc | null;
-  uid: string | null;
-};
+export type SessionStatus = 'loading' | 'signed-out' | 'signed-in' | 'needs-profile' | 'error';
+export type Session = { status: SessionStatus; user: UserDoc | null; uid: string | null };
 
-/** How long to wait for users/{uid} to appear right after sign-up before giving up. */
-const MISSING_DOC_GRACE_MS = 5000;
+/** After the server confirms users/{uid} is missing, wait this long before declaring needs-profile. */
+export const MISSING_DOC_GRACE_MS = 3000;
+export const RETRY_BASE_MS = 1000;
+export const RETRY_MAX_MS = 15000;
+
+export const signOutNow = () => signOut(auth);
 
 export function useSession(): Session {
   const [session, setSession] = useState<Session>({ status: 'loading', user: null, uid: null });
+  const signingUp = useSyncExternalStore(subscribeSigningUp, isSigningUp);
 
   useEffect(() => {
     let unsubDoc: (() => void) | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const clear = () => {
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const stopDoc = () => {
       unsubDoc?.();
       unsubDoc = null;
-      if (timer) clearTimeout(timer);
-      timer = null;
+      if (graceTimer) clearTimeout(graceTimer);
+      if (retryTimer) clearTimeout(retryTimer);
+      graceTimer = retryTimer = null;
+    };
+
+    const watch = (uid: string) => {
+      unsubDoc = onSnapshot(
+        doc(db, 'users', uid),
+        { includeMetadataChanges: true },
+        (snap) => {
+          attempt = 0;
+          if (snap.exists()) {
+            if (graceTimer) clearTimeout(graceTimer);
+            graceTimer = null;
+            setSession({ status: 'signed-in', user: snap.data() as UserDoc, uid });
+          } else if (snap.metadata.fromCache) {
+            // Missing only from the local cache (slow or offline): keep waiting.
+            if (!graceTimer) setSession({ status: 'loading', user: null, uid });
+          } else if (!graceTimer) {
+            graceTimer = setTimeout(
+              () => setSession({ status: 'needs-profile', user: null, uid }),
+              MISSING_DOC_GRACE_MS,
+            );
+          }
+        },
+        () => {
+          unsubDoc?.();
+          unsubDoc = null;
+          if (graceTimer) clearTimeout(graceTimer);
+          graceTimer = null;
+          setSession({ status: 'error', user: null, uid });
+          const delay = Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_MAX_MS);
+          attempt++;
+          retryTimer = setTimeout(() => watch(uid), delay);
+        },
+      );
     };
 
     const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
-      clear();
+      stopDoc();
+      attempt = 0;
       if (!fbUser) {
         setSession({ status: 'signed-out', user: null, uid: null });
         return;
       }
       setSession({ status: 'loading', user: null, uid: fbUser.uid });
-      unsubDoc = onSnapshot(
-        doc(db, 'users', fbUser.uid),
-        (snap) => {
-          if (snap.exists()) {
-            if (timer) clearTimeout(timer);
-            timer = null;
-            setSession({ status: 'signed-in', user: snap.data() as UserDoc, uid: fbUser.uid });
-          } else if (!timer) {
-            // Doc is written just after the account is created; stay in loading for a moment.
-            timer = setTimeout(
-              () => setSession({ status: 'signed-out', user: null, uid: fbUser.uid }),
-              MISSING_DOC_GRACE_MS,
-            );
-          }
-        },
-        () => setSession({ status: 'signed-out', user: null, uid: null }),
-      );
+      watch(fbUser.uid);
     });
 
     return () => {
-      clear();
+      stopDoc();
       unsubAuth();
     };
   }, []);
 
+  // Mid sign-up the profile doesn't exist yet by design.
+  if (signingUp && session.status === 'needs-profile') return { ...session, status: 'loading' };
   return session;
 }

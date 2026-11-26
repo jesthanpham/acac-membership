@@ -1,33 +1,49 @@
-import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
+import { createUserWithEmailAndPassword, deleteUser, sendEmailVerification } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { normalizeEmail } from '@/domain/email';
 import { auth, db } from '@/firebase';
-import { claimImport } from './memberships';
 import { uploadPhoto } from './photos';
+import { whileSigningUp } from '@/auth/signingUp';
 
 export type CreateAccountInput = { name: string; email: string; password: string; photo: Blob };
 
-export async function createAccount({ name, email, password, photo }: CreateAccountInput): Promise<void> {
-  const cleanEmail = normalizeEmail(email);
-  const cleanName = name.trim();
-  const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-  const uid = cred.user.uid;
-  const pendingPhotoPath = await uploadPhoto(uid, photo);
-  await setDoc(doc(db, 'users', uid), {
-    name: cleanName,
-    searchName: cleanName.toLowerCase(),
-    email: cleanEmail,
+/** Upload the selfie and write users/{uid}. Shared by sign-up and "Finish setting up". */
+export async function saveProfile(input: { uid: string; name: string; email: string; photo: Blob }): Promise<void> {
+  const name = input.name.trim();
+  const pendingPhotoPath = await uploadPhoto(input.uid, input.photo);
+  await setDoc(doc(db, 'users', input.uid), {
+    name,
+    searchName: name.toLowerCase(),
+    email: normalizeEmail(input.email),
     role: 'member',
     photoPath: null,
     pendingPhotoPath,
     createdAt: serverTimestamp(),
   });
-  await sendEmailVerification(cred.user);
-  try {
-    await claimImport();
-  } catch (e) {
-    console.warn('claimImport failed after sign-up', e);
-  }
+}
+
+export function createAccount({ name, email, password, photo }: CreateAccountInput): Promise<void> {
+  return whileSigningUp(async () => {
+    const cleanEmail = normalizeEmail(email);
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+    try {
+      await saveProfile({ uid: cred.user.uid, name, email: cleanEmail, photo });
+    } catch (e) {
+      // Don't strand a half-made account: remove it so the student can just tap Create account again.
+      try {
+        await deleteUser(auth.currentUser ?? cred.user);
+      } catch (delErr) {
+        console.warn('could not remove partial account', delErr);
+      }
+      throw e;
+    }
+    // The account is complete; a failed verification email must not undo it.
+    try {
+      await sendEmailVerification(cred.user);
+    } catch (e) {
+      console.warn('sendEmailVerification failed', e);
+    }
+  });
 }
 
 const MESSAGES: Record<string, string> = {

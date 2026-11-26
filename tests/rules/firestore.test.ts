@@ -232,3 +232,13 @@ describe('everything else', () => {
     await assertFails(setDoc(doc(as('exec1'), 'secrets/x'), { a: 1 }));
   });
 });
+
+describe('own profile before it exists', () => {
+  it('a signed-in user can getDoc their own nonexistent users doc', async () => {
+    const snap = await assertSucceeds(getDoc(doc(as('carol'), 'users/carol')));
+    expect(snap.exists()).toBe(false);
+  });
+  it('but not someone else\'s nonexistent doc', async () => {
+    await assertFails(getDoc(doc(as('carol'), 'users/dave')));
+  });
+});

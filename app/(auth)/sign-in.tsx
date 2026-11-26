@@ -20,6 +20,7 @@ export default function SignIn() {
       await signInWithEmailAndPassword(auth, normalizeEmail(email), password);
     } catch (e) {
       setError(authErrorMessage(e));
+    } finally {
       setBusy(false);
     }
   }
