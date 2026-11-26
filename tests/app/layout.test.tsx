@@ -4,7 +4,12 @@ import { signOutNow, useSession } from '@/auth/useSession';
 import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import RootLayout from '../../app/_layout';
 
-jest.mock('@/auth/useSession');
+// The session itself is tested in src/auth/__tests__/useSession.test.ts; here it is driven directly.
+jest.mock('@/auth/useSession', () => ({
+  SessionProvider: ({ children }: { children: React.ReactNode }) => children,
+  useSession: jest.fn(),
+  signOutNow: jest.fn(),
+}));
 jest.mock('@/data/memberships', () => ({ claimImport: jest.fn(async () => ({ claimed: false })) }));
 jest.mock('@/firebase', () => ({ auth: {}, db: {} }));
 jest.mock('expo-router/js-tabs', () => {

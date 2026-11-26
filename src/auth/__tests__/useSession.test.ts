@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { signOut } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { installFakeStorage } from '@/card/__tests__/fakeStorage';
-import { MISSING_DOC_GRACE_MS, RETRY_BASE_MS, signOutNow, useSession } from '../useSession';
+import { MISSING_DOC_GRACE_MS, RETRY_BASE_MS, SessionProvider, signOutNow, useSession } from '../useSession';
 import { whileSigningUp } from '../signingUp';
 
 type SnapCb = (s: unknown) => void;
@@ -33,19 +33,23 @@ const snap = (exists: boolean, fromCache: boolean) => ({
 });
 
 beforeEach(() => {
+  jest.clearAllMocks();
   jest.useFakeTimers();
   mockSnaps = [];
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 async function signedIn() {
-  const hook = await renderHook(() => useSession());
+  const hook = await renderHook(() => useSession(), { wrapper: SessionProvider });
   await act(async () => authCb({ uid: 'u1' }));
   return hook;
 }
 
 test('signed out when no auth user', async () => {
-  const hook = await renderHook(() => useSession());
+  const hook = await renderHook(() => useSession(), { wrapper: SessionProvider });
   expect(hook.result.current.status).toBe('loading');
   await act(async () => authCb(null));
   expect(hook.result.current.status).toBe('signed-out');
@@ -105,6 +109,19 @@ test('snapshot error -> error state with backoff retry, never signed-out', async
   expect(mockSnaps).toHaveLength(3);
   await act(async () => mockSnaps[2].next(snap(true, false)));
   expect(hook.result.current.status).toBe('signed-in');
+});
+
+test('every caller shares one session and one auth subscription', async () => {
+  const hook = await renderHook(() => [useSession(), useSession()], { wrapper: SessionProvider });
+  await act(async () => authCb({ uid: 'u1' }));
+  expect(onAuthStateChanged).toHaveBeenCalledTimes(1);
+  expect(hook.result.current[0]).toBe(hook.result.current[1]);
+  expect(hook.result.current[0]).toMatchObject({ status: 'loading', uid: 'u1' });
+});
+
+test('useSession outside <SessionProvider> throws', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  await expect(renderHook(() => useSession())).rejects.toThrow('useSession must be used inside <SessionProvider>');
 });
 
 test('signOutNow clears the saved card before signing out (every sign-out path uses it)', () => {

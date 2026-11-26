@@ -28,3 +28,25 @@ test('defaults to 0 with no cache', async () => {
   await act(async () => {});
   expect(result.current).toBe(0);
 });
+
+test('follows a cached offset that only becomes known after mount', async () => {
+  (fetchServerTime as jest.Mock).mockRejectedValue(new Error('offline'));
+  const { result, rerender } = await renderHook(({ cached }: { cached: number }) => useServerClock(cached), {
+    initialProps: { cached: 0 },
+  });
+  await act(async () => {});
+  await rerender({ cached: 4242 });
+  expect(result.current).toBe(4242);
+});
+
+test('the server offset wins over a later cached value', async () => {
+  const nows = [1000, 1200];
+  jest.spyOn(Date, 'now').mockImplementation(() => nows.shift() ?? 1200);
+  (fetchServerTime as jest.Mock).mockResolvedValue(61100);
+  const { result, rerender } = await renderHook(({ cached }: { cached: number }) => useServerClock(cached), {
+    initialProps: { cached: 0 },
+  });
+  await act(async () => {});
+  await rerender({ cached: 4242 });
+  expect(result.current).toBe(60000);
+});

@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { gateFor } from '@/auth/gate';
 import { isSigningUp } from '@/auth/signingUp';
 import { StatusOverlay } from '@/auth/StatusOverlay';
-import { useSession } from '@/auth/useSession';
+import { SessionProvider, useSession } from '@/auth/useSession';
 import { loadSnapshot } from '@/card/cardSnapshot';
 import { startCapturingInstallPrompt } from '@/pwa/installPrompt';
 import { registerServiceWorker } from '@/pwa/registerServiceWorker';
@@ -13,6 +13,14 @@ import { registerServiceWorker } from '@/pwa/registerServiceWorker';
 startCapturingInstallPrompt();
 
 export default function RootLayout() {
+  return (
+    <SessionProvider>
+      <RootNavigator />
+    </SessionProvider>
+  );
+}
+
+function RootNavigator() {
   const session = useSession();
   // Re-read when the session changes: sign-out clears the snapshot, a live card saves a new one.
   const savedCardQr = useMemo(() => loadSnapshot()?.qrValue ?? null, [session.uid, session.status]); // eslint-disable-line react-hooks/exhaustive-deps

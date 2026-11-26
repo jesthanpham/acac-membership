@@ -1,6 +1,6 @@
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, createElement, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { clearSnapshot } from '@/card/cardSnapshot';
 import { auth, db } from '@/firebase';
 import type { UserDoc } from '@/types';
@@ -20,7 +20,25 @@ export const signOutNow = () => {
   return signOut(auth);
 };
 
+const SessionContext = createContext<Session | null>(null);
+
+/**
+ * Owns the app's one auth + profile subscription. Mounted once at the root so every screen reads the
+ * same session: a screen that mounts later still sees the uid at once (a cold start offline relies on it).
+ */
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const session = useSessionSubscription();
+  return createElement(SessionContext.Provider, { value: session }, children);
+}
+
+/** The current session, shared by every caller. Must be used inside <SessionProvider>. */
 export function useSession(): Session {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error('useSession must be used inside <SessionProvider>');
+  return session;
+}
+
+function useSessionSubscription(): Session {
   const [session, setSession] = useState<Session>({ status: 'loading', user: null, uid: null });
   const signingUp = useSyncExternalStore(subscribeSigningUp, isSigningUp);
 
@@ -89,6 +107,8 @@ export function useSession(): Session {
   }, []);
 
   // Mid sign-up the profile doesn't exist yet by design.
-  if (signingUp && session.status === 'needs-profile') return { ...session, status: 'loading' };
-  return session;
+  return useMemo(
+    () => (signingUp && session.status === 'needs-profile' ? { ...session, status: 'loading' } : session),
+    [session, signingUp],
+  );
 }

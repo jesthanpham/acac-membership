@@ -1,5 +1,5 @@
 import { Link, type Href } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { authErrorMessage } from '@/auth/errorMessages';
 import { isEmailVerified, refreshEmailVerified, resendVerificationEmail } from '@/auth/emailVerification';
@@ -28,10 +28,12 @@ const claimSettled = (r: ClaimResult) => r.claimed || r.reason === 'not-on-list'
 export default function MemberHome() {
   const { user, uid } = useSession();
   const qrValue = uid ? encodeMemberQr(uid) : null;
-  const [snapshot] = useState(() => {
+  // Re-read when the uid changes: a screen can mount before the session knows it (and sign-out clears it).
+  const snapshot = useMemo(() => {
+    if (!qrValue) return null;
     const s = loadSnapshot();
     return s && s.qrValue === qrValue ? s : null; // never show someone else's cached card
-  });
+  }, [qrValue]);
   const [memberships, setMemberships] = useState<MembershipDoc[] | null>(null);
   const [photo, setPhoto] = useState<{ path: string; liveUrl: string | null; dataUrl: string | null } | null>(null);
   const [serverTick, setServerTick] = useState(0);
