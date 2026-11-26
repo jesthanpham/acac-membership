@@ -4,7 +4,8 @@ import { importMembers } from '@/data/imports';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
 import ImportScreen from '../../../app/(exec)/import';
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }) }));
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => false) };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('@/data/imports', () => ({ importMembers: jest.fn(async () => ({ added: 2, skipped: 1 })) }));
 
@@ -61,4 +62,11 @@ test('a picked file is read as text into the preview', async () => {
   await render(<ImportScreen />);
   await act(async () => fireEvent.press(screen.getByLabelText('Choose CSV file')));
   expect(await screen.findByText('1 member ready to import')).toBeTruthy();
+});
+
+test('Back to members with no history (Members tab opened here) goes to the members list', async () => {
+  await render(<ImportScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Back to members' }));
+  expect(mockRouter.back).not.toHaveBeenCalled();
+  expect(mockRouter.replace).toHaveBeenCalledWith('/members');
 });

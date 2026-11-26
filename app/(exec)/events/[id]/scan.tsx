@@ -1,4 +1,4 @@
-import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
@@ -8,6 +8,7 @@ import { torontoTime } from '@/domain/torontoTime';
 import { QrScanner } from '@/scan/QrScanner';
 import { Button } from '@/ui/form';
 import { MemberPhoto } from '@/ui/MemberPhoto';
+import { goBack } from '@/ui/goBack';
 
 const HOLD_MS = 2000;
 /** Longest the result waits for the member's photo before the 2 s hold starts anyway. */
@@ -130,7 +131,7 @@ export default function EventScan() {
       </View>
       <Text style={styles.count}>Non-members: {nonMemberCount}</Text>
       <Button label="+1 non-member" disabled={locked} onPress={plusOne} />
-      <Button label="Done" secondary onPress={() => router.back()} />
+      <Button label="Done" secondary onPress={() => goBack(router, `/events/${id}` as Href)} />
     </View>
   );
 }

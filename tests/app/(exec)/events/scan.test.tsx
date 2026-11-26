@@ -7,7 +7,7 @@ let mockOnScan: (t: string) => void = () => {};
 let mockPaused: boolean | undefined;
 let mockFocused = true;
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true }),
   useIsFocused: () => mockFocused,
   useLocalSearchParams: () => ({ id: 'ev1' }),
 }));

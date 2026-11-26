@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { decodeMemberQr } from '@/domain/qr';
 import { QrScanner } from '@/scan/QrScanner';
 import { Button } from '@/ui/form';
+import { goBack } from '@/ui/goBack';
 
 export default function ScanMember() {
   const router = useRouter();
@@ -46,7 +47,7 @@ export default function ScanMember() {
         {focused ? <QrScanner onScan={onScan} paused={notCard || found} /> : null}
       </View>
       {notCard ? <Text style={styles.error}>Not an ACAC card</Text> : null}
-      <Button label="Back to members" secondary onPress={() => router.back()} />
+      <Button label="Back to members" secondary onPress={() => goBack(router)} />
     </View>
   );
 }

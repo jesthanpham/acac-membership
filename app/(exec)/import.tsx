@@ -6,6 +6,7 @@ import { importMembers } from '@/data/imports';
 import { parseMemberCsv } from '@/domain/csv';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
 import { Button, Field, formStyles } from '@/ui/form';
+import { goBack } from '@/ui/goBack';
 
 const PREVIEW_ROWS = 10;
 
@@ -48,7 +49,7 @@ export default function ImportScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Button label="Back to members" secondary onPress={() => router.back()} />
+      <Button label="Back to members" secondary onPress={() => goBack(router)} />
       <Text style={formStyles.heading} accessibilityRole="header">Import list</Text>
       <Text style={styles.note}>Importing for {formatYear(year)}</Text>
       <Text style={styles.note}>CSV with name and email columns. People on the list are activated when they sign up with that email.</Text>

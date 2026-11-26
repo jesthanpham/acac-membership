@@ -8,6 +8,7 @@ import { photoDownloadUrl } from '@/data/photos';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
 import type { MembershipDoc, PaymentMethod, UserDoc } from '@/types';
 import { Button, Field, formStyles } from '@/ui/form';
+import { goBack } from '@/ui/goBack';
 
 const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'cash', etransfer: 'e-transfer', imported: 'imported' };
 
@@ -105,7 +106,7 @@ export default function MemberDetail() {
     }
   };
 
-  const back = <Button label="Back to members" secondary onPress={() => router.back()} />;
+  const back = <Button label="Back to members" secondary onPress={() => goBack(router)} />;
   if (!loaded) return <View style={styles.screen}><Text>Loading…</Text></View>;
   if (!member) {
     return (

@@ -7,7 +7,7 @@ import Members from '../../../../app/(exec)/members/index';
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ uid: 'u1' }),
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
 }));
 jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { role: 'exec' } }) }));
 jest.mock('@/data/photos', () => ({ photoDownloadUrl: jest.fn(async (p: string) => `https://x/${p}`) }));

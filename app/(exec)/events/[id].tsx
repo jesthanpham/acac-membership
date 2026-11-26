@@ -3,6 +3,7 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useAttendance } from '@/data/events';
 import { torontoTime } from '@/domain/torontoTime';
 import { Button } from '@/ui/form';
+import { goBack } from '@/ui/goBack';
 
 export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -29,7 +30,7 @@ export default function EventDetail() {
           </View>
         )}
       />
-      <Button label="Back to events" secondary onPress={() => router.back()} />
+      <Button label="Back to events" secondary onPress={() => goBack(router, '/events' as Href)} />
     </View>
   );
 }
