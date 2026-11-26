@@ -24,6 +24,11 @@ jest.mock('@/data/memberships', () => ({
 }));
 
 const year = membershipYear(new Date());
+/** Tap a pay button, then Confirm. */
+const pay = async (label: string) => {
+  await act(async () => fireEvent.press(screen.getByText(label)));
+  await act(async () => fireEvent.press(screen.getByText('Confirm')));
+};
 const pending = { name: 'Ann', email: 'ann@x.com', role: 'member', photoPath: null, pendingPhotoPath: 'photos/u1/1.jpg' };
 beforeEach(() => {
   jest.clearAllMocks();
@@ -45,7 +50,7 @@ test('Paid · cash calls markPaid then shows ACTIVE', async () => {
   await screen.findByText('Ann');
   (getMembership as jest.Mock).mockResolvedValue({ method: 'cash', year });
   (getUser as jest.Mock).mockResolvedValue({ ...pending, photoPath: 'photos/u1/1.jpg', pendingPhotoPath: null });
-  await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+  await pay('Paid · cash');
   expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1', 'photos/u1/1.jpg');
   expect(await screen.findByText('ACTIVE')).toBeTruthy();
   expect(screen.queryByText('Paid · cash')).toBeNull();
@@ -88,7 +93,7 @@ test('a markPaid rejection reloads and shows the already-paid state with a messa
   await screen.findByText('Ann');
   (markPaid as jest.Mock).mockRejectedValueOnce(new Error('permission-denied'));
   (getMembership as jest.Mock).mockResolvedValue({ method: 'cash', year });
-  await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+  await pay('Paid · cash');
   expect(await screen.findByText('Already marked paid by another exec.')).toBeTruthy();
   expect(screen.getByText('ACTIVE')).toBeTruthy();
   expect(screen.queryByText('Paid · cash')).toBeNull();
@@ -100,7 +105,7 @@ test('a failed reload after a payment error keeps the load error, not the generi
   await screen.findByText('Ann');
   (markPaid as jest.Mock).mockRejectedValueOnce(new Error('x'));
   (getUser as jest.Mock).mockRejectedValue(new Error('offline'));
-  await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+  await pay('Paid · cash');
   expect(await screen.findByText('Could not load this member. Check your connection.')).toBeTruthy();
   expect(screen.queryByText('That did not work. Try again.')).toBeNull();
 });
@@ -157,7 +162,7 @@ describe('the photo changes while the exec is looking', () => {
     await screen.findByText('Ann');
     (markPaid as jest.Mock).mockRejectedValueOnce(new Error('Photo changed, check again'));
     (getUser as jest.Mock).mockResolvedValue(swapped);
-    await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+    await pay('Paid · cash');
     expect(await screen.findByText('Their photo just changed — check it again.')).toBeTruthy();
     expect(screen.getByText('Pending payment')).toBeTruthy();
     expect(screen.getByLabelText('Pending photo').props.source.uri).toBe('https://x/photos/u1/2.jpg');
@@ -166,7 +171,29 @@ describe('the photo changes while the exec is looking', () => {
     (getUser as jest.Mock).mockResolvedValue({ ...pending, photoPath: 'photos/u1/0.jpg', pendingPhotoPath: null });
     await render(<MemberDetail />);
     await screen.findByText('Ann');
-    await act(async () => fireEvent.press(screen.getByText('Paid · e-transfer')));
+    await pay('Paid · e-transfer');
     expect(markPaid).toHaveBeenCalledWith('u1', 'etransfer', 'exec1', null);
+  });
+});
+
+describe('payments ask to confirm first', () => {
+  test.each([
+    ['Paid · cash', 'Mark Ann paid by cash?'],
+    ['Paid · e-transfer', 'Mark Ann paid by e-transfer?'],
+  ])('%s asks "%s" and does nothing until Confirm', async (label, question) => {
+    await render(<MemberDetail />);
+    await screen.findByText('Ann');
+    await act(async () => fireEvent.press(screen.getByText(label)));
+    expect(screen.getByText(question)).toBeTruthy();
+    expect(markPaid).not.toHaveBeenCalled();
+  });
+  test('Cancel closes the question without paying', async () => {
+    await render(<MemberDetail />);
+    await screen.findByText('Ann');
+    await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+    await act(async () => fireEvent.press(screen.getByText('Cancel')));
+    expect(screen.queryByText('Mark Ann paid by cash?')).toBeNull();
+    expect(screen.getByText('Paid · cash')).toBeTruthy();
+    expect(markPaid).not.toHaveBeenCalled();
   });
 });

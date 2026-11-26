@@ -22,6 +22,7 @@ export default function MemberDetail() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmRole, setConfirmRole] = useState(false);
+  const [confirmPay, setConfirmPay] = useState<'cash' | 'etransfer' | null>(null);
   const [linking, setLinking] = useState(false);
   const [linkQ, setLinkQ] = useState('');
   const [linkRows, setLinkRows] = useState<ImportRow[]>([]);
@@ -138,8 +139,27 @@ export default function MemberDetail() {
         </Text>
       ) : (
         <>
-          <Button label="Paid · cash" disabled={busy} onPress={() => act(() => markPaid(uid, 'cash', execUid!, seenPending), true)} />
-          <Button label="Paid · e-transfer" disabled={busy} onPress={() => act(() => markPaid(uid, 'etransfer', execUid!, seenPending), true)} />
+          {confirmPay ? (
+            // Payments can't be undone in the app, so a mis-tap must not record one.
+            <View style={styles.confirm}>
+              <Text style={styles.confirmText}>Mark {member.name} paid by {METHOD_LABEL[confirmPay]}?</Text>
+              <Button
+                label="Confirm"
+                disabled={busy}
+                onPress={() => {
+                  const method = confirmPay;
+                  setConfirmPay(null);
+                  void act(() => markPaid(uid, method, execUid!, seenPending), true);
+                }}
+              />
+              <Button label="Cancel" secondary onPress={() => setConfirmPay(null)} />
+            </View>
+          ) : (
+            <>
+              <Button label="Paid · cash" disabled={busy} onPress={() => { setConfirmRole(false); setConfirmPay('cash'); }} />
+              <Button label="Paid · e-transfer" disabled={busy} onPress={() => { setConfirmRole(false); setConfirmPay('etransfer'); }} />
+            </>
+          )}
           {linking ? (
             <View style={styles.confirm}>
               <Field value={linkQ} onChangeText={setLinkQ} placeholder="Search imported email" autoCapitalize="none" autoCorrect={false} />
@@ -183,7 +203,7 @@ export default function MemberDetail() {
             <Button label="Cancel" secondary onPress={() => setConfirmRole(false)} />
           </View>
         ) : (
-          <Button label={roleLabel} secondary onPress={() => setConfirmRole(true)} />
+          <Button label={roleLabel} secondary onPress={() => { setConfirmPay(null); setConfirmRole(true); }} />
         )
       ) : null}
     </ScrollView>
