@@ -3,7 +3,8 @@ import { launchCameraAsync } from 'expo-image-picker';
 import { createUserWithEmailAndPassword, deleteUser, sendEmailVerification } from 'firebase/auth';
 import { setDoc } from 'firebase/firestore';
 import { uploadPhoto } from '@/data/photos';
-import { createAccount } from '@/data/users';
+import { createAccount, saveProfile } from '@/data/users';
+import * as timeout from '@/domain/timeout';
 import SignUp from '../../../app/(auth)/sign-up';
 
 jest.mock('expo-image-picker', () => ({
@@ -22,6 +23,10 @@ jest.mock('firebase/firestore', () => ({
   setDoc: jest.fn(async () => undefined),
   serverTimestamp: jest.fn(() => 'SERVER_TS'),
 }));
+jest.mock('@/domain/timeout', () => {
+  const actual = jest.requireActual('@/domain/timeout');
+  return { withTimeout: jest.fn((...a: Parameters<typeof actual.withTimeout>) => actual.withTimeout(...a)) };
+});
 jest.mock('@/data/photos', () => ({
   preparePhoto: jest.fn(async () => new Blob(['p'])),
   uploadPhoto: jest.fn(async () => 'photos/u1/1.jpg'),
@@ -73,6 +78,43 @@ describe('createAccount', () => {
     ).rejects.toThrow('upload');
   });
 
+  it.each([
+    ['the upload', () => (uploadPhoto as jest.Mock).mockImplementationOnce(() => new Promise(() => {}))],
+    ['saving the profile', () => (setDoc as jest.Mock).mockImplementationOnce(() => new Promise(() => {}))],
+  ])('gives up after 30 s when %s hangs, and removes the half-made account', async (_n, arrange) => {
+    jest.useFakeTimers();
+    try {
+      arrange();
+      (deleteUser as jest.Mock).mockClear();
+      const done = createAccount({ name: 'A', email: 'a@x.ca', password: 'password1', photo: new Blob(['p']) });
+      const settled = jest.fn();
+      done.then(settled, settled);
+      await jest.advanceTimersByTimeAsync(29_000);
+      expect(settled).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1_000);
+      await expect(done).rejects.toThrow('No connection. Move closer to the Wi-Fi and try again.');
+      expect(deleteUser).toHaveBeenCalledWith({ uid: 'u1' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('saveProfile (also used by Finish setting up) gives up after 30 s', async () => {
+    jest.useFakeTimers();
+    try {
+      (uploadPhoto as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
+      const done = saveProfile({ uid: 'u1', name: 'A', email: 'a@x.ca', photo: new Blob(['p']) });
+      const check = expect(done).rejects.toMatchObject({
+        message: 'No connection. Move closer to the Wi-Fi and try again.',
+        code: 'app/save-timeout',
+      });
+      await jest.advanceTimersByTimeAsync(30_000);
+      await check;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps the account when only the verification email fails', async () => {
     (sendEmailVerification as jest.Mock).mockRejectedValueOnce(new Error('mail'));
     (deleteUser as jest.Mock).mockClear();
@@ -117,6 +159,19 @@ describe('SignUp screen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
     await waitFor(() => expect(createUserWithEmailAndPassword).toHaveBeenCalled());
     expect(createUserWithEmailAndPassword).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'auth' }), 'ada@x.ca', 'password1');
+  });
+
+  it('shows the no-connection message when saving times out, and lets them retry', async () => {
+    // The 30 s limit itself is tested with fake timers above; here it is shortened to keep real timers.
+    const real = jest.requireActual('@/domain/timeout') as typeof timeout;
+    (timeout.withTimeout as jest.Mock).mockImplementationOnce((p, _ms, makeError) => real.withTimeout(p, 20, makeError));
+    (uploadPhoto as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
+    await render(<SignUp />);
+    await fill();
+    await takeSelfie();
+    await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('No connection. Move closer to the Wi-Fi and try again.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
   });
 
   it('shows a human message when the email is already in use', async () => {

@@ -8,6 +8,7 @@ const MESSAGES: Record<string, string> = {
   'auth/wrong-password': 'Wrong email or password.',
   'auth/user-not-found': 'Wrong email or password.',
   'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
+  'app/save-timeout': 'No connection. Move closer to the Wi-Fi and try again.',
 };
 
 export function authErrorMessage(e: unknown): string {

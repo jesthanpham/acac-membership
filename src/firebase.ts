@@ -32,6 +32,8 @@ const app = isNew ? initializeApp(config) : getApp();
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
+// The SDK retries a failed upload for up to 10 minutes; at a booth that just looks frozen.
+storage.maxUploadRetryTime = 30_000;
 export const functions = getFunctions(app, FUNCTIONS_REGION);
 
 if (useEmulators && isNew) {

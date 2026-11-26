@@ -23,6 +23,8 @@ describe('firebase in emulator mode with no other env vars', () => {
       expect(fb.storage).toBeDefined();
       expect(fb.functions).toBeDefined();
       expect(() => ref(fb.storage, 'x')).not.toThrow();
+      // Bad booth Wi-Fi: give up on an upload after 30 s instead of the SDK's default 10 minutes.
+      expect(fb.storage.maxUploadRetryTime).toBe(30_000);
     });
   });
 });
