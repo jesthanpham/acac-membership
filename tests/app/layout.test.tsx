@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Text as MockText } from 'react-native';
-import { useSession } from '@/auth/useSession';
+import { signOutNow, useSession } from '@/auth/useSession';
+import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import RootLayout from '../../app/_layout';
 
 jest.mock('@/auth/useSession');
@@ -21,6 +22,17 @@ const mockSession = (status: string, role: string | null = null) =>
     uid: status === 'signed-out' ? null : 'u1',
     user: role ? { role, name: 'A' } : null,
   });
+
+beforeEach(() => {
+  installFakeStorage();
+  jest.clearAllMocks();
+});
+
+const snapshotFor = (uid: string) =>
+  localStorage.setItem(
+    'acac.card.v1',
+    JSON.stringify({ name: 'Ann', status: 'active', year: '2026-27', photoPath: null, photoDataUrl: null, qrValue: `acac:m:${uid}`, offsetMs: 0, savedAt: 1 }),
+  );
 
 const screens = () => screen.queryAllByText(/^screen:/).map((n) => n.props.children);
 
@@ -69,4 +81,36 @@ test('the layout no longer calls claimImport itself (the card does, when not act
   mockSession('signed-in', 'member');
   await render(<RootLayout />);
   expect(claimImport).not.toHaveBeenCalled();
+});
+
+test('loading with a saved card for this user mounts the card with no spinner (cold start offline)', async () => {
+  snapshotFor('u1');
+  mockSession('loading');
+  await render(<RootLayout />);
+  expect(screens()).toEqual(['screen:(member)']);
+  expect(screen.queryByLabelText('Loading')).toBeNull();
+});
+
+test("loading with another user's saved card keeps the spinner and no card", async () => {
+  snapshotFor('someone-else');
+  mockSession('loading');
+  await render(<RootLayout />);
+  expect(screens()).toEqual(['screen:(auth)']);
+  expect(screen.getByLabelText('Loading')).toBeTruthy();
+});
+
+test('the loading spinner offers Sign out after 5 s', async () => {
+  jest.useFakeTimers();
+  try {
+    mockSession('loading');
+    await render(<RootLayout />);
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+    });
+    fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(signOutNow).toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
 });

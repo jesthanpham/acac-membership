@@ -1,10 +1,11 @@
 import { Tabs } from 'expo-router/js-tabs';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { View } from 'react-native';
 import { gateFor } from '@/auth/gate';
 import { isSigningUp } from '@/auth/signingUp';
 import { StatusOverlay } from '@/auth/StatusOverlay';
 import { useSession } from '@/auth/useSession';
+import { loadSnapshot } from '@/card/cardSnapshot';
 import { startCapturingInstallPrompt } from '@/pwa/installPrompt';
 import { registerServiceWorker } from '@/pwa/registerServiceWorker';
 
@@ -13,7 +14,9 @@ startCapturingInstallPrompt();
 
 export default function RootLayout() {
   const session = useSession();
-  const gate = gateFor(session, isSigningUp());
+  // Re-read when the session changes: sign-out clears the snapshot, a live card saves a new one.
+  const savedCardQr = useMemo(() => loadSnapshot()?.qrValue ?? null, [session.uid, session.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gate = gateFor(session, isSigningUp(), savedCardQr);
 
   useEffect(registerServiceWorker, []);
 

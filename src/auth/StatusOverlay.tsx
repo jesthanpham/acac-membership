@@ -1,8 +1,22 @@
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/ui/form';
 import { signOutNow } from './useSession';
 
+/** After this long on the spinner, offer a way out (e.g. a stuck profile load on bad Wi-Fi). */
+export const SPINNER_SIGN_OUT_MS = 5000;
+
 export function StatusOverlay({ spinner, serverError }: { spinner: boolean; serverError: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!spinner) return;
+    const t = setTimeout(() => setSlow(true), SPINNER_SIGN_OUT_MS);
+    return () => {
+      clearTimeout(t);
+      setSlow(false);
+    };
+  }, [spinner]);
+
   if (!spinner && !serverError) return null;
   return (
     <View style={styles.cover}>
@@ -12,7 +26,10 @@ export function StatusOverlay({ spinner, serverError }: { spinner: boolean; serv
           <Button label="Sign out" onPress={() => void signOutNow()} secondary />
         </>
       ) : (
-        <ActivityIndicator size="large" accessibilityLabel="Loading" />
+        <>
+          <ActivityIndicator size="large" accessibilityLabel="Loading" />
+          {slow ? <Button label="Sign out" onPress={() => void signOutNow()} secondary /> : null}
+        </>
       )}
     </View>
   );

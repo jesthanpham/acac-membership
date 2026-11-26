@@ -1,5 +1,7 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { MISSING_DOC_GRACE_MS, RETRY_BASE_MS, useSession } from '../useSession';
+import { signOut } from 'firebase/auth';
+import { installFakeStorage } from '@/card/__tests__/fakeStorage';
+import { MISSING_DOC_GRACE_MS, RETRY_BASE_MS, signOutNow, useSession } from '../useSession';
 import { whileSigningUp } from '../signingUp';
 
 type SnapCb = (s: unknown) => void;
@@ -103,4 +105,12 @@ test('snapshot error -> error state with backoff retry, never signed-out', async
   expect(mockSnaps).toHaveLength(3);
   await act(async () => mockSnaps[2].next(snap(true, false)));
   expect(hook.result.current.status).toBe('signed-in');
+});
+
+test('signOutNow clears the saved card before signing out (every sign-out path uses it)', () => {
+  installFakeStorage();
+  localStorage.setItem('acac.card.v1', '{}');
+  void signOutNow();
+  expect(localStorage.getItem('acac.card.v1')).toBeNull();
+  expect(signOut).toHaveBeenCalled();
 });

@@ -2,7 +2,7 @@ import { Link, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { signOutNow, useSession } from '@/auth/useSession';
-import { clearSnapshot, loadSnapshot, saveSnapshot } from '@/card/cardSnapshot';
+import { loadSnapshot, saveSnapshot } from '@/card/cardSnapshot';
 import { claimedFor, claiming } from '@/card/claimState';
 import { MembershipCard } from '@/card/MembershipCard';
 import { useServerClock } from '@/card/useServerClock';
@@ -129,10 +129,7 @@ export default function MemberHome() {
             Change photo
           </Link>
         ) : null}
-        <Button secondary label="Sign out" onPress={() => {
-            clearSnapshot();
-            void signOutNow();
-          }} />
+        <Button secondary label="Sign out" onPress={() => void signOutNow()} />
       </View>
     </ScrollView>
   );

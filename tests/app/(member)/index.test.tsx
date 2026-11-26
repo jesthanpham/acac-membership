@@ -136,10 +136,17 @@ test('no claim while memberships are cache-only', async () => {
   expect(claimImport).not.toHaveBeenCalled();
 });
 
-test('Sign out clears the card snapshot', async () => {
+test('Sign out goes through signOutNow (which clears the card snapshot)', async () => {
   localStorage.setItem('acac.card.v1', snapJson({}));
   await render(<MemberHome />);
   fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-  expect(localStorage.getItem('acac.card.v1')).toBeNull();
   expect(signOutNow).toHaveBeenCalled();
+});
+
+test('with the profile still loading (user null) a matching snapshot shows the card', async () => {
+  (useSession as jest.Mock).mockReturnValue({ status: 'loading', uid: 'u1', user: null });
+  localStorage.setItem('acac.card.v1', snapJson({}));
+  await render(<MemberHome />);
+  expect(screen.getByText('Ann')).toBeTruthy();
+  expect(screen.getByText('ACTIVE')).toBeTruthy();
 });

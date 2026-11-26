@@ -1,6 +1,7 @@
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { clearSnapshot } from '@/card/cardSnapshot';
 import { auth, db } from '@/firebase';
 import type { UserDoc } from '@/types';
 import { isSigningUp, subscribeSigningUp } from './signingUp';
@@ -13,7 +14,11 @@ export const MISSING_DOC_GRACE_MS = 3000;
 export const RETRY_BASE_MS = 1000;
 export const RETRY_MAX_MS = 15000;
 
-export const signOutNow = () => signOut(auth);
+/** Every sign-out goes through here, so the saved card never outlives the session. */
+export const signOutNow = () => {
+  clearSnapshot();
+  return signOut(auth);
+};
 
 export function useSession(): Session {
   const [session, setSession] = useState<Session>({ status: 'loading', user: null, uid: null });
