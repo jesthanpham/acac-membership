@@ -1,6 +1,6 @@
 import { assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc } from 'firebase/firestore';
-import { ref, uploadBytes, getBytes } from 'firebase/storage';
+import { ref, uploadBytes, getBytes, deleteObject } from 'firebase/storage';
 import { makeEnv, memberUser } from './helpers';
 
 let env: RulesTestEnvironment;
@@ -30,6 +30,12 @@ const jpeg = { contentType: 'image/jpeg' };
 describe('photos write', () => {
   it('owner can upload small jpeg', async () => {
     await assertSucceeds(uploadBytes(ref(st('alice'), 'photos/alice/1.jpg'), bytes(1000), jpeg));
+  });
+  it('owner cannot overwrite an existing object', async () => {
+    await assertFails(uploadBytes(ref(st('alice'), 'photos/alice/seed.jpg'), bytes(1000), jpeg));
+  });
+  it('owner cannot delete an existing object', async () => {
+    await assertFails(deleteObject(ref(st('alice'), 'photos/alice/seed.jpg')));
   });
   it("cannot write another user's path", async () => {
     await assertFails(uploadBytes(ref(st('alice'), 'photos/bob/1.jpg'), bytes(1000), jpeg));

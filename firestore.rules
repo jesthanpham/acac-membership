@@ -12,6 +12,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'exec';
     }
 
+    function pendingOk(uid) {
+      return request.resource.data.pendingPhotoPath == null
+        || (request.resource.data.pendingPhotoPath is string
+          && request.resource.data.pendingPhotoPath.matches('photos/' + uid + '/[^/]+'));
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isExec());
 
@@ -21,17 +27,20 @@ service cloud.firestore {
           ['name', 'searchName', 'email', 'role', 'photoPath', 'pendingPhotoPath', 'createdAt'])
         && request.resource.data.role == 'member'
         && request.resource.data.photoPath == null
+        && pendingOk(uid)
         && request.resource.data.email == request.auth.token.email;
 
       allow update: if signedIn() && (
         // members (and execs) editing their own doc: name and pending photo only
         (request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['name', 'searchName', 'pendingPhotoPath']))
+              .hasOnly(['name', 'searchName', 'pendingPhotoPath'])
+          && pendingOk(uid))
         // execs editing someone else's doc (never their own role)
         || (isExec() && request.auth.uid != uid
           && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName']))
+              .hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName'])
+          && request.resource.data.role in ['member', 'exec'])
       );
     }
 

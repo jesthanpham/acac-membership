@@ -53,6 +53,12 @@ describe('users create', () => {
   it('denies mismatched email', async () => {
     await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ email: 'other@example.com' })));
   });
+  it("denies pendingPhotoPath in another user's folder", async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ pendingPhotoPath: 'photos/bob/1.jpg' })));
+  });
+  it('allows pendingPhotoPath in own folder', async () => {
+    await assertSucceeds(setDoc(doc(as('carol'), 'users/carol'), newUser({ pendingPhotoPath: 'photos/carol/1.jpg' })));
+  });
   it('denies extra keys', async () => {
     await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ isAdmin: true })));
   });
@@ -67,6 +73,16 @@ describe('users create', () => {
 describe('users update', () => {
   it('member can update name, searchName, pendingPhotoPath', async () => {
     await assertSucceeds(updateDoc(doc(as('alice'), 'users/alice'), { name: 'Al', searchName: 'al', pendingPhotoPath: 'photos/alice/1.jpg' }));
+  });
+  it("member cannot point pendingPhotoPath at another user's folder", async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { pendingPhotoPath: 'photos/bob/1.jpg' }));
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { pendingPhotoPath: 'anything' }));
+  });
+  it('member can clear pendingPhotoPath', async () => {
+    await assertSucceeds(updateDoc(doc(as('alice'), 'users/alice'), { pendingPhotoPath: null }));
+  });
+  it('exec cannot set role to an invalid value', async () => {
+    await assertFails(updateDoc(doc(as('exec1'), 'users/alice'), { role: 'admin' }));
   });
   it('member cannot change role', async () => {
     await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { role: 'exec' }));
