@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
-import { approvePhoto, getMembership, getUser, markPaid, setRole } from '@/data/memberships';
+import { approvePhoto, getMembership, getUser, markPaid, PHOTO_CHANGED, setRole } from '@/data/memberships';
 import { linkImport, searchImports, type ImportRow } from '@/data/imports';
 import { photoDownloadUrl } from '@/data/photos';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
@@ -92,10 +92,12 @@ export default function MemberDetail() {
     try {
       await fn();
       await load();
-    } catch {
-      // Reload either way: another exec (or a double tap) may already have recorded the payment.
+    } catch (e) {
+      // Reload either way: another exec (or a double tap) may already have recorded the payment,
+      // or the member may have sent a different photo since this screen loaded.
       const state = await load();
-      if (state === 'paid' && payment) setError('Already marked paid by another exec.');
+      if (e instanceof Error && e.message === PHOTO_CHANGED && state !== 'error') setError('Their photo just changed — check it again.');
+      else if (state === 'paid' && payment) setError('Already marked paid by another exec.');
       else if (state !== 'error') setError('That did not work. Try again.');
     } finally {
       setBusy(false);
@@ -113,6 +115,8 @@ export default function MemberDetail() {
     );
   }
 
+  // The exact pending photo on screen: payment and approval only go through if it is still the pending one.
+  const seenPending = member.pendingPhotoPath ?? null;
   const nextRole = member.role === 'exec' ? 'member' : 'exec';
   const roleLabel = member.role === 'exec' ? 'Remove exec' : 'Make exec';
   return (
@@ -134,8 +138,8 @@ export default function MemberDetail() {
         </Text>
       ) : (
         <>
-          <Button label="Paid · cash" disabled={busy} onPress={() => act(() => markPaid(uid, 'cash', execUid!), true)} />
-          <Button label="Paid · e-transfer" disabled={busy} onPress={() => act(() => markPaid(uid, 'etransfer', execUid!), true)} />
+          <Button label="Paid · cash" disabled={busy} onPress={() => act(() => markPaid(uid, 'cash', execUid!, seenPending), true)} />
+          <Button label="Paid · e-transfer" disabled={busy} onPress={() => act(() => markPaid(uid, 'etransfer', execUid!, seenPending), true)} />
           {linking ? (
             <View style={styles.confirm}>
               <Field value={linkQ} onChangeText={setLinkQ} placeholder="Search imported email" autoCapitalize="none" autoCorrect={false} />
@@ -162,7 +166,7 @@ export default function MemberDetail() {
           )}
         </>
       )}
-      {member.pendingPhotoPath ? <Button label="Approve photo" secondary disabled={busy} onPress={() => act(() => approvePhoto(uid))} /> : null}
+      {seenPending ? <Button label="Approve photo" secondary disabled={busy} onPress={() => act(() => approvePhoto(uid, seenPending))} /> : null}
 
       {uid !== execUid ? (
         confirmRole ? (

@@ -99,9 +99,35 @@ describe('users update', () => {
   it('member cannot delete own doc', async () => {
     await assertFails(deleteDoc(doc(as('alice'), 'users/alice')));
   });
-  it('exec can change another user role and photoPath', async () => {
+  it('exec can change another user role and approve their pending photo', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'users/bob'), { pendingPhotoPath: 'photos/bob/1.jpg' });
+    });
     await assertSucceeds(updateDoc(doc(as('exec1'), 'users/alice'), { role: 'exec' }));
     await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { photoPath: 'photos/bob/1.jpg', pendingPhotoPath: null }));
+  });
+  describe('exec photoPath must be null, unchanged, or the pending photo in the member folder', () => {
+    const seed = (data: Record<string, unknown>) =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        await updateDoc(doc(ctx.firestore(), 'users/bob'), data);
+      });
+    it('denies a photoPath that is not the pending photo, even in the member folder', async () => {
+      await seed({ pendingPhotoPath: 'photos/bob/2.jpg' });
+      await assertFails(updateDoc(doc(as('exec1'), 'users/bob'), { photoPath: 'photos/bob/1.jpg', pendingPhotoPath: null }));
+    });
+    it('denies approving a pending photo that sits in another member folder', async () => {
+      await seed({ pendingPhotoPath: 'photos/mallory/1.jpg' });
+      await assertFails(updateDoc(doc(as('exec1'), 'users/bob'), { photoPath: 'photos/mallory/1.jpg', pendingPhotoPath: null }));
+    });
+    it('allows clearing photoPath to null', async () => {
+      await seed({ photoPath: 'photos/bob/1.jpg' });
+      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { photoPath: null }));
+    });
+    it('allows other edits that leave photoPath unchanged', async () => {
+      await seed({ photoPath: 'photos/bob/1.jpg', pendingPhotoPath: 'photos/bob/2.jpg' });
+      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { role: 'exec' }));
+      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { name: 'Robert', searchName: 'robert' }));
+    });
   });
   it('exec can demote another exec', async () => {
     await assertSucceeds(updateDoc(doc(as('exec1'), 'users/exec2'), { role: 'member' }));

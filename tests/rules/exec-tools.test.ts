@@ -38,7 +38,7 @@ beforeEach(async () => {
 
 describe('exec tools against the rules', () => {
   it('markPaid writes the membership and moves the pending photo', async () => {
-    await assertSucceeds(markPaid('alice', 'cash', 'exec1'));
+    await assertSucceeds(markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg'));
     await env.withSecurityRulesDisabled(async (ctx) => {
       const m = (await getDoc(doc(ctx.firestore(), `memberships/${year}_alice`))).data()!;
       expect(m).toMatchObject({ uid: 'alice', year, method: 'cash', markedBy: 'exec1' });
@@ -48,7 +48,7 @@ describe('exec tools against the rules', () => {
     });
   });
   it('markPaid leaves a foreign pending path but still records payment', async () => {
-    await assertSucceeds(markPaid('bob', 'etransfer', 'exec1'));
+    await assertSucceeds(markPaid('bob', 'etransfer', 'exec1', 'photos/mallory/1.jpg'));
     await env.withSecurityRulesDisabled(async (ctx) => {
       expect((await getDoc(doc(ctx.firestore(), `memberships/${year}_bob`))).exists()).toBe(true);
       const u = (await getDoc(doc(ctx.firestore(), 'users/bob'))).data()!;
@@ -58,12 +58,45 @@ describe('exec tools against the rules', () => {
   });
   it('getMembership via getDoc works for execs, nonexistent or not', async () => {
     expect(await getMembership('alice', year)).toBeNull();
-    await markPaid('alice', 'cash', 'exec1');
+    await markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg');
     expect((await getMembership('alice', year))?.method).toBe('cash');
   });
   it('approvePhoto approves a valid path and rejects a foreign one', async () => {
-    await assertSucceeds(approvePhoto('alice'));
-    await expect(approvePhoto('bob')).rejects.toThrow('Photo path does not belong to this member');
+    await assertSucceeds(approvePhoto('alice', 'photos/alice/1.jpg'));
+    await expect(approvePhoto('bob', 'photos/mallory/1.jpg')).rejects.toThrow('Photo path does not belong to this member');
+  });
+  describe('a photo submitted after the exec looked is never approved unseen', () => {
+    const swapPending = () =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'users/alice'), { pendingPhotoPath: 'photos/alice/2-friend.jpg' }, { merge: true });
+      });
+    const readAlice = async () => {
+      let out: object = {};
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const u = (await getDoc(doc(ctx.firestore(), 'users/alice'))).data()!;
+        const m = await getDoc(doc(ctx.firestore(), `memberships/${year}_alice`));
+        out = { photoPath: u.photoPath, pendingPhotoPath: u.pendingPhotoPath, paid: m.exists() };
+      });
+      return out;
+    };
+    it('approvePhoto rejects and writes nothing', async () => {
+      const seen = (await getDoc(doc((global as any).__execDb, 'users/alice'))).data()!.pendingPhotoPath;
+      await swapPending();
+      await expect(approvePhoto('alice', seen)).rejects.toThrow('Photo changed, check again');
+      expect(await readAlice()).toEqual({ photoPath: null, pendingPhotoPath: 'photos/alice/2-friend.jpg', paid: false });
+    });
+    it('markPaid rejects, records no payment and approves nothing', async () => {
+      const seen = (await getDoc(doc((global as any).__execDb, 'users/alice'))).data()!.pendingPhotoPath;
+      await swapPending();
+      await expect(markPaid('alice', 'cash', 'exec1', seen)).rejects.toThrow('Photo changed, check again');
+      expect(await readAlice()).toEqual({ photoPath: null, pendingPhotoPath: 'photos/alice/2-friend.jpg', paid: false });
+    });
+    it('markPaid with no photo seen rejects if one arrived since', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'users/carol'), { pendingPhotoPath: 'photos/carol/1.jpg' }, { merge: true });
+      });
+      await expect(markPaid('carol', 'cash', 'exec1', null)).rejects.toThrow('Photo changed, check again');
+    });
   });
   it('setRole promotes another user', async () => {
     await assertSucceeds(setRole('alice', 'exec'));
@@ -94,7 +127,7 @@ describe('import tools against the rules', () => {
   });
   it('linkImport refuses a member who already paid', async () => {
     await importMembers([{ name: 'Al', email: 'al@x.ca' }], year);
-    await markPaid('alice', 'cash', 'exec1');
+    await markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg');
     await expect(linkImport('al@x.ca', 'alice', 'exec1')).rejects.toThrow('Already paid for this year');
   });
 });

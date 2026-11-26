@@ -13,6 +13,7 @@ jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in'
 jest.mock('@/data/photos', () => ({ photoDownloadUrl: jest.fn(async (p: string) => `https://x/${p}`) }));
 jest.mock('@/data/imports', () => ({ linkImport: jest.fn(async () => {}), searchImports: jest.fn(async () => []) }));
 jest.mock('@/data/memberships', () => ({
+  PHOTO_CHANGED: 'Photo changed, check again',
   getUser: jest.fn(),
   getMembership: jest.fn(),
   markPaid: jest.fn(async () => {}),
@@ -45,7 +46,7 @@ test('Paid · cash calls markPaid then shows ACTIVE', async () => {
   (getMembership as jest.Mock).mockResolvedValue({ method: 'cash', year });
   (getUser as jest.Mock).mockResolvedValue({ ...pending, photoPath: 'photos/u1/1.jpg', pendingPhotoPath: null });
   await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
-  expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1');
+  expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1', 'photos/u1/1.jpg');
   expect(await screen.findByText('ACTIVE')).toBeTruthy();
   expect(screen.queryByText('Paid · cash')).toBeNull();
 });
@@ -62,7 +63,7 @@ test('Approve photo calls approvePhoto', async () => {
   await render(<MemberDetail />);
   await screen.findByText('Ann');
   await act(async () => fireEvent.press(screen.getByText('Approve photo')));
-  expect(approvePhoto).toHaveBeenCalledWith('u1');
+  expect(approvePhoto).toHaveBeenCalledWith('u1', 'photos/u1/1.jpg');
 });
 
 test('Make exec asks to confirm before changing the role', async () => {
@@ -138,4 +139,34 @@ test('no link button once paid', async () => {
   await render(<MemberDetail />);
   await screen.findByText('Ann');
   expect(screen.queryByText('Link to imported member')).toBeNull();
+});
+
+describe('the photo changes while the exec is looking', () => {
+  const swapped = { ...pending, pendingPhotoPath: 'photos/u1/2.jpg' };
+  test('Approve photo: reloads the new photo and says to check again', async () => {
+    await render(<MemberDetail />);
+    await screen.findByText('Ann');
+    (approvePhoto as jest.Mock).mockRejectedValueOnce(new Error('Photo changed, check again'));
+    (getUser as jest.Mock).mockResolvedValue(swapped);
+    await act(async () => fireEvent.press(screen.getByText('Approve photo')));
+    expect(await screen.findByText('Their photo just changed — check it again.')).toBeTruthy();
+    expect(screen.getByLabelText('Pending photo').props.source.uri).toBe('https://x/photos/u1/2.jpg');
+  });
+  test('Paid · cash: no payment, reloads and says to check again', async () => {
+    await render(<MemberDetail />);
+    await screen.findByText('Ann');
+    (markPaid as jest.Mock).mockRejectedValueOnce(new Error('Photo changed, check again'));
+    (getUser as jest.Mock).mockResolvedValue(swapped);
+    await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+    expect(await screen.findByText('Their photo just changed — check it again.')).toBeTruthy();
+    expect(screen.getByText('Pending payment')).toBeTruthy();
+    expect(screen.getByLabelText('Pending photo').props.source.uri).toBe('https://x/photos/u1/2.jpg');
+  });
+  test('a member with no pending photo is paid with null as the photo seen', async () => {
+    (getUser as jest.Mock).mockResolvedValue({ ...pending, photoPath: 'photos/u1/0.jpg', pendingPhotoPath: null });
+    await render(<MemberDetail />);
+    await screen.findByText('Ann');
+    await act(async () => fireEvent.press(screen.getByText('Paid · e-transfer')));
+    expect(markPaid).toHaveBeenCalledWith('u1', 'etransfer', 'exec1', null);
+  });
 });

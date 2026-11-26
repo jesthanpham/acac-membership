@@ -18,6 +18,16 @@ service cloud.firestore {
           && request.resource.data.pendingPhotoPath.matches('photos/' + uid + '/[^/]+'));
     }
 
+    // An exec may only set photoPath to null, leave it as it is, or approve the pending photo,
+    // and only one stored in the member's own folder.
+    function execPhotoOk(uid) {
+      return request.resource.data.get('photoPath', null) == resource.data.get('photoPath', null)
+        || request.resource.data.get('photoPath', null) == null
+        || (request.resource.data.photoPath == resource.data.get('pendingPhotoPath', null)
+          && request.resource.data.photoPath is string
+          && request.resource.data.photoPath.matches('photos/' + uid + '/[^/]+'));
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isExec());
 
@@ -40,7 +50,8 @@ service cloud.firestore {
         || (isExec() && request.auth.uid != uid
           && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName'])
-          && request.resource.data.role in ['member', 'exec'])
+          && request.resource.data.role in ['member', 'exec']
+          && execPhotoOk(uid))
       );
     }
 

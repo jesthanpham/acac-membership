@@ -1,7 +1,7 @@
-import { getDoc, getDocs, writeBatch } from 'firebase/firestore';
+import { getDoc, getDocs, runTransaction } from 'firebase/firestore';
 import { approvePhoto, getMembership, markPaid, searchMembers, setRole } from '../memberships';
 
-const mockBatch = { set: jest.fn(), update: jest.fn(), commit: jest.fn(async () => {}) };
+const mockTx = { get: jest.fn(), set: jest.fn(), update: jest.fn() };
 jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
 jest.mock('firebase/firestore', () => ({
   collection: jest.fn((_d: unknown, p: string) => ({ path: p })),
@@ -17,7 +17,7 @@ jest.mock('firebase/firestore', () => ({
   where: jest.fn(),
   serverTimestamp: jest.fn(() => 'TS'),
   updateDoc: jest.fn(async () => {}),
-  writeBatch: jest.fn(() => mockBatch),
+  runTransaction: jest.fn(async (_db: unknown, fn: (tx: unknown) => Promise<unknown>) => fn(mockTx)),
 }));
 jest.mock('../../firebase', () => ({ db: {}, functions: {} }));
 
@@ -25,34 +25,54 @@ const userSnap = (data: object | null) => ({ exists: () => data !== null, data: 
 beforeEach(() => jest.clearAllMocks());
 
 describe('markPaid', () => {
-  it('writes the membership and approves a pending photo in one batch', async () => {
-    (getDoc as jest.Mock).mockResolvedValue(userSnap({ photoPath: null, pendingPhotoPath: 'photos/u1/1.jpg' }));
-    await markPaid('u1', 'cash', 'exec1');
-    const [ref, data] = mockBatch.set.mock.calls[0];
+  it('writes the membership and approves the pending photo the exec saw, in one transaction', async () => {
+    mockTx.get.mockResolvedValue(userSnap({ photoPath: null, pendingPhotoPath: 'photos/u1/1.jpg' }));
+    await markPaid('u1', 'cash', 'exec1', 'photos/u1/1.jpg');
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+    expect(mockTx.get).toHaveBeenCalledWith({ path: 'users/u1' });
+    const [ref, data] = mockTx.set.mock.calls[0];
     expect(ref.path).toMatch(/^memberships\/\d{4}-\d{2}_u1$/);
     expect(data).toMatchObject({ uid: 'u1', method: 'cash', markedBy: 'exec1', paidAt: 'TS' });
-    expect(mockBatch.update).toHaveBeenCalledWith({ path: 'users/u1' }, { photoPath: 'photos/u1/1.jpg', pendingPhotoPath: null });
-    expect(mockBatch.commit).toHaveBeenCalledTimes(1);
+    expect(mockTx.update).toHaveBeenCalledWith({ path: 'users/u1' }, { photoPath: 'photos/u1/1.jpg', pendingPhotoPath: null });
   });
   it('records payment but leaves a foreign pending photo alone', async () => {
-    (getDoc as jest.Mock).mockResolvedValue(userSnap({ pendingPhotoPath: 'photos/other/1.jpg' }));
-    await markPaid('u1', 'etransfer', 'exec1');
-    expect(mockBatch.set).toHaveBeenCalledTimes(1);
-    expect(mockBatch.update).not.toHaveBeenCalled();
-    expect(mockBatch.commit).toHaveBeenCalled();
+    mockTx.get.mockResolvedValue(userSnap({ pendingPhotoPath: 'photos/other/1.jpg' }));
+    await markPaid('u1', 'etransfer', 'exec1', 'photos/other/1.jpg');
+    expect(mockTx.set).toHaveBeenCalledTimes(1);
+    expect(mockTx.update).not.toHaveBeenCalled();
   });
   it('skips photo handling when none is pending', async () => {
-    (getDoc as jest.Mock).mockResolvedValue(userSnap({ pendingPhotoPath: null }));
-    await markPaid('u1', 'cash', 'exec1');
-    expect(mockBatch.update).not.toHaveBeenCalled();
+    mockTx.get.mockResolvedValue(userSnap({ pendingPhotoPath: null }));
+    await markPaid('u1', 'cash', 'exec1', null);
+    expect(mockTx.set).toHaveBeenCalledTimes(1);
+    expect(mockTx.update).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['a different photo', 'photos/u1/2.jpg'],
+    ['a photo where there was none', null],
+  ])('aborts the whole payment when the pending photo is now %s', async (_n, seen) => {
+    mockTx.get.mockResolvedValue(userSnap({ pendingPhotoPath: seen === null ? 'photos/u1/3.jpg' : 'photos/u1/1.jpg' }));
+    await expect(markPaid('u1', 'cash', 'exec1', seen)).rejects.toThrow('Photo changed, check again');
+    expect(mockTx.set).not.toHaveBeenCalled();
+    expect(mockTx.update).not.toHaveBeenCalled();
   });
 });
 
 describe('approvePhoto', () => {
+  it('approves the photo the exec saw', async () => {
+    mockTx.get.mockResolvedValue(userSnap({ pendingPhotoPath: 'photos/u1/1.jpg' }));
+    await approvePhoto('u1', 'photos/u1/1.jpg');
+    expect(mockTx.update).toHaveBeenCalledWith({ path: 'users/u1' }, { photoPath: 'photos/u1/1.jpg', pendingPhotoPath: null });
+  });
   it('throws for a path outside the member folder', async () => {
-    (getDoc as jest.Mock).mockResolvedValue(userSnap({ pendingPhotoPath: 'photos/x/1.jpg' }));
-    await expect(approvePhoto('u1')).rejects.toThrow('Photo path does not belong to this member');
-    expect(writeBatch).not.toHaveBeenCalled();
+    mockTx.get.mockResolvedValue(userSnap({ pendingPhotoPath: 'photos/x/1.jpg' }));
+    await expect(approvePhoto('u1', 'photos/x/1.jpg')).rejects.toThrow('Photo path does not belong to this member');
+    expect(mockTx.update).not.toHaveBeenCalled();
+  });
+  it('aborts when the pending photo changed since the exec looked', async () => {
+    mockTx.get.mockResolvedValue(userSnap({ pendingPhotoPath: 'photos/u1/2.jpg' }));
+    await expect(approvePhoto('u1', 'photos/u1/1.jpg')).rejects.toThrow('Photo changed, check again');
+    expect(mockTx.update).not.toHaveBeenCalled();
   });
 });
 

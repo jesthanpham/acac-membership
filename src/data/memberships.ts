@@ -1,7 +1,7 @@
 import { httpsCallable } from 'firebase/functions';
 import {
-  collection, doc, endAt, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, startAt, updateDoc, where,
-  writeBatch, type Unsubscribe,
+  collection, doc, endAt, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, startAt,
+  updateDoc, where, type Unsubscribe,
 } from 'firebase/firestore';
 import { membershipYear } from '../domain/membershipYear';
 import type { MembershipDoc, PaymentMethod, Role, UserDoc } from '../types';
@@ -57,36 +57,49 @@ export async function getMembership(uid: string, year: string): Promise<Membersh
 
 const ownsPhoto = (uid: string, path: unknown): path is string => typeof path === 'string' && path.startsWith(`photos/${uid}/`);
 
+/** Thrown when the member's pending photo is not the one the exec was looking at. */
+export const PHOTO_CHANGED = 'Photo changed, check again';
+
 /**
- * Record a cash/e-transfer payment for the current year. If the member's pending photo is in their own
- * folder it is approved in the same batch. Callers must check first that the year isn't already paid
- * (the rules allow no membership updates).
+ * Record a cash/e-transfer payment for the current year and approve the pending photo the exec saw
+ * (`expectedPendingPath`, null if they saw none), in one transaction. If the pending photo changed since
+ * (say, a friend's selfie was submitted), nothing is written and it throws PHOTO_CHANGED so the exec
+ * looks again. A pending path outside the member's folder is left alone. Callers must check first that
+ * the year isn't already paid (the rules allow no membership updates).
  */
-export async function markPaid(uid: string, method: 'cash' | 'etransfer', execUid: string): Promise<void> {
+export async function markPaid(
+  uid: string,
+  method: 'cash' | 'etransfer',
+  execUid: string,
+  expectedPendingPath: string | null,
+): Promise<void> {
   const year = membershipYear(new Date());
-  const userSnap = await getDoc(doc(db, 'users', uid));
-  const pending = userSnap.exists() ? userSnap.data().pendingPhotoPath : null;
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'memberships', `${year}_${uid}`), {
-    uid,
-    year,
-    method: method satisfies PaymentMethod,
-    markedBy: execUid,
-    paidAt: serverTimestamp(),
+  const userRef = doc(db, 'users', uid);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(userRef);
+    const pending = (snap.exists() ? snap.data().pendingPhotoPath : null) ?? null;
+    if (pending !== expectedPendingPath) throw new Error(PHOTO_CHANGED);
+    tx.set(doc(db, 'memberships', `${year}_${uid}`), {
+      uid,
+      year,
+      method: method satisfies PaymentMethod,
+      markedBy: execUid,
+      paidAt: serverTimestamp(),
+    });
+    if (ownsPhoto(uid, pending)) tx.update(userRef, { photoPath: pending, pendingPhotoPath: null });
   });
-  if (ownsPhoto(uid, pending)) {
-    batch.update(doc(db, 'users', uid), { photoPath: pending, pendingPhotoPath: null });
-  }
-  await batch.commit();
 }
 
-export async function approvePhoto(uid: string): Promise<void> {
-  const snap = await getDoc(doc(db, 'users', uid));
-  const pending = snap.exists() ? snap.data().pendingPhotoPath : null;
-  if (!ownsPhoto(uid, pending)) throw new Error('Photo path does not belong to this member');
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'users', uid), { photoPath: pending, pendingPhotoPath: null });
-  await batch.commit();
+/** Approve the pending photo the exec saw; throws PHOTO_CHANGED if a different one is pending now. */
+export async function approvePhoto(uid: string, expectedPendingPath: string): Promise<void> {
+  const userRef = doc(db, 'users', uid);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(userRef);
+    const pending = snap.exists() ? snap.data().pendingPhotoPath : null;
+    if (pending !== expectedPendingPath) throw new Error(PHOTO_CHANGED);
+    if (!ownsPhoto(uid, pending)) throw new Error('Photo path does not belong to this member');
+    tx.update(userRef, { photoPath: pending, pendingPhotoPath: null });
+  });
 }
 
 export async function setRole(uid: string, role: Role): Promise<void> {
