@@ -7,24 +7,23 @@ import { connectStorageEmulator, getStorage } from 'firebase/storage';
 const useEmulators = process.env.EXPO_PUBLIC_USE_EMULATORS === '1';
 const FUNCTIONS_REGION = 'northamerica-northeast2';
 
-const env = process.env;
 const config = useEmulators
   ? {
       // Emulators ignore these, but the SDK needs non-empty values to initialise.
-      apiKey: env.EXPO_PUBLIC_FIREBASE_API_KEY || 'demo-key',
-      authDomain: env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'demo-acac.firebaseapp.com',
+      apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || 'demo-key',
+      authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'demo-acac.firebaseapp.com',
       projectId: 'demo-acac',
-      storageBucket: env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'demo-acac.appspot.com',
-      messagingSenderId: env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '000000000000',
-      appId: env.EXPO_PUBLIC_FIREBASE_APP_ID || '1:000000000000:web:demo',
+      storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'demo-acac.appspot.com',
+      messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '000000000000',
+      appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '1:000000000000:web:demo',
     }
   : {
-      apiKey: env.EXPO_PUBLIC_FIREBASE_API_KEY,
-      authDomain: env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
-      projectId: env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
-      storageBucket: env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
-      messagingSenderId: env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-      appId: env.EXPO_PUBLIC_FIREBASE_APP_ID,
+      apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
+      authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
+      projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
+      storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+      appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
     };
 
 const isNew = getApps().length === 0;
