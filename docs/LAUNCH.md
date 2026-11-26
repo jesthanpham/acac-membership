@@ -74,7 +74,19 @@ booth will be.
 
 ## 9. Real-phone test checklist
 
-Use real phones, on the deployed site (or a laptop running `npm run emulators` and the phone on the same network).
+Run these on real phones, on the live site or on a Firebase Hosting **preview channel**. Phones only allow the camera,
+the offline service worker and Add to Home Screen over **HTTPS**, so a laptop on the same Wi-Fi (`http://192.168...`)
+will not work for these checks.
+
+To make a preview channel (**run only when Jesthan says so**):
+
+```
+npm run build:web
+firebase hosting:channel:deploy rehearsal
+```
+
+It prints an HTTPS link to open on the phones. (A preview channel uses the real project's data, so the test people
+it creates are real; delete them afterwards.) `npm run emulators` on a laptop is for desktop-browser checks only.
 
 - [ ] Sign up at the booth with a selfie. The card shows **Pending payment** and **Photo pending**.
 - [ ] An exec scans the member's pending QR and marks **Paid · cash**.

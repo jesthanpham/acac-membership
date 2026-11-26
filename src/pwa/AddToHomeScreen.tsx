@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { getInstallEvent, setInstallEvent, startCapturingInstallPrompt, subscribeInstallEvent } from './installPrompt';
 
 export const DISMISS_KEY = 'acac.a2hs.dismissedAt';
 const HIDE_MS = 30 * 24 * 60 * 60 * 1000;
-
-type InstallEvent = { preventDefault: () => void; prompt: () => Promise<void> };
 
 function isStandalone(): boolean {
   const w = window as any;
@@ -12,7 +11,10 @@ function isStandalone(): boolean {
 }
 
 function isIosSafari(): boolean {
-  const ua: string = window.navigator?.userAgent ?? '';
+  const nav = window.navigator as any;
+  const ua: string = nav?.userAgent ?? '';
+  // iPadOS Safari reports itself as a Mac, but a Mac has no touch screen.
+  if (nav?.platform === 'MacIntel' && nav?.maxTouchPoints > 1) return true;
   return /iPhone|iPad|iPod/.test(ua) && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
 }
 
@@ -30,16 +32,13 @@ export function AddToHomeScreen() {
   const web = Platform.OS === 'web' && typeof window !== 'undefined';
   const [hidden, setHidden] = useState(() => !web || isStandalone() || recentlyDismissed());
   const [ios] = useState(() => web && isIosSafari());
-  const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
+  if (web) startCapturingInstallPrompt();
+  const [installEvent, setLocalEvent] = useState(() => (web ? getInstallEvent() : null));
 
   useEffect(() => {
     if (!web || hidden) return;
-    const onPrompt = (e: InstallEvent) => {
-      e.preventDefault();
-      setInstallEvent(e);
-    };
-    window.addEventListener('beforeinstallprompt', onPrompt as never);
-    return () => window.removeEventListener('beforeinstallprompt', onPrompt as never);
+    setLocalEvent(getInstallEvent());
+    return subscribeInstallEvent(setLocalEvent);
   }, [web, hidden]);
 
   if (hidden || (!ios && !installEvent)) return null;

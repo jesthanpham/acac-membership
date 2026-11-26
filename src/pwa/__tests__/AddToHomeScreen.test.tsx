@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 import { installFakeStorage } from '../../card/__tests__/fakeStorage';
 import { AddToHomeScreen, DISMISS_KEY } from '../AddToHomeScreen';
+import { startCapturingInstallPrompt } from '../installPrompt';
 
 const IOS_SAFARI =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
@@ -15,10 +16,10 @@ const DAY = 24 * 60 * 60 * 1000;
 const storage = installFakeStorage();
 let listeners: Record<string, ((e: any) => void)[]>;
 
-function setBrowser(userAgent: string, standalone = false) {
+function setBrowser(userAgent: string, standalone = false, nav: Record<string, unknown> = {}) {
   listeners = {};
   (globalThis as any).window = {
-    navigator: { userAgent, standalone },
+    navigator: { userAgent, standalone, ...nav },
     matchMedia: (q: string) => ({ matches: standalone && q.includes('standalone') }),
     addEventListener: (t: string, fn: (e: any) => void) => (listeners[t] ??= []).push(fn),
     removeEventListener: (t: string, fn: (e: any) => void) => {
@@ -109,6 +110,28 @@ test('Android Chrome shows Install after beforeinstallprompt and prompts on pres
 test('renders nothing off the web', async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   setBrowser(IOS_SAFARI);
+  const r = await render(<AddToHomeScreen />);
+  expect(r.toJSON()).toBeNull();
+});
+
+test('an install prompt that fired before the component mounted still shows Install', async () => {
+  setBrowser(ANDROID_CHROME);
+  startCapturingInstallPrompt(); // app start
+  const event = { preventDefault: jest.fn(), prompt: jest.fn(async () => {}) };
+  listeners.beforeinstallprompt.forEach((fn) => fn(event));
+  await render(<AddToHomeScreen />);
+  expect(event.preventDefault).toHaveBeenCalled();
+  expect(screen.getByText('Install')).toBeTruthy();
+});
+
+test('iPadOS Safari (reports as a Mac with touch) gets the iOS instructions', async () => {
+  setBrowser(DESKTOP, false, { platform: 'MacIntel', maxTouchPoints: 5 });
+  await render(<AddToHomeScreen />);
+  expect(screen.getByText(/Share → Add to Home Screen/)).toBeTruthy();
+});
+
+test('a real Mac with no touch gets nothing', async () => {
+  setBrowser(DESKTOP, false, { platform: 'MacIntel', maxTouchPoints: 0 });
   const r = await render(<AddToHomeScreen />);
   expect(r.toJSON()).toBeNull();
 });

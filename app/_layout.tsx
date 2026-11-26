@@ -5,7 +5,11 @@ import { gateFor } from '@/auth/gate';
 import { isSigningUp } from '@/auth/signingUp';
 import { StatusOverlay } from '@/auth/StatusOverlay';
 import { useSession } from '@/auth/useSession';
+import { startCapturingInstallPrompt } from '@/pwa/installPrompt';
 import { registerServiceWorker } from '@/pwa/registerServiceWorker';
+
+// Catch the browser's install prompt even if it fires before the card screen mounts.
+startCapturingInstallPrompt();
 
 export default function RootLayout() {
   const session = useSession();
