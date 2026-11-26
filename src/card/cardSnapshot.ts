@@ -2,6 +2,9 @@ export type CardSnapshot = {
   name: string;
   status: 'active' | 'pending' | 'expired';
   year: string;
+  /** Storage path of the approved photo; null means the member has no approved photo. */
+  photoPath: string | null;
+  /** The approved photo's bytes as a data URL; null if not captured (show a neutral placeholder). */
   photoDataUrl: string | null;
   qrValue: string;
   /** Server minus device clock (ms) at save time, so the clock still ticks right offline. */
@@ -30,6 +33,7 @@ export function loadSnapshot(): CardSnapshot | null {
       name: s.name,
       status: s.status,
       year: s.year,
+      photoPath: typeof s.photoPath === 'string' ? s.photoPath : null,
       photoDataUrl: typeof s.photoDataUrl === 'string' ? s.photoDataUrl : null,
       qrValue: s.qrValue,
       offsetMs: typeof s.offsetMs === 'number' ? s.offsetMs : 0,
@@ -37,5 +41,13 @@ export function loadSnapshot(): CardSnapshot | null {
     };
   } catch {
     return null;
+  }
+}
+
+export function clearSnapshot(): void {
+  try {
+    localStorage.removeItem(SNAPSHOT_KEY);
+  } catch {
+    // ignore
   }
 }

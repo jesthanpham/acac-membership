@@ -25,14 +25,14 @@ export async function claimImport(): Promise<ClaimResult> {
  * getDoc of a membership that doesn't exist. An empty result served only from the local cache is
  * skipped, since it may just mean "offline", not "no membership".
  */
-export function watchMyMemberships(uid: string, cb: (memberships: MembershipDoc[]) => void): Unsubscribe {
+export function watchMyMemberships(uid: string, cb: (memberships: MembershipDoc[], fromCache: boolean) => void): Unsubscribe {
   const q = query(collection(db, 'memberships'), where('uid', '==', uid));
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
     (snap) => {
       if (snap.empty && snap.metadata.fromCache) return;
-      cb(snap.docs.map((d) => d.data() as MembershipDoc));
+      cb(snap.docs.map((d) => d.data() as MembershipDoc), snap.metadata.fromCache);
     },
     (e) => console.warn('watchMyMemberships failed', e),
   );

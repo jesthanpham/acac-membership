@@ -2,7 +2,8 @@ import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { signOutNow, useSession } from '@/auth/useSession';
-import { loadSnapshot, saveSnapshot } from '@/card/cardSnapshot';
+import { clearSnapshot, loadSnapshot, saveSnapshot } from '@/card/cardSnapshot';
+import { claimedFor, claiming } from '@/card/claimState';
 import { MembershipCard } from '@/card/MembershipCard';
 import { useServerClock } from '@/card/useServerClock';
 import { claimImport, watchMyMemberships } from '@/data/memberships';
@@ -15,7 +16,6 @@ import type { MembershipDoc } from '@/types';
 import { Button } from '@/ui/form';
 
 const NO_CARD_MS = 5000;
-const claimedFor = new Set<string>(); // once per app open
 
 export default function MemberHome() {
   const { user, uid } = useSession();
@@ -26,12 +26,16 @@ export default function MemberHome() {
   });
   const [memberships, setMemberships] = useState<MembershipDoc[] | null>(null);
   const [photo, setPhoto] = useState<{ path: string; liveUrl: string | null; dataUrl: string | null } | null>(null);
+  const [serverTick, setServerTick] = useState(0);
   const [slow, setSlow] = useState(false);
   const offsetMs = useServerClock(snapshot?.offsetMs ?? 0);
 
   useEffect(() => {
     if (!uid) return;
-    return watchMyMemberships(uid, setMemberships);
+    return watchMyMemberships(uid, (m, fromCache) => {
+      setMemberships(m);
+      if (!fromCache) setServerTick((t) => t + 1);
+    });
   }, [uid]);
 
   useEffect(() => {
@@ -69,22 +73,30 @@ export default function MemberHome() {
     snapshot?.status === 'active' && snapshot.year !== membershipYear(serverNow(offsetMs)) ? 'expired' : snapshot?.status;
   const status = live ? cardStatus(memberships, serverNow(offsetMs)) : snapshotStatus;
   const name = live ? user.name : snapshot?.name;
-  const photoDataUrl = photoPath ? (dataUrl ?? snapshot?.photoDataUrl ?? null) : null;
-  const photoUri = live && !photoPath ? null : (liveUrl ?? snapshot?.photoDataUrl ?? null);
-  const photoPending = live ? !photoPath : !snapshot?.photoDataUrl;
+  // The saved bytes are only trusted for the same approved photo.
+  const snapshotBytes = snapshot && snapshot.photoPath === photoPath ? snapshot.photoDataUrl : null;
+  const photoDataUrl = photoPath ? (dataUrl ?? snapshotBytes) : null;
+  // Prefer bytes already in hand over the network URL; the URL is only a fallback.
+  const photoUri = live ? (photoPath ? (photoDataUrl ?? liveUrl) : null) : (snapshot?.photoDataUrl ?? null);
+  const photoPending = live ? !photoPath : !snapshot?.photoPath;
 
   // Whatever we last saw live is what the card shows next time we're offline.
   useEffect(() => {
     if (!live || !status || !year || !qrValue) return;
-    saveSnapshot({ name: user.name, status, year, photoDataUrl, qrValue, offsetMs, savedAt: Date.now() });
-  }, [live, status, year, user?.name, photoDataUrl, qrValue, offsetMs]);
+    saveSnapshot({ name: user.name, status, year, photoPath, photoDataUrl, qrValue, offsetMs, savedAt: Date.now() });
+  }, [live, status, year, user?.name, photoPath, photoDataUrl, qrValue, offsetMs]);
 
-  // A paid list from last year may already cover this member: ask once per open if not active.
+  // A paid list from last year may already cover this member. Ask once per open, but only on
+  // server-confirmed data, and retry on the next server snapshot if the call fails.
   useEffect(() => {
-    if (!live || !uid || status === 'active' || claimedFor.has(uid)) return;
-    claimedFor.add(uid);
-    claimImport().catch((e) => console.warn('claimImport failed', e));
-  }, [live, uid, status]);
+    if (!live || !uid || serverTick === 0 || status === 'active') return;
+    if (claimedFor.has(uid) || claiming.has(uid)) return;
+    claiming.add(uid);
+    claimImport()
+      .then(() => claimedFor.add(uid))
+      .catch((e) => console.warn('claimImport failed', e))
+      .finally(() => claiming.delete(uid));
+  }, [live, uid, status, serverTick]);
 
   const card =
     name && status && year && qrValue ? (
@@ -112,7 +124,10 @@ export default function MemberHome() {
             Change photo
           </Link>
         ) : null}
-        <Button secondary label="Sign out" onPress={() => void signOutNow()} />
+        <Button secondary label="Sign out" onPress={() => {
+            clearSnapshot();
+            void signOutNow();
+          }} />
       </View>
     </ScrollView>
   );

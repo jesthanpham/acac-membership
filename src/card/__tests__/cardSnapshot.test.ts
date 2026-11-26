@@ -1,10 +1,11 @@
 import { installFakeStorage } from './fakeStorage';
-import { loadSnapshot, saveSnapshot, type CardSnapshot } from '../cardSnapshot';
+import { clearSnapshot, loadSnapshot, saveSnapshot, type CardSnapshot } from '../cardSnapshot';
 
 const snap: CardSnapshot = {
   name: 'Jesthan Pham',
   status: 'active',
   year: '2026-27',
+  photoPath: 'photos/u1/1.jpg',
   photoDataUrl: 'data:image/jpeg;base64,AAA',
   qrValue: 'acac:m:u1',
   offsetMs: 1234,
@@ -42,5 +43,11 @@ test('save does not throw when storage throws', () => {
 
 test('returns null for corrupt data', () => {
   localStorage.setItem('acac.card.v1', '{nope');
+  expect(loadSnapshot()).toBeNull();
+});
+
+test('clearSnapshot removes it', () => {
+  saveSnapshot(snap);
+  clearSnapshot();
   expect(loadSnapshot()).toBeNull();
 });

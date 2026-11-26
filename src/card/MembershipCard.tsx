@@ -20,6 +20,7 @@ export function MembershipCard({ name, photoUri, status, year, photoPending, qrV
   const active = status === 'active';
   return (
     <View style={[styles.card, active ? styles.cardActive : styles.cardInactive]}>
+      <View style={styles.top}>
       <View style={styles.header}>
         <Text style={styles.club}>ACAC</Text>
         <Text style={styles.year}>{formatYear(year)}</Text>
@@ -47,10 +48,11 @@ export function MembershipCard({ name, photoUri, status, year, photoPending, qrV
         </View>
       )}
       <LiveClock offsetMs={offsetMs} style={styles.clock} />
+      {active ? <Shimmer /> : null}
+      </View>
       <View style={styles.qr}>
         <QRCode value={qrValue} size={150} />
       </View>
-      {active ? <Shimmer /> : null}
     </View>
   );
 }
@@ -59,6 +61,7 @@ const styles = StyleSheet.create({
   card: { width: '100%', maxWidth: 380, alignSelf: 'center', borderRadius: 20, borderWidth: 6, padding: 20, alignItems: 'center', gap: 10, overflow: 'hidden', backgroundColor: '#fff' },
   cardActive: { borderColor: '#1b8a3a' },
   cardInactive: { borderColor: '#9e9e9e', backgroundColor: '#eee' },
+  top: { width: '100%', alignItems: 'center', gap: 10, overflow: 'hidden' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', width: '100%' },
   club: { fontSize: 28, fontWeight: '800', letterSpacing: 2 },
   year: { fontSize: 28, fontWeight: '700' },
