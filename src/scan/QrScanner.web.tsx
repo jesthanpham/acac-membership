@@ -24,7 +24,8 @@ export function QrScanner({ onScan, paused }: QrScannerProps) {
     scanner.start().catch((e) => console.warn('camera failed', e));
     return () => {
       scannerRef.current = null;
-      scanner.stop();
+      // pause(true) stops the MediaStream tracks at once; stop()/destroy() alone wait ~300 ms.
+      void scanner.pause(true);
       scanner.destroy();
     };
   }, []);

@@ -4,7 +4,7 @@ import { membershipYear } from '@/domain/membershipYear';
 import { signOutNow, useSession } from '@/auth/useSession';
 import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import { claimedFor, claiming } from '@/card/claimState';
-import MemberHome from '../index';
+import MemberHome from '../../../app/(member)/index';
 
 jest.mock('@/auth/useSession', () => ({ useSession: jest.fn(), signOutNow: jest.fn() }));
 jest.mock('@/data/memberships', () => ({

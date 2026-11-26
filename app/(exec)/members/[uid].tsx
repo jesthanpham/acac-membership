@@ -23,7 +23,7 @@ export default function MemberDetail() {
   const [confirmRole, setConfirmRole] = useState(false);
   const year = membershipYear(new Date());
 
-  const load = useCallback(async (): Promise<boolean> => {
+  const load = useCallback(async (): Promise<'paid' | 'unpaid' | 'error'> => {
     try {
       const [u, m] = await Promise.all([getUser(uid), getMembership(uid, year)]);
       setMember(u);
@@ -31,10 +31,10 @@ export default function MemberDetail() {
       const path = u?.pendingPhotoPath ?? u?.photoPath ?? null;
       setPhotoUrl(path ? await photoDownloadUrl(path).catch(() => null) : null);
       setError(null);
-      return m !== null;
+      return m ? 'paid' : 'unpaid';
     } catch {
       setError('Could not load this member. Check your connection.');
-      return false;
+      return 'error';
     } finally {
       setLoaded(true);
     }
@@ -52,8 +52,9 @@ export default function MemberDetail() {
       await load();
     } catch {
       // Reload either way: another exec (or a double tap) may already have recorded the payment.
-      const paid = await load();
-      setError(payment && paid ? 'Already marked paid by another exec.' : 'That did not work. Try again.');
+      const state = await load();
+      if (state === 'paid' && payment) setError('Already marked paid by another exec.');
+      else if (state !== 'error') setError('That did not work. Try again.');
     } finally {
       setBusy(false);
     }

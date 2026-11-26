@@ -10,19 +10,27 @@ export default function ScanMember() {
   const [notCard, setNotCard] = useState(false);
   const [found, setFound] = useState(false);
   const focused = useIsFocused();
+  const handled = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
 
-  // The Stack keeps this screen mounted under the member detail: stay paused (camera released) until
+  // The Stack keeps this screen mounted under the member detail: unmount the scanner (releases the camera) until
   // focus returns. The cleanup runs when focus changes, so `found` clears only after a blur.
-  useEffect(() => () => setFound(false), [focused]);
+  useEffect(
+    () => () => {
+      handled.current = false;
+      setFound(false);
+    },
+    [focused],
+  );
 
   const onScan = (text: string) => {
-    if (!focused || notCard || found) return;
+    if (!focused || notCard || handled.current) return;
     const uid = decodeMemberQr(text);
     if (uid) {
+      handled.current = true;
       setFound(true);
       router.push(`/members/${uid}` as Href);
       return;
@@ -35,7 +43,7 @@ export default function ScanMember() {
     <View style={styles.screen}>
       <Text style={styles.heading} accessibilityRole="header">Scan a member</Text>
       <View style={styles.camera}>
-        <QrScanner onScan={onScan} paused={notCard || found || !focused} />
+        {focused ? <QrScanner onScan={onScan} paused={notCard || found} /> : null}
       </View>
       {notCard ? <Text style={styles.error}>Not an ACAC card</Text> : null}
       <Button label="Back to members" secondary onPress={() => router.back()} />

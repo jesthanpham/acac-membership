@@ -1,10 +1,11 @@
 import { act, render, screen } from '@testing-library/react-native';
-import ScanMember from '../scan-member';
+import ScanMember from '../../../app/(exec)/scan-member';
 
 const mockPush = jest.fn();
 let mockOnScan: (t: string) => void = () => {};
 let mockFocused = true;
 let mockPaused: boolean | undefined;
+let mockMounted = false;
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
   useIsFocused: () => mockFocused,
@@ -13,6 +14,7 @@ jest.mock('@/scan/QrScanner', () => ({
   QrScanner: (p: { onScan: (t: string) => void }) => {
     mockOnScan = p.onScan;
     mockPaused = (p as { paused?: boolean }).paused;
+    mockMounted = true;
     return null;
   },
 }));
@@ -41,18 +43,28 @@ test('a valid ACAC QR opens the member', async () => {
   expect(mockPush).toHaveBeenCalledWith('/members/abc123');
 });
 
-test('after a valid scan the scanner stays paused while unfocused and resumes only on refocus', async () => {
+test('unfocused: the scanner is unmounted (camera released), no second push, remounts on refocus', async () => {
   const view = await render(<ScanMember />);
   await act(async () => mockOnScan('acac:m:abc123'));
   mockFocused = false;
+  mockMounted = false;
   await view.rerender(<ScanMember />);
   await act(async () => {
     jest.advanceTimersByTime(5000);
   });
-  expect(mockPaused).toBe(true);
-  await act(async () => mockOnScan('acac:m:abc123'));
+  expect(mockMounted).toBe(false);
   expect(mockPush).toHaveBeenCalledTimes(1);
   mockFocused = true;
   await view.rerender(<ScanMember />);
+  expect(mockMounted).toBe(true);
   expect(mockPaused).toBe(false);
+});
+
+test('two decodes before a re-render push only once', async () => {
+  await render(<ScanMember />);
+  await act(async () => {
+    mockOnScan('acac:m:abc123');
+    mockOnScan('acac:m:abc123');
+  });
+  expect(mockPush).toHaveBeenCalledTimes(1);
 });

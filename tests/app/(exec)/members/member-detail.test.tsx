@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { approvePhoto, getMembership, getUser, listPhotosWaiting, markPaid, searchMembers, setRole } from '@/data/memberships';
 import { membershipYear } from '@/domain/membershipYear';
-import MemberDetail from '../[uid]';
-import Members from '../index';
+import MemberDetail from '../../../../app/(exec)/members/[uid]';
+import Members from '../../../../app/(exec)/members/index';
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ uid: 'u1' }),
@@ -89,5 +89,15 @@ test('a markPaid rejection reloads and shows the already-paid state with a messa
   expect(await screen.findByText('Already marked paid by another exec.')).toBeTruthy();
   expect(screen.getByText('ACTIVE')).toBeTruthy();
   expect(screen.queryByText('Paid · cash')).toBeNull();
+  expect(screen.queryByText('That did not work. Try again.')).toBeNull();
+});
+
+test('a failed reload after a payment error keeps the load error, not the generic one', async () => {
+  await render(<MemberDetail />);
+  await screen.findByText('Ann');
+  (markPaid as jest.Mock).mockRejectedValueOnce(new Error('x'));
+  (getUser as jest.Mock).mockRejectedValue(new Error('offline'));
+  await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+  expect(await screen.findByText('Could not load this member. Check your connection.')).toBeTruthy();
   expect(screen.queryByText('That did not work. Try again.')).toBeNull();
 });

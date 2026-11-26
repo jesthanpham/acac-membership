@@ -4,7 +4,7 @@ import { createUserWithEmailAndPassword, deleteUser, sendEmailVerification } fro
 import { setDoc } from 'firebase/firestore';
 import { uploadPhoto } from '@/data/photos';
 import { createAccount } from '@/data/users';
-import SignUp from '../sign-up';
+import SignUp from '../../../app/(auth)/sign-up';
 
 jest.mock('expo-image-picker', () => ({
   launchCameraAsync: jest.fn(),

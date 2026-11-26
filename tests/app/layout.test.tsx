@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react-native';
 import { Text as MockText } from 'react-native';
 import { useSession } from '@/auth/useSession';
-import RootLayout from '../_layout';
+import RootLayout from '../../app/_layout';
 
 jest.mock('@/auth/useSession');
 jest.mock('@/data/memberships', () => ({ claimImport: jest.fn(async () => ({ claimed: false })) }));
