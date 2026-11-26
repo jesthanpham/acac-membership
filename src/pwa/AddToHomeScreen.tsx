@@ -37,7 +37,6 @@ export function AddToHomeScreen() {
 
   useEffect(() => {
     if (!web || hidden) return;
-    setLocalEvent(getInstallEvent());
     return subscribeInstallEvent(setLocalEvent);
   }, [web, hidden]);
 
