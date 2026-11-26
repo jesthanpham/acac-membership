@@ -1,0 +1,218 @@
+import { assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import { serverTimestamp, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { makeEnv, memberUser } from './helpers';
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  env = await makeEnv();
+});
+afterAll(async () => {
+  await env.cleanup();
+});
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users/alice'), memberUser('alice'));
+    await setDoc(doc(db, 'users/bob'), memberUser('bob'));
+    await setDoc(doc(db, 'users/exec1'), memberUser('exec1', { role: 'exec' }));
+    await setDoc(doc(db, 'users/exec2'), memberUser('exec2', { role: 'exec' }));
+    await setDoc(doc(db, 'memberships/2026-27_alice'), {
+      uid: 'alice', year: '2026-27', method: 'cash', markedBy: 'exec1', paidAt: new Date(),
+    });
+    await setDoc(doc(db, 'memberships/2026-27_bob'), {
+      uid: 'bob', year: '2026-27', method: 'cash', markedBy: 'exec1', paidAt: new Date(),
+    });
+    await setDoc(doc(db, 'importedMembers/a@b.com'), { name: 'A', email: 'a@b.com', year: '2026-27', claimedBy: null });
+    await setDoc(doc(db, 'events/e1'), { name: 'Night', date: '2026-10-01', createdBy: 'exec1', nonMemberCount: 0 });
+    await setDoc(doc(db, 'events/e1/checkins/alice'), { uid: 'alice', name: 'alice', scannedAt: new Date(), scannedBy: 'exec1' });
+    await setDoc(doc(db, 'partners/p1'), { name: 'Cafe', discount: '10%', category: 'food', address: null, url: null, hidden: false, sortOrder: 1 });
+    await setDoc(doc(db, 'partners/p2'), { name: 'Secret', discount: '5%', category: 'food', address: null, url: null, hidden: true, sortOrder: 2 });
+  });
+});
+
+const as = (uid: string) => env.authenticatedContext(uid, { email: `${uid}@example.com` }).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+
+const newUser = (extra: Record<string, unknown> = {}) => ({
+  name: 'Carol', searchName: 'carol', email: 'carol@example.com', role: 'member',
+  photoPath: null, pendingPhotoPath: null, createdAt: serverTimestamp(), ...extra,
+});
+
+describe('users create', () => {
+  it('allows a member to create their own valid doc', async () => {
+    await assertSucceeds(setDoc(doc(as('carol'), 'users/carol'), newUser()));
+  });
+  it('denies role exec', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ role: 'exec' })));
+  });
+  it('denies non-null photoPath', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ photoPath: 'photos/carol/x.jpg' })));
+  });
+  it('denies mismatched email', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ email: 'other@example.com' })));
+  });
+  it('denies extra keys', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ isAdmin: true })));
+  });
+  it("denies creating someone else's doc", async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/dave'), newUser()));
+  });
+  it('denies unauthenticated create', async () => {
+    await assertFails(setDoc(doc(anon(), 'users/carol'), newUser()));
+  });
+});
+
+describe('users update', () => {
+  it('member can update name, searchName, pendingPhotoPath', async () => {
+    await assertSucceeds(updateDoc(doc(as('alice'), 'users/alice'), { name: 'Al', searchName: 'al', pendingPhotoPath: 'photos/alice/1.jpg' }));
+  });
+  it('member cannot change role', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { role: 'exec' }));
+  });
+  it('member cannot change photoPath', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { photoPath: 'photos/alice/1.jpg' }));
+  });
+  it('member cannot change email', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { email: 'x@y.com' }));
+  });
+  it('member cannot update another member', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'users/bob'), { name: 'Hacked' }));
+  });
+  it('member cannot delete own doc', async () => {
+    await assertFails(deleteDoc(doc(as('alice'), 'users/alice')));
+  });
+  it('exec can change another user role and photoPath', async () => {
+    await assertSucceeds(updateDoc(doc(as('exec1'), 'users/alice'), { role: 'exec' }));
+    await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { photoPath: 'photos/bob/1.jpg', pendingPhotoPath: null }));
+  });
+  it('exec can demote another exec', async () => {
+    await assertSucceeds(updateDoc(doc(as('exec1'), 'users/exec2'), { role: 'member' }));
+  });
+  it('exec cannot change own role', async () => {
+    await assertFails(updateDoc(doc(as('exec1'), 'users/exec1'), { role: 'member' }));
+  });
+  it('exec cannot change email of another user', async () => {
+    await assertFails(updateDoc(doc(as('exec1'), 'users/alice'), { email: 'x@y.com' }));
+  });
+});
+
+describe('users read', () => {
+  it('member reads own doc', async () => {
+    await assertSucceeds(getDoc(doc(as('alice'), 'users/alice')));
+  });
+  it("member cannot read another's doc", async () => {
+    await assertFails(getDoc(doc(as('alice'), 'users/bob')));
+  });
+  it('member cannot list users', async () => {
+    await assertFails(getDocs(collection(as('alice'), 'users')));
+  });
+  it('exec reads any user', async () => {
+    await assertSucceeds(getDoc(doc(as('exec1'), 'users/bob')));
+    await assertSucceeds(getDocs(collection(as('exec1'), 'users')));
+  });
+  it('unauthenticated cannot read', async () => {
+    await assertFails(getDoc(doc(anon(), 'users/alice')));
+  });
+});
+
+describe('memberships', () => {
+  const m = (uid: string, over: Record<string, unknown> = {}) => ({
+    uid, year: '2026-27', method: 'cash', markedBy: 'exec1', paidAt: serverTimestamp(), ...over,
+  });
+  it('member cannot create own membership', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'memberships/2026-27_carol'), m('carol', { markedBy: 'carol' })));
+  });
+  it('member cannot update or delete membership', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'memberships/2026-27_alice'), { method: 'etransfer' }));
+    await assertFails(deleteDoc(doc(as('alice'), 'memberships/2026-27_alice')));
+  });
+  it('exec can create cash and etransfer', async () => {
+    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol')));
+    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2026-27_dave'), m('dave', { method: 'etransfer' })));
+  });
+  it('exec cannot create imported from client', async () => {
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { method: 'imported', markedBy: null })));
+  });
+  it('exec must set markedBy to own uid', async () => {
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { markedBy: 'exec2' })));
+  });
+  it('doc id must equal year_uid', async () => {
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_wrong'), m('carol')));
+  });
+  it('exec cannot update or delete memberships', async () => {
+    await assertFails(updateDoc(doc(as('exec1'), 'memberships/2026-27_alice'), { method: 'etransfer' }));
+    await assertFails(deleteDoc(doc(as('exec1'), 'memberships/2026-27_alice')));
+  });
+  it('member reads own membership only', async () => {
+    await assertSucceeds(getDoc(doc(as('alice'), 'memberships/2026-27_alice')));
+    await assertFails(getDoc(doc(as('alice'), 'memberships/2026-27_bob')));
+    await assertSucceeds(getDocs(query(collection(as('alice'), 'memberships'), where('uid', '==', 'alice'))));
+    await assertFails(getDocs(collection(as('alice'), 'memberships')));
+  });
+  it('exec reads all', async () => {
+    await assertSucceeds(getDocs(collection(as('exec1'), 'memberships')));
+  });
+});
+
+describe('importedMembers', () => {
+  it('exec read and write', async () => {
+    await assertSucceeds(getDoc(doc(as('exec1'), 'importedMembers/a@b.com')));
+    await assertSucceeds(setDoc(doc(as('exec1'), 'importedMembers/c@d.com'), { name: 'C', email: 'c@d.com', year: '2026-27', claimedBy: null }));
+  });
+  it('member denied', async () => {
+    await assertFails(getDoc(doc(as('alice'), 'importedMembers/a@b.com')));
+    await assertFails(setDoc(doc(as('alice'), 'importedMembers/c@d.com'), { name: 'C' }));
+    await assertFails(updateDoc(doc(as('alice'), 'importedMembers/a@b.com'), { claimedBy: 'alice' }));
+  });
+});
+
+describe('events and checkins', () => {
+  it('exec read and write', async () => {
+    const db = as('exec1');
+    await assertSucceeds(getDoc(doc(db, 'events/e1')));
+    await assertSucceeds(updateDoc(doc(db, 'events/e1'), { nonMemberCount: 3 }));
+    await assertSucceeds(getDoc(doc(db, 'events/e1/checkins/alice')));
+    await assertSucceeds(setDoc(doc(db, 'events/e1/checkins/bob'), { uid: 'bob', name: 'bob', scannedAt: new Date(), scannedBy: 'exec1' }));
+  });
+  it('member cannot read or write events or attendance', async () => {
+    const db = as('alice');
+    await assertFails(getDoc(doc(db, 'events/e1')));
+    await assertFails(getDoc(doc(db, 'events/e1/checkins/alice')));
+    await assertFails(getDocs(collection(db, 'events/e1/checkins')));
+    await assertFails(setDoc(doc(db, 'events/e1/checkins/alice'), { uid: 'alice' }));
+    await assertFails(updateDoc(doc(db, 'events/e1'), { nonMemberCount: 3 }));
+  });
+});
+
+describe('partners', () => {
+  it('member reads visible partner and filtered query', async () => {
+    await assertSucceeds(getDoc(doc(as('alice'), 'partners/p1')));
+    await assertSucceeds(getDocs(query(collection(as('alice'), 'partners'), where('hidden', '==', false))));
+  });
+  it('member cannot read hidden partner or unfiltered list', async () => {
+    await assertFails(getDoc(doc(as('alice'), 'partners/p2')));
+    await assertFails(getDocs(collection(as('alice'), 'partners')));
+  });
+  it('member cannot write', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'partners/p1'), { discount: '99%' }));
+    await assertFails(setDoc(doc(as('alice'), 'partners/p3'), { name: 'x', hidden: false }));
+  });
+  it('unauthenticated cannot read', async () => {
+    await assertFails(getDoc(doc(anon(), 'partners/p1')));
+  });
+  it('exec reads all and writes', async () => {
+    await assertSucceeds(getDocs(collection(as('exec1'), 'partners')));
+    await assertSucceeds(updateDoc(doc(as('exec1'), 'partners/p2'), { hidden: false }));
+    await assertSucceeds(setDoc(doc(as('exec1'), 'partners/p3'), { name: 'x', hidden: false }));
+    await assertSucceeds(deleteDoc(doc(as('exec1'), 'partners/p1')));
+  });
+});
+
+describe('everything else', () => {
+  it('unknown collections are denied', async () => {
+    await assertFails(getDoc(doc(as('exec1'), 'secrets/x')));
+    await assertFails(setDoc(doc(as('exec1'), 'secrets/x'), { a: 1 }));
+  });
+});

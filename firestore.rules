@@ -1,8 +1,63 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if false;
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isExec() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'exec';
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isExec());
+
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(
+          ['name', 'searchName', 'email', 'role', 'photoPath', 'pendingPhotoPath', 'createdAt'])
+        && request.resource.data.role == 'member'
+        && request.resource.data.photoPath == null
+        && request.resource.data.email == request.auth.token.email;
+
+      allow update: if signedIn() && (
+        // members (and execs) editing their own doc: name and pending photo only
+        (request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['name', 'searchName', 'pendingPhotoPath']))
+        // execs editing someone else's doc (never their own role)
+        || (isExec() && request.auth.uid != uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName']))
+      );
+    }
+
+    match /memberships/{membershipId} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isExec());
+
+      allow create: if isExec()
+        && request.resource.data.method in ['cash', 'etransfer']
+        && request.resource.data.markedBy == request.auth.uid
+        && membershipId == request.resource.data.year + '_' + request.resource.data.uid;
+    }
+
+    match /importedMembers/{email} {
+      allow read, write: if isExec();
+    }
+
+    match /events/{eventId} {
+      allow read, write: if isExec();
+      match /checkins/{uid} {
+        allow read, write: if isExec();
+      }
+    }
+
+    match /partners/{partnerId} {
+      allow read: if signedIn() && (resource.data.hidden == false || isExec());
+      allow write: if isExec();
     }
   }
 }
