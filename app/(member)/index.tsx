@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { signOutNow, useSession } from '@/auth/useSession';
@@ -119,6 +119,9 @@ export default function MemberHome() {
         </Text>
       )}
       <View style={styles.actions}>
+        <Link href={"/partners" as Href} style={styles.link}>
+          Partners & discounts
+        </Link>
         {card ? (
           <Link href="/photo" style={styles.link}>
             Change photo
