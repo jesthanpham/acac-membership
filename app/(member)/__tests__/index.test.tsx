@@ -1,10 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { claimImport, watchMyMemberships } from '@/data/memberships';
 import { membershipYear } from '@/domain/membershipYear';
-import { useSession } from '@/auth/useSession';
+import { signOutNow, useSession } from '@/auth/useSession';
 import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import { claimedFor, claiming } from '@/card/claimState';
-import { signOutNow } from '@/auth/useSession';
 import MemberHome from '../index';
 
 jest.mock('@/auth/useSession', () => ({ useSession: jest.fn(), signOutNow: jest.fn() }));
