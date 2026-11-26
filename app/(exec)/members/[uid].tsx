@@ -1,0 +1,129 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSession } from '@/auth/useSession';
+import { approvePhoto, getMembership, getUser, markPaid, setRole } from '@/data/memberships';
+import { photoDownloadUrl } from '@/data/photos';
+import { formatYear, membershipYear } from '@/domain/membershipYear';
+import type { MembershipDoc, PaymentMethod, UserDoc } from '@/types';
+import { Button, formStyles } from '@/ui/form';
+
+const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'cash', etransfer: 'e-transfer', imported: 'imported' };
+
+export default function MemberDetail() {
+  const { uid } = useLocalSearchParams<{ uid: string }>();
+  const router = useRouter();
+  const { uid: execUid } = useSession();
+  const [member, setMember] = useState<UserDoc | null>(null);
+  const [membership, setMembership] = useState<MembershipDoc | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmRole, setConfirmRole] = useState(false);
+  const year = membershipYear(new Date());
+
+  const load = useCallback(async () => {
+    try {
+      const [u, m] = await Promise.all([getUser(uid), getMembership(uid, year)]);
+      setMember(u);
+      setMembership(m);
+      const path = u?.pendingPhotoPath ?? u?.photoPath ?? null;
+      setPhotoUrl(path ? await photoDownloadUrl(path).catch(() => null) : null);
+      setError(null);
+    } catch {
+      setError('Could not load this member. Check your connection.');
+    } finally {
+      setLoaded(true);
+    }
+  }, [uid, year]);
+
+  useEffect(() => {
+    void Promise.resolve().then(load);
+  }, [load]);
+
+  const act = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      await load();
+    } catch {
+      setError('That did not work. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const back = <Button label="Back to members" secondary onPress={() => router.back()} />;
+  if (!loaded) return <View style={styles.screen}><Text>Loading…</Text></View>;
+  if (!member) {
+    return (
+      <View style={styles.screen}>
+        <Text style={formStyles.error}>{error ?? 'Member not found.'}</Text>
+        {back}
+      </View>
+    );
+  }
+
+  const nextRole = member.role === 'exec' ? 'member' : 'exec';
+  const roleLabel = member.role === 'exec' ? 'Remove exec' : 'Make exec';
+  return (
+    <ScrollView contentContainerStyle={styles.screen}>
+      {back}
+      {photoUrl ? (
+        <Image source={{ uri: photoUrl }} style={styles.photo} accessibilityLabel={member.pendingPhotoPath ? 'Pending photo' : 'Member photo'} />
+      ) : (
+        <View style={[styles.photo, styles.noPhoto]}><Text>No photo</Text></View>
+      )}
+      <Text style={formStyles.heading} accessibilityRole="header">{member.name}</Text>
+      <Text style={styles.email}>{member.email}{member.role === 'exec' ? ' · exec' : ''}</Text>
+      <Text style={[styles.status, membership ? styles.active : styles.pending]}>{membership ? 'ACTIVE' : 'Pending payment'}</Text>
+      {error ? <Text style={formStyles.error}>{error}</Text> : null}
+
+      {membership ? (
+        <Text style={styles.paid}>
+          Paid for {formatYear(membership.year)} · {METHOD_LABEL[membership.method]}
+        </Text>
+      ) : (
+        <>
+          <Button label="Paid · cash" disabled={busy} onPress={() => act(() => markPaid(uid, 'cash', execUid!))} />
+          <Button label="Paid · e-transfer" disabled={busy} onPress={() => act(() => markPaid(uid, 'etransfer', execUid!))} />
+        </>
+      )}
+      {member.pendingPhotoPath ? <Button label="Approve photo" secondary disabled={busy} onPress={() => act(() => approvePhoto(uid))} /> : null}
+
+      {uid !== execUid ? (
+        confirmRole ? (
+          <View style={styles.confirm}>
+            <Text style={styles.confirmText}>{nextRole === 'exec' ? `Make ${member.name} an exec?` : `Remove ${member.name} as exec?`}</Text>
+            <Button
+              label="Confirm"
+              disabled={busy}
+              onPress={() => act(async () => {
+                await setRole(uid, nextRole);
+                setConfirmRole(false);
+              })}
+            />
+            <Button label="Cancel" secondary onPress={() => setConfirmRole(false)} />
+          </View>
+        ) : (
+          <Button label={roleLabel} secondary onPress={() => setConfirmRole(true)} />
+        )
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: 16, gap: 12, maxWidth: 520, width: '100%', alignSelf: 'center' },
+  photo: { width: '100%', aspectRatio: 1, borderRadius: 12, backgroundColor: '#ddd' },
+  noPhoto: { alignItems: 'center', justifyContent: 'center' },
+  email: { fontSize: 16, color: '#555' },
+  status: { fontSize: 22, fontWeight: '800' },
+  active: { color: '#1b5e20' },
+  pending: { color: '#b26a00' },
+  paid: { fontSize: 18, fontWeight: '600' },
+  confirm: { gap: 8 },
+  confirmText: { fontSize: 17 },
+});

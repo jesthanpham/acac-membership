@@ -1,6 +1,10 @@
 import { httpsCallable } from 'firebase/functions';
-import { collection, onSnapshot, query, where, type Unsubscribe } from 'firebase/firestore';
-import type { MembershipDoc } from '../types';
+import {
+  collection, doc, endAt, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, startAt, updateDoc, where,
+  writeBatch, type Unsubscribe,
+} from 'firebase/firestore';
+import { membershipYear } from '../domain/membershipYear';
+import type { MembershipDoc, PaymentMethod, Role, UserDoc } from '../types';
 import { db, functions } from '../firebase';
 
 export type ClaimResult = {
@@ -36,4 +40,73 @@ export function watchMyMemberships(uid: string, cb: (memberships: MembershipDoc[
     },
     (e) => console.warn('watchMyMemberships failed', e),
   );
+}
+
+export type MemberRow = UserDoc & { uid: string };
+
+export async function getUser(uid: string): Promise<UserDoc | null> {
+  const snap = await getDoc(doc(db, 'users', uid));
+  return snap.exists() ? (snap.data() as UserDoc) : null;
+}
+
+/** Exec read of memberships/{year}_{uid}; execs may read a doc that doesn't exist yet. */
+export async function getMembership(uid: string, year: string): Promise<MembershipDoc | null> {
+  const snap = await getDoc(doc(db, 'memberships', `${year}_${uid}`));
+  return snap.exists() ? (snap.data() as MembershipDoc) : null;
+}
+
+const ownsPhoto = (uid: string, path: unknown): path is string => typeof path === 'string' && path.startsWith(`photos/${uid}/`);
+
+/**
+ * Record a cash/e-transfer payment for the current year. If the member's pending photo is in their own
+ * folder it is approved in the same batch. Callers must check first that the year isn't already paid
+ * (the rules allow no membership updates).
+ */
+export async function markPaid(uid: string, method: 'cash' | 'etransfer', execUid: string): Promise<void> {
+  const year = membershipYear(new Date());
+  const userSnap = await getDoc(doc(db, 'users', uid));
+  const pending = userSnap.exists() ? userSnap.data().pendingPhotoPath : null;
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'memberships', `${year}_${uid}`), {
+    uid,
+    year,
+    method: method satisfies PaymentMethod,
+    markedBy: execUid,
+    paidAt: serverTimestamp(),
+  });
+  if (ownsPhoto(uid, pending)) {
+    batch.update(doc(db, 'users', uid), { photoPath: pending, pendingPhotoPath: null });
+  }
+  await batch.commit();
+}
+
+export async function approvePhoto(uid: string): Promise<void> {
+  const snap = await getDoc(doc(db, 'users', uid));
+  const pending = snap.exists() ? snap.data().pendingPhotoPath : null;
+  if (!ownsPhoto(uid, pending)) throw new Error('Photo path does not belong to this member');
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', uid), { photoPath: pending, pendingPhotoPath: null });
+  await batch.commit();
+}
+
+export async function setRole(uid: string, role: Role): Promise<void> {
+  await updateDoc(doc(db, 'users', uid), { role });
+}
+
+/** Prefix match on lowercased name or email, merged, sorted by name, max 20. */
+export async function searchMembers(q: string): Promise<MemberRow[]> {
+  const term = q.trim().toLowerCase();
+  if (!term) return [];
+  const prefix = (field: 'searchName' | 'email') =>
+    getDocs(query(collection(db, 'users'), orderBy(field), startAt(term), endAt(term + '\uf8ff'), limit(20)));
+  const [byName, byEmail] = await Promise.all([prefix('searchName'), prefix('email')]);
+  const merged = new Map<string, MemberRow>();
+  for (const d of [...byName.docs, ...byEmail.docs]) merged.set(d.id, { ...(d.data() as UserDoc), uid: d.id });
+  return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 20);
+}
+
+/** Members with a photo waiting for approval. */
+export async function listPhotosWaiting(): Promise<MemberRow[]> {
+  const snap = await getDocs(query(collection(db, 'users'), where('pendingPhotoPath', '!=', null), limit(50)));
+  return snap.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id })).sort((a, b) => a.name.localeCompare(b.name));
 }

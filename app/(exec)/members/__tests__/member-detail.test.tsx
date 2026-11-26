@@ -1,0 +1,81 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { approvePhoto, getMembership, getUser, listPhotosWaiting, markPaid, searchMembers, setRole } from '@/data/memberships';
+import { membershipYear } from '@/domain/membershipYear';
+import MemberDetail from '../[uid]';
+import Members from '../index';
+
+jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({ uid: 'u1' }),
+  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
+}));
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { role: 'exec' } }) }));
+jest.mock('@/data/photos', () => ({ photoDownloadUrl: jest.fn(async (p: string) => `https://x/${p}`) }));
+jest.mock('@/data/memberships', () => ({
+  getUser: jest.fn(),
+  getMembership: jest.fn(),
+  markPaid: jest.fn(async () => {}),
+  approvePhoto: jest.fn(async () => {}),
+  setRole: jest.fn(async () => {}),
+  searchMembers: jest.fn(async () => []),
+  listPhotosWaiting: jest.fn(async () => []),
+}));
+
+const year = membershipYear(new Date());
+const pending = { name: 'Ann', email: 'ann@x.com', role: 'member', photoPath: null, pendingPhotoPath: 'photos/u1/1.jpg' };
+beforeEach(() => {
+  jest.clearAllMocks();
+  (getUser as jest.Mock).mockResolvedValue(pending);
+  (getMembership as jest.Mock).mockResolvedValue(null);
+});
+
+test('shows the pending photo large with both pay buttons', async () => {
+  await render(<MemberDetail />);
+  expect(await screen.findByText('Ann')).toBeTruthy();
+  expect(screen.getByLabelText('Pending photo')).toBeTruthy();
+  expect(screen.getByText('Paid · cash')).toBeTruthy();
+  expect(screen.getByText('Paid · e-transfer')).toBeTruthy();
+  expect(screen.getByText('Pending payment')).toBeTruthy();
+});
+
+test('Paid · cash calls markPaid then shows ACTIVE', async () => {
+  await render(<MemberDetail />);
+  await screen.findByText('Ann');
+  (getMembership as jest.Mock).mockResolvedValue({ method: 'cash', year });
+  (getUser as jest.Mock).mockResolvedValue({ ...pending, photoPath: 'photos/u1/1.jpg', pendingPhotoPath: null });
+  await act(async () => fireEvent.press(screen.getByText('Paid · cash')));
+  expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1');
+  expect(await screen.findByText('ACTIVE')).toBeTruthy();
+  expect(screen.queryByText('Paid · cash')).toBeNull();
+});
+
+test('already paid replaces the buttons with the paid line', async () => {
+  (getMembership as jest.Mock).mockResolvedValue({ method: 'etransfer', year });
+  await render(<MemberDetail />);
+  expect(await screen.findByText(`Paid for ${year.replace('-', '–')} · e-transfer`)).toBeTruthy();
+  expect(screen.queryByText('Paid · cash')).toBeNull();
+  expect(screen.queryByText('Paid · e-transfer')).toBeNull();
+});
+
+test('Approve photo calls approvePhoto', async () => {
+  await render(<MemberDetail />);
+  await screen.findByText('Ann');
+  await act(async () => fireEvent.press(screen.getByText('Approve photo')));
+  expect(approvePhoto).toHaveBeenCalledWith('u1');
+});
+
+test('Make exec asks to confirm before changing the role', async () => {
+  await render(<MemberDetail />);
+  await screen.findByText('Ann');
+  await act(async () => fireEvent.press(screen.getByText('Make exec')));
+  expect(setRole).not.toHaveBeenCalled();
+  await act(async () => fireEvent.press(screen.getByText('Confirm')));
+  expect(setRole).toHaveBeenCalledWith('u1', 'exec');
+});
+
+test('Photos waiting filter lists only members with pending photos', async () => {
+  (listPhotosWaiting as jest.Mock).mockResolvedValue([{ uid: 'p1', name: 'Pat', email: 'pat@x.com', pendingPhotoPath: 'photos/p1/1.jpg' }]);
+  await render(<Members />);
+  await act(async () => fireEvent.press(screen.getByText('Photos waiting')));
+  expect(await screen.findByText('Pat')).toBeTruthy();
+  expect(searchMembers).not.toHaveBeenCalled();
+});
