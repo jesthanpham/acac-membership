@@ -10,11 +10,18 @@ import { Button } from '@/ui/form';
 import { MemberPhoto } from '@/ui/MemberPhoto';
 
 const HOLD_MS = 2000;
+/** Longest the result waits for the member's photo before the 2 s hold starts anyway. */
+const PHOTO_WAIT_MS = 4000;
+/** The same card still in front of the camera after its result is not scanned again for this long. */
+const REPEAT_IGNORE_MS = 8000;
 const TAP_LOCK_MS = 500;
 
 type Shown = { kind: 'result'; res: CheckInResult } | { kind: 'error'; message: string } | null;
 
-const COLORS = { member: '#1b8a3a', 'not-member': '#f5a623', duplicate: '#f5d90a' } as const;
+// Duplicate is a red-orange, clearly unlike the amber not-member panel. Text is white on the dark panels.
+const COLORS = { member: '#1b8a3a', 'not-member': '#f5a623', duplicate: '#d84315' } as const;
+const TEXT = { member: '#fff', 'not-member': '#000', duplicate: '#fff' } as const;
+const ERROR_BG = '#b00020';
 
 export default function EventScan() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -26,6 +33,9 @@ export default function EventScan() {
   const [locked, setLocked] = useState(false);
   const busy = useRef(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holding = useRef(false);
+  const shownUid = useRef<string | null>(null);
+  const lastResult = useRef<{ uid: string; at: number } | null>(null);
   const lockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -38,24 +48,39 @@ export default function EventScan() {
   const dismiss = () => {
     if (holdTimer.current) clearTimeout(holdTimer.current);
     holdTimer.current = null;
+    if (shownUid.current) lastResult.current = { uid: shownUid.current, at: Date.now() };
+    shownUid.current = null;
     setShown(null);
     busy.current = false;
   };
-  const show = (s: Shown) => {
-    setShown(s);
+  const startHold = () => {
+    if (holding.current) return;
+    holding.current = true;
+    if (holdTimer.current) clearTimeout(holdTimer.current);
     holdTimer.current = setTimeout(dismiss, HOLD_MS);
+  };
+  /** Show a result. With a photo, the 2 s hold starts once it has loaded or failed (at most PHOTO_WAIT_MS). */
+  const show = (s: Shown, waitForPhoto = false) => {
+    holding.current = false;
+    setShown(s);
+    if (waitForPhoto) holdTimer.current = setTimeout(startHold, PHOTO_WAIT_MS);
+    else startHold();
   };
 
   const onScan = async (text: string) => {
     if (!focused || busy.current) return;
-    busy.current = true;
     const uid = decodeMemberQr(text);
+    const last = lastResult.current;
+    if (uid && last && last.uid === uid && Date.now() - last.at < REPEAT_IGNORE_MS) return;
+    busy.current = true;
     if (!uid) {
       show({ kind: 'error', message: 'Not an ACAC card' });
       return;
     }
     try {
-      show({ kind: 'result', res: await checkIn(id, uid, execUid ?? '') });
+      const res = await checkIn(id, uid, execUid ?? '');
+      shownUid.current = uid;
+      show({ kind: 'result', res }, !!res.member.photoPath);
     } catch (e) {
       show({ kind: 'error', message: e instanceof Error && e.message === 'Unknown member' ? 'Unknown member' : 'Could not check in. Try again.' });
     }
@@ -73,6 +98,7 @@ export default function EventScan() {
   };
 
   const res = shown?.kind === 'result' ? shown.res : null;
+  const textColor = { color: res ? TEXT[res.outcome] : '#fff' };
   return (
     <View style={styles.screen}>
       <View style={styles.camera}>
@@ -82,13 +108,13 @@ export default function EventScan() {
             accessibilityRole="button"
             accessibilityLabel="Dismiss result"
             onPress={dismiss}
-            style={[StyleSheet.absoluteFill, styles.panel, { backgroundColor: res ? COLORS[res.outcome] : '#b00020' }]}
+            style={[StyleSheet.absoluteFill, styles.panel, { backgroundColor: res ? COLORS[res.outcome] : ERROR_BG }]}
           >
             {res ? (
               <>
-                <MemberPhoto name={res.member.name} photoPath={res.member.photoPath} size={280} />
-                <Text style={styles.name}>{res.member.name}</Text>
-                <Text style={styles.big}>
+                <MemberPhoto name={res.member.name} photoPath={res.member.photoPath} size={280} onSettled={startHold} />
+                <Text style={[styles.name, textColor]}>{res.member.name}</Text>
+                <Text style={[styles.big, textColor]}>
                   {res.outcome === 'member'
                     ? 'Member price'
                     : res.outcome === 'not-member'
@@ -97,7 +123,7 @@ export default function EventScan() {
                 </Text>
               </>
             ) : (
-              <Text style={styles.big}>{shown.kind === 'error' ? shown.message : ''}</Text>
+              <Text style={[styles.big, textColor]}>{shown.kind === 'error' ? shown.message : ''}</Text>
             )}
           </Pressable>
         ) : null}
@@ -113,7 +139,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, padding: 12, gap: 10, maxWidth: 520, width: '100%', alignSelf: 'center' },
   camera: { flex: 1, minHeight: 320, borderRadius: 12, overflow: 'hidden', backgroundColor: '#000' },
   panel: { alignItems: 'center', justifyContent: 'center', gap: 12, padding: 16 },
-  name: { fontSize: 32, fontWeight: '800', color: '#000', textAlign: 'center' },
-  big: { fontSize: 26, fontWeight: '700', color: '#000', textAlign: 'center' },
+  name: { fontSize: 32, fontWeight: '800', textAlign: 'center' },
+  big: { fontSize: 26, fontWeight: '700', textAlign: 'center' },
   count: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
 });
