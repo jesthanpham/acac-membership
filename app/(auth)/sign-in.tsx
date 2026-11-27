@@ -13,7 +13,10 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const canSubmit = !busy && !!email && !!password;
+
   async function submit() {
+    if (!canSubmit) return; // Enter in the password field skips the button's disabled check
     setBusy(true);
     setError(null);
     try {
@@ -31,9 +34,9 @@ export default function SignIn() {
         Sign in
       </Text>
       <Field placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
-      <Field placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />
+      <Field placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={() => void submit()} />
       {error ? <Text style={formStyles.error}>{error}</Text> : null}
-      <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={busy || !email || !password} />
+      <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={!canSubmit} />
       <Link href="/sign-up" style={formStyles.link}>Create an account</Link>
       <Link href="/reset" style={formStyles.link}>Forgot password?</Link>
     </View>

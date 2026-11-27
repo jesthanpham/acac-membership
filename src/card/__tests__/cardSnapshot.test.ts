@@ -10,6 +10,7 @@ const snap: CardSnapshot = {
   qrValue: 'acac:m:u1',
   offsetMs: 1234,
   savedAt: 1000,
+  exec: false,
 };
 
 const storage = installFakeStorage();
@@ -50,4 +51,11 @@ test('clearSnapshot removes it', () => {
   saveSnapshot(snap);
   clearSnapshot();
   expect(loadSnapshot()).toBeNull();
+});
+
+test('remembers whether the card belongs to an exec; older snapshots load as not exec', () => {
+  saveSnapshot({ ...snap, exec: true });
+  expect(loadSnapshot()?.exec).toBe(true);
+  localStorage.setItem('acac.card.v1', JSON.stringify(snap));
+  expect(loadSnapshot()?.exec).toBe(false);
 });

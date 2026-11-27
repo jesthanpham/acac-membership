@@ -93,8 +93,9 @@ export default function MemberHome() {
   // Whatever we last saw live is what the card shows next time we're offline.
   useEffect(() => {
     if (!live || !status || !year || !qrValue) return;
-    saveSnapshot({ name: user.name, status, year, photoPath, photoDataUrl, qrValue, offsetMs, savedAt: Date.now() });
-  }, [live, status, year, user?.name, photoPath, photoDataUrl, qrValue, offsetMs]);
+    const exec = user.role === 'exec';
+    saveSnapshot({ name: user.name, status, year, photoPath, photoDataUrl, qrValue, offsetMs, savedAt: Date.now(), exec });
+  }, [live, status, year, user?.name, user?.role, photoPath, photoDataUrl, qrValue, offsetMs]);
 
   const [verified, setVerified] = useState(isEmailVerified);
   const [claimTick, setClaimTick] = useState(0);

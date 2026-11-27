@@ -33,10 +33,10 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-const snapshotFor = (uid: string) =>
+const snapshotFor = (uid: string, exec = false) =>
   localStorage.setItem(
     'acac.card.v1',
-    JSON.stringify({ name: 'Ann', status: 'active', year: '2026-27', photoPath: null, photoDataUrl: null, qrValue: `acac:m:${uid}`, offsetMs: 0, savedAt: 1 }),
+    JSON.stringify({ name: 'Ann', status: 'active', year: '2026-27', photoPath: null, photoDataUrl: null, qrValue: `acac:m:${uid}`, offsetMs: 0, savedAt: 1, exec }),
   );
 
 const screens = () => screen.queryAllByText(/^screen:/).map((n) => n.props.children);
@@ -73,11 +73,23 @@ test('error state shows retry message and Sign out, keeps nothing authed', async
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
 });
 
-test('loading keeps (auth) mounted and shows a spinner', async () => {
+test('loading after sign-out keeps (auth) mounted and shows a spinner (sign-up survives createAccount)', async () => {
+  mockSession('signed-out');
+  const r = await render(<RootLayout />);
   mockSession('loading');
-  await render(<RootLayout />);
+  await r.rerender(<RootLayout />);
   expect(screens()).toEqual(['screen:(auth)']);
   expect(screen.getByLabelText('Loading')).toBeTruthy();
+});
+
+test('a cold start mounts no screens until the session is known, so a reloaded URL is not redirected', async () => {
+  mockSession('loading');
+  const r = await render(<RootLayout />);
+  expect(screens()).toEqual([]);
+  expect(screen.getByLabelText('Loading')).toBeTruthy();
+  mockSession('signed-in', 'exec');
+  await r.rerender(<RootLayout />);
+  expect(screens()).toEqual(['screen:(member)', 'screen:(exec)']);
 });
 
 test('the layout no longer calls claimImport itself (the card does, when not active)', async () => {
@@ -96,11 +108,18 @@ test('loading with a saved card for this user mounts the card with no spinner (c
   expect(screen.queryByLabelText('Loading')).toBeNull();
 });
 
+test("loading with this exec's saved card mounts the exec pages too, so a reloaded exec page stays put", async () => {
+  snapshotFor('u1', true);
+  mockSession('loading');
+  await render(<RootLayout />);
+  expect(screens()).toEqual(['screen:(member)', 'screen:(exec)']);
+});
+
 test("loading with another user's saved card keeps the spinner and no card", async () => {
   snapshotFor('someone-else');
   mockSession('loading');
   await render(<RootLayout />);
-  expect(screens()).toEqual(['screen:(auth)']);
+  expect(screens()).not.toContain('screen:(member)');
   expect(screen.getByLabelText('Loading')).toBeTruthy();
 });
 

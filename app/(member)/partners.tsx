@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { groupByCategory, usePartnersState } from '@/data/partners';
 
@@ -32,6 +33,10 @@ export default function Partners() {
           ))}
         </View>
       ))}
+      {/* Members have no tab bar, so this is their only way back in the home-screen app. */}
+      <Link href="/" style={styles.back}>
+        Back to my card
+      </Link>
     </ScrollView>
   );
 }
@@ -47,4 +52,5 @@ const styles = StyleSheet.create({
   discount: { fontSize: 20, fontWeight: '700', color: '#1b5e20' },
   address: { fontSize: 14, color: '#555' },
   link: { color: '#0b57d0', fontSize: 16 },
+  back: { color: '#0b57d0', fontSize: 16, paddingVertical: 12, alignSelf: 'center' },
 });

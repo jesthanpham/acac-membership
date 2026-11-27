@@ -10,6 +10,8 @@ export type CardSnapshot = {
   /** Server minus device clock (ms) at save time, so the clock still ticks right offline. */
   offsetMs: number;
   savedAt: number;
+  /** The card's owner was an exec when saved, so a reload can keep exec pages while the profile loads. */
+  exec?: boolean;
 };
 
 export const SNAPSHOT_KEY = 'acac.card.v1';
@@ -38,6 +40,7 @@ export function loadSnapshot(): CardSnapshot | null {
       qrValue: s.qrValue,
       offsetMs: typeof s.offsetMs === 'number' ? s.offsetMs : 0,
       savedAt: typeof s.savedAt === 'number' ? s.savedAt : 0,
+      exec: s.exec === true,
     };
   } catch {
     return null;

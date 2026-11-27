@@ -306,3 +306,13 @@ describe('email verification and the import claim', () => {
     expect(refreshEmailVerified).not.toHaveBeenCalled();
   });
 });
+
+test("the saved card remembers an exec's role, so a reload can restore exec pages before the profile loads", async () => {
+  (useSession as jest.Mock).mockReturnValue({ status: 'signed-in', uid: 'u1', user: { ...user, role: 'exec' } });
+  (watchMyMemberships as jest.Mock).mockImplementation((_u, c) => {
+    c([{ year: membershipYear(new Date()) }], false);
+    return () => {};
+  });
+  await render(<MemberHome />);
+  expect(JSON.parse(localStorage.getItem('acac.card.v1') as string).exec).toBe(true);
+});

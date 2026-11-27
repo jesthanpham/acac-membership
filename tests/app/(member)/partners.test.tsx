@@ -60,3 +60,9 @@ test('renders no link for a non-http(s) url from legacy data', async () => {
   expect(screen.queryByText('Visit website')).toBeNull();
   expect(screen.getByText('Evil')).toBeTruthy();
 });
+
+test('offers a way back to the card (members have no tab bar)', async () => {
+  set([p('Cafe')]);
+  await render(<Partners />);
+  expect(screen.getByText('Back to my card')).toBeTruthy();
+});
