@@ -6,9 +6,9 @@
  *   NODE_PATH=functions/node_modules node scripts/seed-emulators.mjs
  *
  * Demo accounts (emulator only, fake addresses):
- *   member  mei.chen@cmail.carleton.ca     (ACTIVE, approved photo)
- *   member  daniel.wong@cmail.carleton.ca  (Pending payment, photo waiting)
- *   exec    demo.exec@cmail.carleton.ca    (exec, ACTIVE)
+ *   member  mei.chen@example.com     (ACTIVE, approved photo)
+ *   member  daniel.wong@example.com  (Pending payment, photo waiting)
+ *   exec    demo.exec@example.com    (exec, ACTIVE)
  * Password for all three: DEMO_PASSWORD below.
  */
 import { createRequire } from 'node:module';
@@ -67,9 +67,9 @@ async function person({ uid, name, email, role, photo, pending, paid }) {
   }
 }
 
-await person({ uid: 'demoexec', name: 'Demo Exec', email: 'demo.exec@cmail.carleton.ca', role: 'exec', photo: ['DE', '#2f6f57'], paid: 'cash' });
-await person({ uid: 'meichen', name: 'Mei Chen', email: 'mei.chen@cmail.carleton.ca', role: 'member', photo: ['MC', '#3f8f74'], paid: 'etransfer' });
-await person({ uid: 'danielwong', name: 'Daniel Wong', email: 'daniel.wong@cmail.carleton.ca', role: 'member', pending: ['DW', '#7a5c99'] });
+await person({ uid: 'demoexec', name: 'Demo Exec', email: 'demo.exec@example.com', role: 'exec', photo: ['DE', '#2f6f57'], paid: 'cash' });
+await person({ uid: 'meichen', name: 'Mei Chen', email: 'mei.chen@example.com', role: 'member', photo: ['MC', '#3f8f74'], paid: 'etransfer' });
+await person({ uid: 'danielwong', name: 'Daniel Wong', email: 'daniel.wong@example.com', role: 'member', pending: ['DW', '#7a5c99'] });
 
 const partners = [
   { name: 'Lotus Tea House', discount: '15% off any drink', category: 'Bubble tea & cafés', address: '123 Bank St', url: 'https://example.com/lotus' },
@@ -91,8 +91,8 @@ await db.doc('events/demo-winter-social/checkins/demoexec').set({
   uid: 'demoexec', name: 'Demo Exec', scannedAt: Timestamp.fromDate(new Date('2027-01-15T23:30:00Z')), scannedBy: 'demoexec',
 });
 
-await db.doc('importedMembers/alex.lee@cmail.carleton.ca').set({
-  name: 'Alex Lee', email: 'alex.lee@cmail.carleton.ca', year: YEAR, claimedBy: null,
+await db.doc('importedMembers/alex.lee@example.com').set({
+  name: 'Alex Lee', email: 'alex.lee@example.com', year: YEAR, claimedBy: null,
 });
 
 console.log('Seeded demo data into the emulators.');
