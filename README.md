@@ -115,7 +115,7 @@ src/domain/      pure logic: membership year, QR format, check-in rules, CSV par
 src/data/        Firestore and Storage reads and writes
 functions/       Cloud Functions: server time, claiming an imported membership
 tests/           screen tests (tests/app), rules and functions tests (tests/rules, tests/functions)
-docs/            design spec, build plan, launch checklist
+docs/            design doc, launch checklist
 ```
 
 ## Design docs
