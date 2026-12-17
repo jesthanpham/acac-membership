@@ -1,6 +1,6 @@
 [
   {
-    "origin": ["https://YOUR-PROJECT-ID.web.app", "https://YOUR-PROJECT-ID.firebaseapp.com"],
+    "origin": ["https://acacapp-47347.web.app", "https://acacapp-47347.firebaseapp.com"],
     "method": ["GET"],
     "maxAgeSeconds": 3600
   }
