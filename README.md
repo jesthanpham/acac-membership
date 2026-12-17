@@ -70,14 +70,15 @@ then refreshes its status when the phone is back online.
 ## Tests
 
 ```bash
-npm test             # 247 unit and screen tests
-npm run test:rules   # 101 tests against the Firebase emulators: security rules and Cloud Functions
+npm test             # 258 unit and screen tests
+npm run test:rules   # 105 tests against the Firebase emulators: security rules and Cloud Functions
 npm run typecheck
 npm run lint
 ```
 
 The emulator suite tries to break the rules directly, not through the app: members marking themselves paid, editing
-another user's profile, approving their own photo, reading events, or promoting themselves.
+another user's profile, approving their own photo, reading events, promoting themselves, or saving a name that
+isn't a short string (which would break the exec screens' member lists).
 
 ## Run it locally
 
