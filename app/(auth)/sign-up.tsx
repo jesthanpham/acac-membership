@@ -40,7 +40,7 @@ export default function SignUp() {
       </Text>
       {photoUri ? <Image source={{ uri: photoUri }} style={formStyles.preview} accessibilityLabel="Your selfie" /> : null}
       <Button secondary label={photoUri ? 'Retake selfie' : 'Take selfie'} onPress={selfie.take} disabled={busy} />
-      <Field placeholder="Full name" value={name} onChangeText={setName} autoComplete="name" />
+      <Field placeholder="Full name" value={name} onChangeText={setName} autoComplete="name" maxLength={100} />
       <Field placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
       <Field placeholder="Password (8+ characters)" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
       {error ?? selfie.error ? <Text style={formStyles.error}>{error ?? selfie.error}</Text> : null}

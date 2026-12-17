@@ -140,6 +140,31 @@ describe('users update', () => {
   });
 });
 
+// The exec screens sort members with name.localeCompare, so one member with a non-string name would
+// break member search and the photo-approval list for every exec.
+describe('user names must be non-empty strings of at most 100 characters', () => {
+  const long = 'x'.repeat(101);
+  it('denies creating a doc with a non-string, empty or over-long name', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ name: 42 })));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ name: '' })));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ name: long })));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ searchName: ['carol'] })));
+  });
+  it('allows a 100-character name', async () => {
+    const name = 'y'.repeat(100);
+    await assertSucceeds(setDoc(doc(as('carol'), 'users/carol'), newUser({ name, searchName: name })));
+  });
+  it('denies a member renaming themselves to a non-string, empty or over-long name', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { name: { first: 'Al' } }));
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { name: '' }));
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { name: long }));
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { searchName: 7 }));
+  });
+  it('denies an exec giving another member a non-string name', async () => {
+    await assertFails(updateDoc(doc(as('exec1'), 'users/bob'), { name: null }));
+  });
+});
+
 describe('users read', () => {
   it('member reads own doc', async () => {
     await assertSucceeds(getDoc(doc(as('alice'), 'users/alice')));

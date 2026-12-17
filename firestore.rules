@@ -28,6 +28,16 @@ service cloud.firestore {
           && request.resource.data.photoPath.matches('photos/' + uid + '/[^/]+'));
     }
 
+    // name is shown on the card and sorted with localeCompare on exec screens, so it must be a short,
+    // non-empty string. searchName (name lowercased) gets extra room, since lowercasing can lengthen a name.
+    function namesOk() {
+      return request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.searchName is string
+        && request.resource.data.searchName.size() <= 200;
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isExec());
 
@@ -37,6 +47,7 @@ service cloud.firestore {
           ['name', 'searchName', 'email', 'role', 'photoPath', 'pendingPhotoPath', 'createdAt'])
         && request.resource.data.role == 'member'
         && request.resource.data.photoPath == null
+        && namesOk()
         && pendingOk(uid)
         && request.resource.data.email == request.auth.token.email;
 
@@ -45,12 +56,14 @@ service cloud.firestore {
         (request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['name', 'searchName', 'pendingPhotoPath'])
+          && namesOk()
           && pendingOk(uid))
         // execs editing someone else's doc (never their own role)
         || (isExec() && request.auth.uid != uid
           && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName'])
           && request.resource.data.role in ['member', 'exec']
+          && namesOk()
           && execPhotoOk(uid))
       );
     }

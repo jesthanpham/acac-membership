@@ -48,6 +48,11 @@ test('Finish setting up shows the no-connection message when the save times out,
   expect(timeout.withTimeout).toHaveBeenCalledWith(expect.any(Promise), 30_000, expect.any(Function));
 });
 
+test('limits the name to 100 characters, the most the Firestore rules accept', async () => {
+  await render(<FinishSetup />);
+  expect(screen.getByPlaceholderText('Full name').props.maxLength).toBe(100);
+});
+
 test('Sign out goes through signOutNow (which clears the saved card)', async () => {
   await render(<FinishSetup />);
   await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));

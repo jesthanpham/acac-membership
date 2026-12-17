@@ -38,7 +38,7 @@ export default function FinishSetup() {
       </Text>
       {selfie.uri ? <Image source={{ uri: selfie.uri }} style={formStyles.preview} accessibilityLabel="Your selfie" /> : null}
       <Button secondary label={selfie.uri ? 'Retake selfie' : 'Take selfie'} onPress={selfie.take} disabled={busy} />
-      <Field placeholder="Full name" value={name} onChangeText={setName} autoComplete="name" />
+      <Field placeholder="Full name" value={name} onChangeText={setName} autoComplete="name" maxLength={100} />
       {error ?? selfie.error ? <Text style={formStyles.error}>{error ?? selfie.error}</Text> : null}
       <Button label={busy ? 'Saving…' : 'Save'} onPress={submit} disabled={!ready || busy} />
       <Button secondary label="Sign out" onPress={() => void signOutNow()} />

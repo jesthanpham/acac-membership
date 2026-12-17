@@ -152,6 +152,11 @@ describe('SignUp screen', () => {
     expect(button()).toBeDisabled();
   });
 
+  it('limits the name to 100 characters, the most the Firestore rules accept', async () => {
+    await render(<SignUp />);
+    expect(screen.getByPlaceholderText('Full name').props.maxLength).toBe(100);
+  });
+
   it('submits with the email normalized', async () => {
     await render(<SignUp />);
     await fill();
