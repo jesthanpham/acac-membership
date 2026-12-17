@@ -46,12 +46,19 @@ Do this once on any computer that will build or deploy the app.
 
 The card downloads the photo once and keeps a copy for offline use. Storage must allow that from the website.
 
-1. Edit `cors.json` and replace `YOUR-PROJECT-ID` with the real project id (add your custom domain too, if any).
-2. Run (needs the Google Cloud SDK, `gsutil`):
+Done on 2026-12-17 for `acacapp-47347`. Redo it only if the site address changes (for example, a custom domain).
+
+1. `cors.json` already lists `https://acacapp-47347.web.app` and `https://acacapp-47347.firebaseapp.com`. Add any custom
+   domain there.
+2. Run (needs the Google Cloud SDK, signed in with the account that owns the Firebase project; `gcloud auth login`):
 
 ```
-gsutil cors set cors.json gs://YOUR-STORAGE-BUCKET
+gcloud storage buckets update gs://acacapp-47347.firebasestorage.app --cors-file=cors.json
 ```
+
+3. Check it: `gcloud storage buckets describe gs://acacapp-47347.firebasestorage.app --format="default(cors_config)"`
+
+(Older guides use `gsutil cors set`; Google drops `gsutil` from the default install after March 2027.)
 
 The bucket name is `EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET` in `.env`. Without this the photo still shows online,
 but will not appear when the phone is offline.
