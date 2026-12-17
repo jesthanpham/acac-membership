@@ -48,22 +48,28 @@ export async function addNonMember(eventId: string): Promise<void> {
   await updateDoc(doc(db, 'events', eventId), { nonMemberCount: increment(1) });
 }
 
-/** Live events, newest date first. */
-export function useEvents(): { events: EventRow[]; loaded: boolean } {
+/** Live events, newest date first. `error` is set if the listener fails (offline with no cache, or denied). */
+export function useEvents(): { events: EventRow[]; loaded: boolean; error: boolean } {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
   useEffect(() => {
     const unsub = onSnapshot(
       query(collection(db, 'events'), orderBy('date', 'desc')),
       (snap) => {
         setEvents(snap.docs.map((d) => ({ ...(d.data() as EventDoc), id: d.id })));
+        setError(false);
         setLoaded(true);
       },
-      (e) => console.warn('useEvents failed', e),
+      (e) => {
+        console.warn('useEvents failed', e);
+        setError(true);
+        setLoaded(true);
+      },
     );
     return unsub;
   }, []);
-  return { events, loaded };
+  return { events, loaded, error };
 }
 
 /** Live event doc plus its check-ins (newest first). */

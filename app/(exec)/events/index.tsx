@@ -9,7 +9,7 @@ import { Button, Field } from '@/ui/form';
 export default function Events() {
   const router = useRouter();
   const { uid } = useSession();
-  const { events } = useEvents();
+  const { events, loaded, error: loadError } = useEvents();
   const [name, setName] = useState('');
   const [date, setDate] = useState(() => torontoDate());
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +41,11 @@ export default function Events() {
       <FlatList
         data={events}
         keyExtractor={(e) => e.id}
-        ListEmptyComponent={<Text style={styles.empty}>No events yet.</Text>}
+        ListEmptyComponent={
+          <Text style={styles.empty}>
+            {loadError ? 'Could not load events. Check your connection.' : loaded ? 'No events yet.' : 'Loading events…'}
+          </Text>
+        }
         renderItem={({ item }) => (
           <Pressable accessibilityRole="button" style={styles.row} onPress={() => router.push(`/events/${item.id}` as Href)}>
             <Text style={styles.name}>{item.name}</Text>
