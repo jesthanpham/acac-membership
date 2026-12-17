@@ -71,7 +71,7 @@ then refreshes its status when the phone is back online.
 
 ```bash
 npm test             # 258 unit and screen tests
-npm run test:rules   # 105 tests against the Firebase emulators: security rules and Cloud Functions
+npm run test:rules   # 126 tests against the Firebase emulators: security rules and Cloud Functions
 npm run typecheck
 npm run lint
 ```

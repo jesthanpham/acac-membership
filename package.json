@@ -56,5 +56,8 @@
     "emulators": "firebase emulators:start",
     "icons": "node scripts/make-icons.mjs"
   },
-  "private": true
+  "private": true,
+  "engines": {
+    "node": ">=22 <23"
+  }
 }

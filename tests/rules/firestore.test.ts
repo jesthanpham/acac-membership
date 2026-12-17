@@ -150,6 +150,14 @@ describe('user names must be non-empty strings of at most 100 characters', () =>
     await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ name: long })));
     await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ searchName: ['carol'] })));
   });
+  // Rules' lower() only lowercases ASCII, unlike JS toLowerCase(), so searchName is deliberately not
+  // required to equal name.lower(). These names must always be accepted with the client's searchName.
+  it.each(['José Álvarez', 'Ørsted', 'İstanbul', 'Straße', 'ÇAĞLAR Ünal', 'Łukasz', 'ΣΊΣΥΦΟΣ', '李明'])(
+    'allows a sign-up with the accented name %s',
+    async (name) => {
+      await assertSucceeds(setDoc(doc(as('carol'), 'users/carol'), newUser({ name, searchName: name.toLowerCase() })));
+    },
+  );
   it('allows a 100-character name', async () => {
     const name = 'y'.repeat(100);
     await assertSucceeds(setDoc(doc(as('carol'), 'users/carol'), newUser({ name, searchName: name })));
@@ -214,6 +222,34 @@ describe('memberships', () => {
   });
   it('doc id must equal year_uid', async () => {
     await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_wrong'), m('carol')));
+  });
+  it('exec can create a membership for the next year pair, including the century wrap', async () => {
+    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2027-28_carol'), m('carol', { year: '2027-28' })));
+    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2099-00_carol'), m('carol', { year: '2099-00' })));
+  });
+  it.each(['2026-28', '2026-26', '26-27', '2026-2027', '2026', 'abcd-ef', '2026-27 ', ''])(
+    'denies the invalid year %p',
+    async (year) => {
+      await assertFails(setDoc(doc(as('exec1'), `memberships/${year}_carol`), m('carol', { year })));
+    },
+  );
+  it('denies a non-string year or uid', async () => {
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { year: 2026 })));
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { uid: 42 })));
+  });
+  it('denies extra or missing fields', async () => {
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { extra: true })));
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { note: 'free' })));
+    const { paidAt: _p, ...noPaidAt } = m('carol');
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), noPaidAt));
+    const { markedBy: _b, ...noMarkedBy } = m('carol');
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), noMarkedBy));
+  });
+  it('denies a paidAt that is not the server time', async () => {
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { paidAt: new Date('2020-01-01') })));
+  });
+  it('denies a uid that does not match the doc id', async () => {
+    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('dave')));
   });
   it('exec cannot update or delete memberships', async () => {
     await assertFails(updateDoc(doc(as('exec1'), 'memberships/2026-27_alice'), { method: 'etransfer' }));

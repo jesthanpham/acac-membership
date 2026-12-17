@@ -38,6 +38,13 @@ service cloud.firestore {
         && request.resource.data.searchName.size() <= 200;
     }
 
+    // "2026-27": four-digit start year, then the last two digits of the following year.
+    function yearOk(year) {
+      return year is string
+        && year.matches('^[0-9]{4}-[0-9]{2}$')
+        && int(year[5:7]) == (int(year[0:4]) + 1) % 100;
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isExec());
 
@@ -71,9 +78,16 @@ service cloud.firestore {
     match /memberships/{membershipId} {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isExec());
 
+      // Created only by execs (markPaid, linkImport). The ID is {year}_{uid}; year is "YYYY-YY" with the
+      // second part being the next year (2026-27, 2099-00), matching membershipYear() in the app.
       allow create: if isExec()
+        && request.resource.data.keys().hasOnly(['uid', 'year', 'method', 'markedBy', 'paidAt'])
+        && request.resource.data.keys().hasAll(['uid', 'year', 'method', 'markedBy', 'paidAt'])
+        && request.resource.data.uid is string
+        && yearOk(request.resource.data.year)
         && request.resource.data.method in ['cash', 'etransfer', 'imported']
         && request.resource.data.markedBy == request.auth.uid
+        && request.resource.data.paidAt == request.time
         && membershipId == request.resource.data.year + '_' + request.resource.data.uid;
     }
 
