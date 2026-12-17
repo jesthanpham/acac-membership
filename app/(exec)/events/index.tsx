@@ -35,7 +35,7 @@ export default function Events() {
     <View style={styles.screen}>
       <Text style={styles.heading} accessibilityRole="header">Events</Text>
       <Field value={name} onChangeText={setName} placeholder="Event name" />
-      <Field value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" autoCapitalize="none" autoCorrect={false} />
+      <Field value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" accessibilityLabel="Event date (YYYY-MM-DD)" autoCapitalize="none" autoCorrect={false} />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Button label="Create event" disabled={saving} onPress={create} />
       <FlatList

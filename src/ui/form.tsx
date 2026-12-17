@@ -1,7 +1,19 @@
 import { Pressable, StyleSheet, Text, TextInput, type TextInputProps } from 'react-native';
 
+/**
+ * A text input. The placeholder doubles as its accessible name unless an accessibilityLabel is given, since
+ * the forms have no visible labels and a placeholder alone is not reliably announced by screen readers.
+ * The placeholder grey meets WCAG AA contrast (4.5:1) on the white field.
+ */
 export function Field(props: TextInputProps) {
-  return <TextInput placeholderTextColor="#888" {...props} style={[styles.input, props.style]} />;
+  return (
+    <TextInput
+      placeholderTextColor="#6e6e6e"
+      {...props}
+      accessibilityLabel={props.accessibilityLabel ?? props.placeholder}
+      style={[styles.input, props.style]}
+    />
+  );
 }
 
 export function Button({
