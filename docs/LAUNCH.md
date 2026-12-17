@@ -13,9 +13,8 @@ Do this once on any computer that will build or deploy the app.
    npm install
    npm --prefix functions install
    npx firebase login
-   npx firebase use <project-id>
    ```
-   `<project-id>` is the real Firebase project id from step 1 (after step 2 has put it in `.firebaserc`).
+   Never run `firebase use prod`: it would point the emulators and tests at the real project too. Deploy commands below pass `--project prod` instead.
    `firebase-tools` comes with `npm install`, so if `firebase` isn't found later in this file, type `npx firebase`
    instead.
 3. Copy `.env.example` to `.env` and fill it in (step 2 says where the values come from). Never commit `.env`.
@@ -38,7 +37,7 @@ Do this once on any computer that will build or deploy the app.
 
 ## 2. Point the code at it
 
-- `.firebaserc`: change `"default": "demo-acac"` to the real project id.
+- `.firebaserc`: the real project id is already there as `"prod": "acacapp-47347"`. `"default"` stays `demo-acac` so the emulators and tests never touch the real project. Every deploy command passes `--project prod`.
 - Copy `.env.example` to `.env` and fill in the six `EXPO_PUBLIC_FIREBASE_*` values from the web app.
   Leave `EXPO_PUBLIC_USE_EMULATORS=0`. Never commit `.env`.
 - Functions run in `northamerica-northeast2`. The app already expects that.
@@ -67,7 +66,7 @@ containing a "create index" link, open the link and click Create.
 
 ```
 npm run build:web
-firebase deploy --only firestore:rules,storage,functions,hosting
+firebase deploy --project prod --only firestore:rules,storage,functions,hosting
 ```
 
 - `build:web` also builds the offline service worker (`dist/sw.js`). Do not skip it.
@@ -147,7 +146,7 @@ To make a preview channel (**run only when Jesthan says so**):
 
 ```
 npm run build:web
-firebase hosting:channel:deploy rehearsal
+firebase hosting:channel:deploy rehearsal --project prod
 ```
 
 It prints an HTTPS link to open on the phones. (A preview channel uses the real project's data, so the test people

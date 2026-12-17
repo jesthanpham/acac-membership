@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "demo-acac"
+    "default": "demo-acac",
+    "prod": "acacapp-47347"
   }
 }
