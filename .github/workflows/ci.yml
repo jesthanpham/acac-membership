@@ -25,7 +25,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
       - run: npm ci
+      # The root type check covers functions/ too, which has its own dependencies.
+      - run: npm --prefix functions ci
       - run: npm run typecheck
       - run: npm run lint
       # The Jest cache starts cold here, so a file's first test can take longer than the default 5 s.
