@@ -8,6 +8,7 @@ import { loadSnapshot, saveSnapshot } from '@/card/cardSnapshot';
 import { claimedFor, claiming } from '@/card/claimState';
 import { MembershipCard } from '@/card/MembershipCard';
 import { useServerClock } from '@/card/useServerClock';
+import { useYearRollover } from '@/card/useYearRollover';
 import { claimImport, watchMyMemberships, type ClaimResult } from '@/data/memberships';
 import { photoDownloadUrl, urlToDataUrl } from '@/data/photos';
 import { serverNow } from '@/domain/clock';
@@ -39,6 +40,7 @@ export default function MemberHome() {
   const [serverTick, setServerTick] = useState(0);
   const [slow, setSlow] = useState(false);
   const offsetMs = useServerClock(snapshot?.offsetMs ?? 0);
+  useYearRollover(offsetMs); // a card left open must not keep saying ACTIVE past September 1
 
   useEffect(() => {
     if (!uid) return;
