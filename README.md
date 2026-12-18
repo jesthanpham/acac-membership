@@ -1,5 +1,7 @@
 # ACAC Membership
 
+[![CI](https://github.com/jesthanpham/acac-membership/actions/workflows/ci.yml/badge.svg)](https://github.com/jesthanpham/acac-membership/actions/workflows/ci.yml)
+
 **A digital membership card for the Asian Canadian Association Carleton (ACAC).** It replaces the club's plastic
 cards for about 150 members.
 
@@ -67,14 +69,56 @@ then refreshes its status when the phone is back online.
 - **Tests:** Jest and React Native Testing Library, plus `@firebase/rules-unit-testing` against the Firebase
   emulators
 
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph phone["Member's or exec's phone (not trusted)"]
+    sw["Service worker<br/>saved app files"]
+    app["Web app<br/>Expo Router"]
+    snap[("Offline snapshot<br/>localStorage")]
+  end
+
+  subgraph firebase["Firebase (trusted)"]
+    hosting["Hosting"]
+    auth["Authentication"]
+    time["getServerTime<br/>Cloud Function"]
+    claim["claimImportedMembership<br/>Cloud Function"]
+    fsrules{{"firestore.rules"}}
+    strules{{"storage.rules"}}
+    db[("Firestore")]
+    photos[("Cloud Storage<br/>photos")]
+  end
+
+  sw -->|opens the app offline| app
+  sw -->|downloads app files| hosting
+  app <-->|last card| snap
+  app -->|sign up, sign in| auth
+  app -->|server clock| time
+  app -->|ID token| claim
+  app -->|reads and writes| fsrules --> db
+  app -->|photo uploads and reads| strules --> photos
+  strules -.->|is this an exec?| db
+  claim -->|Admin SDK, skips the rules| db
+```
+
+The trust boundary is the edge of the phone. The app hides exec screens from members, but that is only for
+convenience: anyone can call Firebase without the app, so the rules check every Firestore and Storage request.
+`claimImportedMembership` skips the rules, so it does its own check: the email in the caller's ID token must be
+verified and on this year's imported list. The snapshot only changes what its own phone
+shows: an edited one could fool a cashier's glance, but the door scanner reads the member's record from Firestore.
+
 ## Tests
 
 ```bash
-npm test             # 258 unit and screen tests
-npm run test:rules   # 126 tests against the Firebase emulators: security rules and Cloud Functions
+npm test             # unit and screen tests
+npm run test:rules   # security rules and Cloud Functions, against the Firebase emulators
 npm run typecheck
 npm run lint
 ```
+
+CI runs all four on every pull request and every push to `main`, and builds the web app. It has no secrets and
+doesn't deploy.
 
 The emulator suite tries to break the rules directly, not through the app: members marking themselves paid, editing
 another user's profile, approving their own photo, reading events, promoting themselves, or saving a name that
