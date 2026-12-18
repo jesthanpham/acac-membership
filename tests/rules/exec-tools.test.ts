@@ -1,5 +1,5 @@
 import { assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { makeEnv, memberUser } from './helpers';
 
 // The data functions import `db` from src/firebase, which would connect to the emulator as an
@@ -110,9 +110,71 @@ describe('exec tools against the rules', () => {
 
 describe('import tools against the rules', () => {
   it('importMembers writes new entries and skips existing ones', async () => {
-    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }], year)).toEqual({ added: 1, skipped: 0 });
-    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }, { name: 'Zoe', email: 'zoe@x.ca' }], year)).toEqual({ added: 1, skipped: 1 });
+    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }], year)).toEqual({ added: 1, renewed: 0, skipped: 0 });
+    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }, { name: 'Zoe', email: 'zoe@x.ca' }], year)).toEqual({ added: 1, renewed: 0, skipped: 1 });
     expect((await searchImports('z')).map((r) => r.email)).toEqual(['zed@x.ca', 'zoe@x.ca']);
+  });
+  describe('a returning member', () => {
+    const old = { name: 'Alan Old', email: 'alan@x.ca', year: '2000-01', claimedBy: 'alice' };
+    const seed = (path: string, data: object) =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), path), data);
+      });
+    const read = async (path: string) => {
+      let data: any;
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        data = (await getDoc(doc(ctx.firestore(), path))).data();
+      });
+      return data;
+    };
+    const rows = [{ name: 'Alan', email: 'alan@x.ca' }];
+
+    it('is renewed, can be linked again, and keeps the old year on record', async () => {
+      const oldMembership = { uid: 'alice', year: '2000-01', method: 'imported', markedBy: null };
+      await seed('importedMembers/alan@x.ca', old);
+      await seed('memberships/2000-01_alice', oldMembership);
+      expect(await importMembers(rows, year)).toEqual({ added: 0, renewed: 1, skipped: 0 });
+      const previousYears = { '2000-01': { name: 'Alan Old', claimedBy: 'alice' } };
+      expect(await read('importedMembers/alan@x.ca')).toEqual({ name: 'Alan', email: 'alan@x.ca', year, claimedBy: null, previousYears });
+      await linkImport('alan@x.ca', 'alice', 'exec1');
+      expect(await read('importedMembers/alan@x.ca')).toMatchObject({ claimedBy: 'alice', previousYears });
+      expect(await read(`memberships/${year}_alice`)).toMatchObject({ method: 'imported' });
+      expect(await read('memberships/2000-01_alice')).toEqual(oldMembership);
+      // A second import of the same list changes nothing.
+      expect(await importMembers(rows, year)).toEqual({ added: 0, renewed: 0, skipped: 1 });
+      expect(await read('importedMembers/alan@x.ca')).toMatchObject({ claimedBy: 'alice', previousYears });
+    });
+    it('leaves entries of the same or a newer year alone', async () => {
+      await seed('importedMembers/alan@x.ca', { ...old, year: '2099-00' });
+      await seed('importedMembers/amy@x.ca', { ...old, email: 'amy@x.ca', year });
+      expect(await importMembers([...rows, { name: 'Amy', email: 'amy@x.ca' }], year)).toEqual({ added: 0, renewed: 0, skipped: 2 });
+      expect(await read('importedMembers/alan@x.ca')).toEqual({ ...old, year: '2099-00' });
+      expect(await read('importedMembers/amy@x.ca')).toEqual({ ...old, email: 'amy@x.ca', year });
+    });
+    it('imports a list larger than one transaction', async () => {
+      await seed('importedMembers/alan@x.ca', old);
+      const many = Array.from({ length: 250 }, (_, i) => ({ name: `N${i}`, email: `n${i}@x.ca` }));
+      expect(await importMembers([...many, ...rows], year)).toEqual({ added: 250, renewed: 1, skipped: 0 });
+      expect(await read('importedMembers/n249@x.ca')).toEqual({ name: 'N249', email: 'n249@x.ca', year, claimedBy: null });
+    }, 30000);
+    it('two execs importing at once renew once and lose no history', async () => {
+      await seed('importedMembers/alan@x.ca', old);
+      const res = await Promise.all([importMembers(rows, year), importMembers(rows, year)]);
+      expect(res.map((r) => r.renewed).sort()).toEqual([0, 1]);
+      expect((await read('importedMembers/alan@x.ca')).previousYears).toEqual({ '2000-01': { name: 'Alan Old', claimedBy: 'alice' } });
+    });
+  });
+  it('after a wrong link, the right person is blocked until claimedBy is reset (LAUNCH.md section 10)', async () => {
+    await importMembers([{ name: 'Alan', email: 'alan@x.ca' }], year);
+    await linkImport('alan@x.ca', 'bob', 'exec1');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), `memberships/${year}_bob`));
+    });
+    await expect(linkImport('alan@x.ca', 'alice', 'exec1')).rejects.toThrow('Already linked');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'importedMembers/alan@x.ca'), { claimedBy: null });
+    });
+    await assertSucceeds(linkImport('alan@x.ca', 'alice', 'exec1'));
   });
   it('linkImport creates the imported membership and claims the entry, once', async () => {
     await importMembers([{ name: 'Alan', email: 'alan@x.ca' }], year);

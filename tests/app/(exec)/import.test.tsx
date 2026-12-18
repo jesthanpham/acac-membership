@@ -7,7 +7,7 @@ import ImportScreen from '../../../app/(exec)/import';
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => false) };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
-jest.mock('@/data/imports', () => ({ importMembers: jest.fn(async () => ({ added: 2, skipped: 1 })) }));
+jest.mock('@/data/imports', () => ({ importMembers: jest.fn(async () => ({ added: 2, renewed: 3, skipped: 1 })) }));
 
 const year = membershipYear(new Date());
 beforeEach(() => jest.clearAllMocks());
@@ -29,6 +29,13 @@ test('previews good rows and errors with line numbers', async () => {
   expect(screen.getByLabelText('Import').props.accessibilityState?.disabled).toBeFalsy();
 });
 
+test('an unclosed quote is reported with its line', async () => {
+  await render(<ImportScreen />);
+  await act(async () => paste('name,email\nAl,a@x.ca\n"Bo,b@x.ca\nCy,c@x.ca'));
+  expect(screen.getByText('1 member ready to import')).toBeTruthy();
+  expect(screen.getByText(/^Line 3: Unclosed quote/)).toBeTruthy();
+});
+
 test('only the first 10 rows are previewed', async () => {
   await render(<ImportScreen />);
   const lines = Array.from({ length: 12 }, (_, i) => `N${i},e${i}@x.ca`).join('\n');
@@ -43,7 +50,7 @@ test('Import calls importMembers and shows the result', async () => {
   await act(async () => paste('name,email\nAl,a@x.ca\nBo,b@x.ca'));
   await act(async () => fireEvent.press(screen.getByLabelText('Import')));
   expect(importMembers).toHaveBeenCalledWith([{ name: 'Al', email: 'a@x.ca' }, { name: 'Bo', email: 'b@x.ca' }], year);
-  expect(await screen.findByText('Added 2 · Skipped 1 (already imported)')).toBeTruthy();
+  expect(await screen.findByText('Added 2 · Renewed 3 (from an earlier year) · Skipped 1 (already imported)')).toBeTruthy();
 });
 
 test('shows an error when the import fails', async () => {
@@ -51,7 +58,7 @@ test('shows an error when the import fails', async () => {
   await render(<ImportScreen />);
   await act(async () => paste('name,email\nAl,a@x.ca'));
   await act(async () => fireEvent.press(screen.getByLabelText('Import')));
-  expect(await screen.findByText('Import failed. Check your connection and try again.')).toBeTruthy();
+  expect(await screen.findByText('Import did not finish. Check your connection and press Import again. Anyone already imported will be skipped.')).toBeTruthy();
 });
 
 test('a picked file is read as text into the preview', async () => {
