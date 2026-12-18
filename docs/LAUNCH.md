@@ -92,8 +92,14 @@ curl -I https://YOUR-SITE.web.app/sw.js
 curl -I https://YOUR-SITE.web.app/_expo/static/js/web/<some-file>.js
 ```
 
-The first two must say `cache-control: no-cache` (so phones pick up new versions). The third must say
-`cache-control: public, max-age=31536000, immutable`.
+All three must say `cache-control: no-cache` (so phones pick up new versions); the JavaScript chunk is no longer
+marked `immutable`. Also check that a made-up build path returns 404, not the app page:
+
+```
+curl -I https://YOUR-SITE.web.app/_expo/static/js/web/x.js
+```
+
+That must say `404`.
 
 ## 6. Make the first exec by hand
 
@@ -113,6 +119,8 @@ Nobody can make themselves an exec, so the first one is set in the console:
    Jesthan Pham,jesthan@example.com
    ```
 2. As an exec, open Members > Import list, choose the file, check the preview and any skipped lines, then Import.
+   If it reports an **Unclosed quote**, that line and everything after it was not read: fix the quote in the file
+   and load it again. Importing the same list twice is safe; people already on it are skipped.
 3. People on the list become ACTIVE after they sign up (or sign in) with that same email **and confirm it** by
    clicking the link in the verification email. Until then their card says "Check your inbox to confirm your
    email…" with a **Resend email** button. After clicking the link they go back to the app (or reload the page);
@@ -191,8 +199,18 @@ marked the wrong person paid, or picked cash instead of e-transfer:
    the treasurer what was changed so the records match.
 2. Firebase console > Firestore > `memberships` > open the document named `2026-27_<their uid>` (the uid is the
    member's document id in `users`). Check `method` and `markedBy` to be sure it is the wrong one.
-3. Delete that document.
-4. In the app, an exec opens the member and marks them paid again the right way (or not at all).
+3. If `method` is `imported`, first find the list entry it used: Firestore > `importedMembers`, filter on
+   `claimedBy` == `<their uid>`, and take the one whose `year` is `2026-27`. (Its email can differ from the one they
+   signed up with.) If `method` is `cash` or `etransfer`, skip to step 4.
+   - **The entry belongs to someone else** (an exec linked the wrong person): change `claimedBy` to **null** (pick the
+     type `null`; do not delete the field or leave an empty string). Deleting only the membership is not enough: the
+     right person would stay blocked with "Already linked".
+   - **The entry is theirs but they should not be active:** change `claimedBy` to the text `removed`. Otherwise the
+     app activates them again the next time they open it.
+   - Leave `year` and `previousYears` alone.
+4. Back in `memberships`, delete the document from step 2.
+5. In the app, an exec opens the right member and marks them paid, or taps **Link to imported member**, the right way
+   (or not at all). Someone whose own verified email is on the entry is activated by closing and reopening the app.
 
 ## 11. At the door
 
@@ -205,10 +223,16 @@ marked the wrong person paid, or picked cash instead of e-transfer:
 
 ## 12. Before next season (by Sept 2027)
 
-- Importing the 2027–28 list currently **skips anyone who was already imported in a previous year**, so a
-  returning member on the new list would not be activated. Before that import, change `importMembers`
-  (`src/data/imports.ts`) to overwrite entries whose `year` differs from the year being imported (and reset
-  `claimedBy`), with a test.
+- Import the 2027–28 list **on or after September 1, 2027**. The app always imports for the current membership year,
+  and that changes on September 1 (Toronto time); the Import list screen shows it. Before then, returning members
+  would be skipped as already imported and new people would be put on the 2026–27 list. If that happens, import the
+  same list again after September 1.
+- Returning members are **renewed**: their entry moves to the new year and can be claimed again. The result shows
+  Added, Renewed and Skipped separately. They become ACTIVE the next time they open the app with that email.
+- Anyone who was linked by hand because they signed up with a different email needs **Link to imported member**
+  again. The entry's `previousYears` shows which account (`claimedBy`) used it before.
+- Nothing is lost: each renewed entry keeps the old name and `claimedBy` under `previousYears`, and past payments in
+  `memberships` are not touched.
 
 ## 13. Before Jesthan leaves the club
 

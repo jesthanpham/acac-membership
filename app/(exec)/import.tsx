@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { importMembers } from '@/data/imports';
+import { importMembers, type ImportResult } from '@/data/imports';
 import { parseMemberCsv } from '@/domain/csv';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
 import { Button, Field, formStyles } from '@/ui/form';
@@ -16,7 +16,7 @@ export default function ImportScreen() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ added: number; skipped: number } | null>(null);
+  const [result, setResult] = useState<ImportResult | null>(null);
   const parsed = useMemo(() => (text.trim() ? parseMemberCsv(text) : { rows: [], errors: [] }), [text]);
   const n = parsed.rows.length;
 
@@ -41,7 +41,7 @@ export default function ImportScreen() {
       setResult(await importMembers(parsed.rows, year));
       setText('');
     } catch {
-      setError('Import failed. Check your connection and try again.');
+      setError('Import did not finish. Check your connection and press Import again. Anyone already imported will be skipped.');
     } finally {
       setBusy(false);
     }
@@ -85,7 +85,11 @@ export default function ImportScreen() {
         </View>
       ) : null}
       {error ? <Text style={formStyles.error}>{error}</Text> : null}
-      {result ? <Text style={formStyles.info}>Added {result.added} · Skipped {result.skipped} (already imported)</Text> : null}
+      {result ? (
+        <Text style={formStyles.info}>
+          Added {result.added} · Renewed {result.renewed} (from an earlier year) · Skipped {result.skipped} (already imported)
+        </Text>
+      ) : null}
       <Button label="Import" disabled={busy || n === 0} onPress={run} />
     </ScrollView>
   );

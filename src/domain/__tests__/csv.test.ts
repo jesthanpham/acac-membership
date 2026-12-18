@@ -43,6 +43,40 @@ describe('parseMemberCsv', () => {
     ]);
     expect(r.errors).toEqual([{ line: 6, message: 'Not a valid email' }]);
   });
+  describe('unclosed quotes', () => {
+    const unclosed = (line: number) => ({
+      line,
+      message: 'Unclosed quote ("). This line and everything after it was not read. Fix the quote and load the list again',
+    });
+    it('reports where the quote starts and keeps only the rows before it', () => {
+      const r = parseMemberCsv('name,email\nAl,a@x.ca\n"Bo,b@x.ca\nCy,c@x.ca\nDi,d@x.ca\n');
+      expect(r.rows).toEqual([{ name: 'Al', email: 'a@x.ca' }]);
+      expect(r.errors).toEqual([unclosed(3)]);
+    });
+    it('points at the real line when a later quoted name seems to close it', () => {
+      const r = parseMemberCsv('name,email\nAl,a@x.ca\n"Bo,b@x.ca\n"Wu, Cy",c@x.ca\nDi,d@x.ca');
+      expect(r.rows).toEqual([{ name: 'Al', email: 'a@x.ca' }]);
+      expect(r.errors).toEqual([unclosed(3)]);
+    });
+    it('does not import rows swallowed into a name by a later stray quote', () => {
+      const r = parseMemberCsv('name,email\n"Al,a@x.ca\nBo,b@x.ca\nCy",c@x.ca\nDi,d@x.ca');
+      expect(r.rows).toEqual([]);
+      expect(r.errors).toEqual([unclosed(2)]);
+    });
+    it('reports the line of the quote, not the start of a multi-line row', () => {
+      const r = parseMemberCsv('name,email,note\r\n"Al\r\nLee",a@x.ca,"oops\r\nBo,b@x.ca,\r\n');
+      expect(r).toEqual({ rows: [], errors: [unclosed(3)] });
+    });
+    it('reports it when the quote is on the last row or in the header', () => {
+      expect(parseMemberCsv('name,email\nAl,"a@x.ca')).toEqual({ rows: [], errors: [unclosed(2)] });
+      expect(parseMemberCsv('"name,email\nAl,a@x.ca')).toEqual({ rows: [], errors: [unclosed(1)] });
+    });
+    it('still reads a closed multi-line field with spaces after the quote, and nicknames in quotes', () => {
+      const r = parseMemberCsv('name,email\n"Al\nLee" ,a@x.ca\nBob "B" Wu,b@x.ca');
+      expect(r.errors).toEqual([]);
+      expect(r.rows.map((x) => x.email)).toEqual(['a@x.ca', 'b@x.ca']);
+    });
+  });
   it('treats empty input as no email column', () => {
     expect(parseMemberCsv('')).toEqual({ rows: [], errors: [{ line: 1, message: 'No email column' }] });
   });

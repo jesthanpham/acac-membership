@@ -1,8 +1,7 @@
-import { getDocs, runTransaction, writeBatch } from 'firebase/firestore';
+import { getDocs, runTransaction } from 'firebase/firestore';
 import { membershipYear } from '../../domain/membershipYear';
 import { importMembers, linkImport, searchImports } from '../imports';
 
-const mockBatch = { set: jest.fn(), commit: jest.fn(async () => {}) };
 jest.mock('firebase/firestore', () => ({
   collection: jest.fn((_d: unknown, p: string) => ({ path: p })),
   doc: jest.fn((_d: unknown, ...p: string[]) => ({ path: p.join('/') })),
@@ -15,7 +14,6 @@ jest.mock('firebase/firestore', () => ({
   query: jest.fn((c: unknown, ...rest: unknown[]) => ({ c, rest })),
   runTransaction: jest.fn(),
   serverTimestamp: jest.fn(() => 'TS'),
-  writeBatch: jest.fn(() => mockBatch),
 }));
 jest.mock('../../firebase', () => ({ db: {}, functions: {} }));
 
@@ -23,23 +21,85 @@ const snap = (data: object | null) => ({ exists: () => data !== null, data: () =
 beforeEach(() => jest.clearAllMocks());
 
 describe('importMembers', () => {
+  type Entry = Record<string, unknown>;
+  /** A tiny store: getDocs sees `listed`, transactions read and write `store`. */
+  const useStore = (store: Record<string, Entry>, listed: Record<string, Entry> = { ...store }) => {
+    (getDocs as jest.Mock).mockResolvedValue({ docs: Object.entries(listed).map(([id, d]) => ({ id, data: () => d })) });
+    const writesPerTx: number[] = [];
+    (runTransaction as jest.Mock).mockImplementation(async (_db, fn) => {
+      const writes: [string, Entry][] = [];
+      const res = await fn({
+        get: async (ref: { path: string }) => {
+          if (writes.length) throw new Error('reads must come before writes');
+          return snap(store[ref.path.replace('importedMembers/', '')] ?? null);
+        },
+        set: (ref: { path: string }, d: Entry) => writes.push([ref.path.replace('importedMembers/', ''), d]),
+      });
+      writes.forEach(([id, d]) => (store[id] = d));
+      writesPerTx.push(writes.length);
+      return res;
+    });
+    return writesPerTx;
+  };
+  const entry = (year: unknown, claimedBy: string | null = null) => ({ name: 'Old', email: 'a@x.ca', year, claimedBy });
+
   it('skips emails already present and writes the rest', async () => {
-    (getDocs as jest.Mock).mockResolvedValue({ docs: [{ id: 'a@x.ca' }] });
-    const res = await importMembers(
-      [{ name: ' Al ', email: 'a@x.ca' }, { name: ' Bo ', email: 'b@x.ca' }],
-      '2026-27',
-    );
-    expect(res).toEqual({ added: 1, skipped: 1 });
-    expect(mockBatch.set).toHaveBeenCalledTimes(1);
-    expect(mockBatch.set).toHaveBeenCalledWith({ path: 'importedMembers/b@x.ca' }, { name: 'Bo', email: 'b@x.ca', year: '2026-27', claimedBy: null });
+    const store: Record<string, Entry> = { 'a@x.ca': entry('2026-27', 'u1') };
+    useStore(store);
+    const res = await importMembers([{ name: ' Al ', email: 'a@x.ca' }, { name: ' Bo ', email: 'B@x.ca' }], '2026-27');
+    expect(res).toEqual({ added: 1, renewed: 0, skipped: 1 });
+    expect(store).toEqual({
+      'a@x.ca': entry('2026-27', 'u1'),
+      'b@x.ca': { name: 'Bo', email: 'b@x.ca', year: '2026-27', claimedBy: null },
+    });
   });
-  it('commits in batches of at most 400', async () => {
-    (getDocs as jest.Mock).mockResolvedValue({ docs: [] });
-    const rows = Array.from({ length: 850 }, (_, i) => ({ name: `n${i}`, email: `e${i}@x.ca` }));
-    const res = await importMembers(rows, '2026-27');
-    expect(res).toEqual({ added: 850, skipped: 0 });
-    expect(writeBatch).toHaveBeenCalledTimes(3);
-    expect(mockBatch.commit).toHaveBeenCalledTimes(3);
+  it('renews an entry from an older year, keeping the old year on record', async () => {
+    const store: Record<string, Entry> = {
+      'a@x.ca': { ...entry('2025-26', 'u1'), previousYears: { '2024-25': { name: 'Older', claimedBy: null } } },
+    };
+    useStore(store);
+    expect(await importMembers([{ name: 'Al', email: 'a@x.ca' }], '2026-27')).toEqual({ added: 0, renewed: 1, skipped: 0 });
+    expect(store['a@x.ca']).toEqual({
+      name: 'Al', email: 'a@x.ca', year: '2026-27', claimedBy: null,
+      previousYears: { '2024-25': { name: 'Older', claimedBy: null }, '2025-26': { name: 'Old', claimedBy: 'u1' } },
+    });
+  });
+  it.each(['2027-28', '2026-27', undefined, 'last year'])('never touches an entry whose year is %s', async (year) => {
+    const store: Record<string, Entry> = { 'a@x.ca': entry(year) };
+    useStore(store);
+    expect(await importMembers([{ name: 'Al', email: 'a@x.ca' }], '2026-27')).toEqual({ added: 0, renewed: 0, skipped: 1 });
+    expect(store['a@x.ca']).toEqual(entry(year));
+  });
+  it('compares years across the century', async () => {
+    useStore({ 'a@x.ca': entry('2098-99') });
+    expect(await importMembers([{ name: 'Al', email: 'a@x.ca' }], '2099-00')).toMatchObject({ renewed: 1 });
+  });
+  it('leaves an entry that was renewed and claimed, or added, after the list was read', async () => {
+    const store: Record<string, Entry> = { 'a@x.ca': entry('2026-27', 'u1'), 'b@x.ca': entry('2026-27', 'u2') };
+    useStore(store, { 'a@x.ca': entry('2025-26', 'u1') });
+    const res = await importMembers([{ name: 'Al', email: 'a@x.ca' }, { name: 'Bo', email: 'b@x.ca' }], '2026-27');
+    expect(res).toEqual({ added: 0, renewed: 0, skipped: 2 });
+    expect(store).toEqual({ 'a@x.ca': entry('2026-27', 'u1'), 'b@x.ca': entry('2026-27', 'u2') });
+  });
+  it('counts the same email twice as one entry', async () => {
+    useStore({});
+    const row = { name: 'Al', email: 'a@x.ca' };
+    expect(await importMembers([row, { ...row, email: 'A@x.ca' }], '2026-27')).toEqual({ added: 1, renewed: 0, skipped: 1 });
+  });
+  it('writes a large list in transactions of at most 100, and a rerun after a failure finishes it', async () => {
+    const store: Record<string, Entry> = {};
+    const rows = Array.from({ length: 250 }, (_, i) => ({ name: `n${i}`, email: `e${i}@x.ca` }));
+    for (let i = 0; i < 120; i++) store[`e${i}@x.ca`] = entry('2025-26', `u${i}`);
+    const writesPerTx = useStore(store);
+    const commit = (runTransaction as jest.Mock).getMockImplementation()!;
+    (runTransaction as jest.Mock).mockImplementationOnce(commit).mockRejectedValueOnce(new Error('offline'));
+    await expect(importMembers(rows, '2026-27')).rejects.toThrow('offline');
+    expect(writesPerTx).toEqual([100]);
+
+    const rerunWrites = useStore(store);
+    expect(await importMembers(rows, '2026-27')).toEqual({ added: 130, renewed: 20, skipped: 100 });
+    expect(rerunWrites).toEqual([100, 50]);
+    expect(store['e0@x.ca'].previousYears).toEqual({ '2025-26': { name: 'Old', claimedBy: 'u0' } });
   });
 });
 
