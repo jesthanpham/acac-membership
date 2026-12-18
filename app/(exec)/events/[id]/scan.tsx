@@ -5,6 +5,7 @@ import { useSession } from '@/auth/useSession';
 import { addNonMember, checkIn, useAttendance, type CheckInResult } from '@/data/events';
 import { decodeMemberQr } from '@/domain/qr';
 import { torontoTime } from '@/domain/torontoTime';
+import { CameraError, type CameraProblem } from '@/scan/CameraError';
 import { QrScanner } from '@/scan/QrScanner';
 import { Button } from '@/ui/form';
 import { MemberPhoto } from '@/ui/MemberPhoto';
@@ -32,6 +33,7 @@ export default function EventScan() {
   const { nonMemberCount } = useAttendance(id);
   const [shown, setShown] = useState<Shown>(null);
   const [locked, setLocked] = useState(false);
+  const [cameraProblem, setCameraProblem] = useState<CameraProblem | null>(null);
   const busy = useRef(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holding = useRef(false);
@@ -103,7 +105,11 @@ export default function EventScan() {
   return (
     <View style={styles.screen}>
       <View style={styles.camera}>
-        {focused ? <QrScanner onScan={onScan} paused={shown !== null} /> : null}
+        {cameraProblem ? (
+          <CameraError problem={cameraProblem} onRetry={() => setCameraProblem(null)} />
+        ) : focused ? (
+          <QrScanner onScan={onScan} onError={setCameraProblem} paused={shown !== null} />
+        ) : null}
         {shown ? (
           <Pressable
             accessibilityRole="button"

@@ -2,6 +2,7 @@ import { useIsFocused, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { decodeMemberQr } from '@/domain/qr';
+import { CameraError, type CameraProblem } from '@/scan/CameraError';
 import { QrScanner } from '@/scan/QrScanner';
 import { Button } from '@/ui/form';
 import { goBack } from '@/ui/goBack';
@@ -10,6 +11,7 @@ export default function ScanMember() {
   const router = useRouter();
   const [notCard, setNotCard] = useState(false);
   const [found, setFound] = useState(false);
+  const [cameraProblem, setCameraProblem] = useState<CameraProblem | null>(null);
   const focused = useIsFocused();
   const handled = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,7 +46,11 @@ export default function ScanMember() {
     <View style={styles.screen}>
       <Text style={styles.heading} accessibilityRole="header">Scan a member</Text>
       <View style={styles.camera}>
-        {focused ? <QrScanner onScan={onScan} paused={notCard || found} /> : null}
+        {cameraProblem ? (
+          <CameraError problem={cameraProblem} onRetry={() => setCameraProblem(null)} />
+        ) : focused ? (
+          <QrScanner onScan={onScan} onError={setCameraProblem} paused={notCard || found} />
+        ) : null}
       </View>
       {notCard ? <Text style={styles.error}>Not an ACAC card</Text> : null}
       <Button label="Back to members" secondary onPress={() => goBack(router)} />

@@ -4,6 +4,8 @@ import { photoDownloadUrl } from '@/data/photos';
 import EventScan from '../../../../app/(exec)/events/[id]/scan';
 
 let mockOnScan: (t: string) => void = () => {};
+let mockOnError: (p: 'permission' | 'camera') => void = () => {};
+let mockMounts = 0;
 let mockPaused: boolean | undefined;
 let mockFocused = true;
 jest.mock('expo-router', () => ({
@@ -12,8 +14,12 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'ev1' }),
 }));
 jest.mock('@/scan/QrScanner', () => ({
-  QrScanner: (p: { onScan: (t: string) => void; paused?: boolean }) => {
+  QrScanner: (p: { onScan: (t: string) => void; onError: typeof mockOnError; paused?: boolean }) => {
     mockOnScan = p.onScan;
+    mockOnError = p.onError;
+    jest.requireActual('react').useEffect(() => {
+      mockMounts += 1;
+    }, []);
     mockPaused = p.paused;
     return null;
   },
@@ -294,4 +300,17 @@ describe('panel colours', () => {
     expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe('#b00020');
     expect(styleOf(screen.getByText('Not an ACAC card')).color).toBe('#fff');
   });
+});
+
+test.each([
+  ['permission', /Camera access is blocked/],
+  ['camera', /Could not start the camera/],
+] as const)('a %s problem shows a message, and Retry mounts a fresh scanner', async (problem, message) => {
+  await render(<EventScan />);
+  const before = mockMounts;
+  await act(async () => mockOnError(problem));
+  expect(screen.getByText(message)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Retry'));
+  expect(screen.queryByText(message)).toBeNull();
+  expect(mockMounts).toBe(before + 1);
 });
