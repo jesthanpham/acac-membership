@@ -92,8 +92,14 @@ curl -I https://YOUR-SITE.web.app/sw.js
 curl -I https://YOUR-SITE.web.app/_expo/static/js/web/<some-file>.js
 ```
 
-The first two must say `cache-control: no-cache` (so phones pick up new versions). The third must say
-`cache-control: public, max-age=31536000, immutable`.
+All three must say `cache-control: no-cache` (so phones pick up new versions); the JavaScript chunk is no longer
+marked `immutable`. Also check that a made-up build path returns 404, not the app page:
+
+```
+curl -I https://YOUR-SITE.web.app/_expo/static/js/web/x.js
+```
+
+That must say `404`.
 
 ## 6. Make the first exec by hand
 
