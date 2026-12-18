@@ -31,8 +31,9 @@ type Shown =
   | null;
 
 // Duplicate is a red-orange, clearly unlike the amber not-member panel. Text is white on the dark panels.
-const COLORS = { member: '#1b8a3a', 'not-member': '#f5a623', duplicate: '#d84315' } as const;
-const TEXT = { member: '#fff', 'not-member': '#000', duplicate: '#fff' } as const;
+// `unsure` is never green: the app can't tell our own saved retry from a card somebody else just used.
+const COLORS = { member: '#1b8a3a', 'not-member': '#f5a623', duplicate: '#d84315', unsure: '#f5a623' } as const;
+const TEXT = { member: '#fff', 'not-member': '#000', duplicate: '#fff', unsure: '#000' } as const;
 const ERROR_BG = '#b00020';
 
 export default function EventScan() {
@@ -131,7 +132,7 @@ export default function EventScan() {
 
   const res = shown?.kind === 'result' ? shown.res : null;
   const ownRetry = shown?.kind === 'result' && shown.ownRetry;
-  const look = res ? (ownRetry ? 'member' : res.outcome) : null;
+  const look = res ? (ownRetry ? 'unsure' : res.outcome) : null;
   const firstTime = res?.firstScannedAt ? torontoTime(res.firstScannedAt) : '?';
   const textColor = { color: look ? TEXT[look] : '#fff' };
   return (
@@ -162,11 +163,13 @@ export default function EventScan() {
                     ? 'Member price'
                     : look === 'not-member'
                       ? 'Not a member: regular price'
-                      : `Already checked in at ${firstTime}`}
+                      : look === 'unsure'
+                        ? 'Member: check the photo'
+                        : `Already checked in at ${firstTime}`}
                 </Text>
                 {ownRetry ? (
                   <Text style={[styles.note, textColor]}>
-                    Checked in at {firstTime}, most likely by the scan that timed out.
+                    Checked in at {firstTime}, most likely by the scan that timed out. Member price if the photo matches.
                   </Text>
                 ) : null}
               </>

@@ -376,10 +376,10 @@ describe('a slow check-in', () => {
     await fireEvent.press(screen.getByLabelText('Dismiss result'));
     duplicateNow();
     await scan('acac:m:alice');
-    expect(screen.getByText('Member price')).toBeTruthy();
+    expect(screen.getByText('Member: check the photo')).toBeTruthy();
     expect(screen.getByText(SOFT)).toBeTruthy();
     expect(screen.queryByText(/Already checked in/)).toBeNull();
-    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe('#1b8a3a');
+    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe('#f5a623'); // not green: it could be a reuse
   });
 
   test('once that has been shown, the same card again is a real duplicate', async () => {
