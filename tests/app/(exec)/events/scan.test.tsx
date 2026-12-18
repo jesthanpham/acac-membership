@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { photoDownloadUrl } from '@/data/photos';
+import { resetTimedOutCheckIns } from '@/scan/timedOutCheckIns';
 import EventScan from '../../../../app/(exec)/events/[id]/scan';
 
 let mockOnScan: (t: string) => void = () => {};
@@ -38,6 +39,7 @@ const alice = { uid: 'alice', name: 'Alice Wu', photoPath: 'photos/alice/1.jpg' 
 
 beforeEach(() => {
   jest.useFakeTimers();
+  resetTimedOutCheckIns();
   mockFocused = true;
   (photoDownloadUrl as jest.Mock).mockImplementation(async (p: string) => `https://img/${p}`);
   mockCheckIn.mockReset();
@@ -46,7 +48,10 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 const scan = async (text: string) => {
-  await act(async () => mockOnScan(text));
+  // Not returned: act would wait for a check-in that never settles.
+  await act(async () => {
+    mockOnScan(text);
+  });
 };
 const advance = async (ms: number) => {
   await act(async () => {
@@ -300,6 +305,137 @@ describe('panel colours', () => {
     expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe('#b00020');
     expect(styleOf(screen.getByText('Not an ACAC card')).color).toBe('#fff');
   });
+});
+
+const deferred = <T,>() => {
+  let resolve!: (v: T) => void;
+  let reject!: (e: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+const bob = { uid: 'bob', name: 'Bob', photoPath: null };
+const TIMED_OUT = /took too long/;
+const SOFT = /most likely by the scan that timed out/;
+
+describe('a slow check-in', () => {
+  const timeOut = async (text: string) => {
+    mockCheckIn.mockImplementationOnce(() => new Promise(() => {}));
+    await scan(text);
+    await advance(10_100);
+  };
+  const duplicateNow = () => mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date() });
+
+  test('shows Checking… with the scanner paused until the result arrives', async () => {
+    const d = deferred<unknown>();
+    mockCheckIn.mockReturnValue(d.promise);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    expect(screen.getByText('Checking…')).toBeTruthy();
+    expect(mockPaused).toBe(true);
+    await act(async () => d.resolve({ outcome: 'member', member: alice }));
+    expect(screen.queryByText('Checking…')).toBeNull();
+    expect(screen.getByText('Member price')).toBeTruthy();
+  });
+
+  test('gives up after 10 s with a message, then scanning works again', async () => {
+    mockCheckIn.mockImplementationOnce(() => new Promise(() => {}));
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(9_900);
+    expect(screen.getByText('Checking…')).toBeTruthy();
+    await advance(200);
+    expect(screen.getByText(TIMED_OUT)).toBeTruthy();
+    await advance(2100);
+    expect(screen.queryByText(TIMED_OUT)).toBeNull();
+    expect(mockPaused).toBe(false);
+    mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: bob });
+    await scan('acac:m:bob');
+    expect(screen.getByText('Not a member: regular price')).toBeTruthy();
+  });
+
+  test('a late result does not replace the next person on screen', async () => {
+    const late = deferred<unknown>();
+    mockCheckIn.mockReturnValueOnce(late.promise);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(10_100);
+    await fireEvent.press(screen.getByLabelText('Dismiss result'));
+    mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: bob });
+    await scan('acac:m:bob');
+    await act(async () => late.resolve({ outcome: 'member', member: alice }));
+    expect(screen.getByText('Bob')).toBeTruthy();
+    expect(screen.queryByText('Alice Wu')).toBeNull();
+  });
+
+  test('rescanning someone whose check-in timed out does not accuse them of reusing a card', async () => {
+    await render(<EventScan />);
+    await timeOut('acac:m:alice');
+    await fireEvent.press(screen.getByLabelText('Dismiss result'));
+    duplicateNow();
+    await scan('acac:m:alice');
+    expect(screen.getByText('Member price')).toBeTruthy();
+    expect(screen.getByText(SOFT)).toBeTruthy();
+    expect(screen.queryByText(/Already checked in/)).toBeNull();
+    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe('#1b8a3a');
+  });
+
+  test('once that has been shown, the same card again is a real duplicate', async () => {
+    await render(<EventScan />);
+    await timeOut('acac:m:alice');
+    await fireEvent.press(screen.getByLabelText('Dismiss result'));
+    duplicateNow();
+    await scan('acac:m:alice');
+    await fireEvent.press(screen.getByLabelText('Dismiss result'));
+    await advance(8100);
+    await scan('acac:m:alice');
+    expect(screen.getByText(/Already checked in at/)).toBeTruthy();
+    expect(screen.queryByText(SOFT)).toBeNull();
+  });
+
+  test('a card first scanned well before the timeout is still a duplicate', async () => {
+    await render(<EventScan />);
+    await timeOut('acac:m:alice');
+    await fireEvent.press(screen.getByLabelText('Dismiss result'));
+    mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date(Date.now() - 30 * 60_000) });
+    await scan('acac:m:alice');
+    expect(screen.getByText(/Already checked in at/)).toBeTruthy();
+  });
+
+  test('the timeout is remembered after leaving the scanner and coming back', async () => {
+    const view = await render(<EventScan />);
+    await timeOut('acac:m:alice');
+    await view.unmount();
+    await render(<EventScan />);
+    duplicateNow();
+    await scan('acac:m:alice');
+    expect(screen.getByText(SOFT)).toBeTruthy();
+  });
+
+  test('a result that lands after the exec left was never seen, so a rescan is not a duplicate', async () => {
+    const d = deferred<unknown>();
+    mockCheckIn.mockReturnValueOnce(d.promise);
+    const view = await render(<EventScan />);
+    await scan('acac:m:alice');
+    await view.unmount();
+    await act(async () => d.resolve({ outcome: 'member', member: alice }));
+    await render(<EventScan />);
+    duplicateNow();
+    await scan('acac:m:alice');
+    expect(screen.getByText(SOFT)).toBeTruthy();
+  });
+});
+
+test('a failed +1 says so, and the message clears on the next tap', async () => {
+  mockAddNonMember.mockRejectedValueOnce(new Error('denied'));
+  await render(<EventScan />);
+  await fireEvent.press(screen.getByLabelText('+1 non-member'));
+  expect(screen.getByText('Could not add the non-member. Try again.')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('+1 non-member'));
+  expect(mockAddNonMember).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('Could not add the non-member. Try again.')).toBeNull();
 });
 
 test.each([

@@ -4,10 +4,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
 import { addNonMember, checkIn, useAttendance, type CheckInResult } from '@/data/events';
 import { decodeMemberQr } from '@/domain/qr';
+import { withTimeout } from '@/domain/timeout';
 import { torontoTime } from '@/domain/torontoTime';
 import { CameraError, type CameraProblem } from '@/scan/CameraError';
 import { QrScanner } from '@/scan/QrScanner';
-import { Button } from '@/ui/form';
+import { isOwnUnconfirmed, markSeen, rememberUnconfirmed } from '@/scan/timedOutCheckIns';
+import { Button, formStyles } from '@/ui/form';
 import { MemberPhoto } from '@/ui/MemberPhoto';
 import { goBack } from '@/ui/goBack';
 
@@ -17,8 +19,16 @@ const PHOTO_WAIT_MS = 4000;
 /** The same card still in front of the camera after its result is not scanned again for this long. */
 const REPEAT_IGNORE_MS = 8000;
 const TAP_LOCK_MS = 500;
+/** A check-in on bad Wi-Fi may never settle; after this long the exec can scan again. */
+const CHECK_IN_TIMEOUT_MS = 10_000;
+const TIMED_OUT = 'That took too long. Check your connection and scan again.';
 
-type Shown = { kind: 'result'; res: CheckInResult } | { kind: 'error'; message: string } | null;
+/** `ownRetry`: a duplicate that is probably our own earlier attempt, which timed out but was saved. */
+type Shown =
+  | { kind: 'checking' }
+  | { kind: 'result'; res: CheckInResult; ownRetry: boolean }
+  | { kind: 'error'; message: string }
+  | null;
 
 // Duplicate is a red-orange, clearly unlike the amber not-member panel. Text is white on the dark panels.
 const COLORS = { member: '#1b8a3a', 'not-member': '#f5a623', duplicate: '#d84315' } as const;
@@ -33,20 +43,23 @@ export default function EventScan() {
   const { nonMemberCount } = useAttendance(id);
   const [shown, setShown] = useState<Shown>(null);
   const [locked, setLocked] = useState(false);
+  const [plusOneError, setPlusOneError] = useState(false);
   const [cameraProblem, setCameraProblem] = useState<CameraProblem | null>(null);
+  const mounted = useRef(true);
   const busy = useRef(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holding = useRef(false);
   const shownUid = useRef<string | null>(null);
   const lastResult = useRef<{ uid: string; at: number } | null>(null);
   const lockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       if (holdTimer.current) clearTimeout(holdTimer.current);
       if (lockTimer.current) clearTimeout(lockTimer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const dismiss = () => {
     if (holdTimer.current) clearTimeout(holdTimer.current);
@@ -80,28 +93,47 @@ export default function EventScan() {
       show({ kind: 'error', message: 'Not an ACAC card' });
       return;
     }
+    setShown({ kind: 'checking' });
+    const startedAt = Date.now();
     try {
-      const res = await checkIn(id, uid, execUid ?? '');
+      // withTimeout drops a result that arrives after the timeout, so it can't replace the next person's.
+      const res = await withTimeout(checkIn(id, uid, execUid ?? ''), CHECK_IN_TIMEOUT_MS, () => new Error(TIMED_OUT));
+      if (!mounted.current) {
+        // Saved, but the exec left before seeing it.
+        if (res.outcome === 'member') rememberUnconfirmed(id, uid, startedAt);
+        return;
+      }
+      const ownRetry = res.outcome === 'duplicate' && isOwnUnconfirmed(id, uid, res.firstScannedAt);
+      if (res.outcome !== 'not-member') markSeen(id, uid);
       shownUid.current = uid;
-      show({ kind: 'result', res }, !!res.member.photoPath);
+      show({ kind: 'result', res, ownRetry }, !!res.member.photoPath);
     } catch (e) {
-      show({ kind: 'error', message: e instanceof Error && e.message === 'Unknown member' ? 'Unknown member' : 'Could not check in. Try again.' });
+      const message = e instanceof Error ? e.message : '';
+      // Any other failure may have been saved before the connection dropped.
+      if (message !== 'Unknown member') rememberUnconfirmed(id, uid, startedAt);
+      if (!mounted.current) return;
+      show({ kind: 'error', message: message === 'Unknown member' || message === TIMED_OUT ? message : 'Could not check in. Try again.' });
     }
   };
 
   const plusOne = async () => {
     if (locked) return;
     setLocked(true);
+    setPlusOneError(false);
     lockTimer.current = setTimeout(() => setLocked(false), TAP_LOCK_MS);
     try {
       await addNonMember(id);
     } catch {
+      setPlusOneError(true);
       setLocked(false);
     }
   };
 
   const res = shown?.kind === 'result' ? shown.res : null;
-  const textColor = { color: res ? TEXT[res.outcome] : '#fff' };
+  const ownRetry = shown?.kind === 'result' && shown.ownRetry;
+  const look = res ? (ownRetry ? 'member' : res.outcome) : null;
+  const firstTime = res?.firstScannedAt ? torontoTime(res.firstScannedAt) : '?';
+  const textColor = { color: look ? TEXT[look] : '#fff' };
   return (
     <View style={styles.screen}>
       <View style={styles.camera}>
@@ -110,24 +142,33 @@ export default function EventScan() {
         ) : focused ? (
           <QrScanner onScan={onScan} onError={setCameraProblem} paused={shown !== null} />
         ) : null}
-        {shown ? (
+        {shown?.kind === 'checking' ? (
+          <View style={[StyleSheet.absoluteFill, styles.panel, styles.checking]}>
+            <Text accessibilityLiveRegion="polite" style={[styles.big, textColor]}>Checking…</Text>
+          </View>
+        ) : shown ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Dismiss result"
             onPress={dismiss}
-            style={[StyleSheet.absoluteFill, styles.panel, { backgroundColor: res ? COLORS[res.outcome] : ERROR_BG }]}
+            style={[StyleSheet.absoluteFill, styles.panel, { backgroundColor: look ? COLORS[look] : ERROR_BG }]}
           >
             {res ? (
               <>
                 <MemberPhoto name={res.member.name} photoPath={res.member.photoPath} size={280} onSettled={startHold} />
                 <Text style={[styles.name, textColor]}>{res.member.name}</Text>
                 <Text style={[styles.big, textColor]}>
-                  {res.outcome === 'member'
+                  {look === 'member'
                     ? 'Member price'
-                    : res.outcome === 'not-member'
+                    : look === 'not-member'
                       ? 'Not a member: regular price'
-                      : `Already checked in at ${res.firstScannedAt ? torontoTime(res.firstScannedAt) : '?'}`}
+                      : `Already checked in at ${firstTime}`}
                 </Text>
+                {ownRetry ? (
+                  <Text style={[styles.note, textColor]}>
+                    Checked in at {firstTime}, most likely by the scan that timed out.
+                  </Text>
+                ) : null}
               </>
             ) : (
               <Text style={[styles.big, textColor]}>{shown.kind === 'error' ? shown.message : ''}</Text>
@@ -136,6 +177,9 @@ export default function EventScan() {
         ) : null}
       </View>
       <Text style={styles.count}>Non-members: {nonMemberCount}</Text>
+      {plusOneError ? (
+        <Text accessibilityLiveRegion="polite" style={[formStyles.error, styles.centered]}>Could not add the non-member. Try again.</Text>
+      ) : null}
       <Button label="+1 non-member" disabled={locked} onPress={plusOne} />
       <Button label="Done" secondary onPress={() => goBack(router, `/events/${id}` as Href)} />
     </View>
@@ -148,5 +192,8 @@ const styles = StyleSheet.create({
   panel: { alignItems: 'center', justifyContent: 'center', gap: 12, padding: 16 },
   name: { fontSize: 32, fontWeight: '800', textAlign: 'center' },
   big: { fontSize: 26, fontWeight: '700', textAlign: 'center' },
+  note: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
+  checking: { backgroundColor: 'rgba(0, 0, 0, 0.7)' },
+  centered: { textAlign: 'center' },
   count: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
 });
