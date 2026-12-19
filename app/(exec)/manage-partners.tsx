@@ -1,12 +1,18 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { savePartner, setPartnerHidden, usePartnersState, type PartnerRow } from '@/data/partners';
 import { Button, Field } from '@/ui/form';
+import { Flag, ListRow, Notice, EmptyNote, ScreenHeader, ScrollPage, SectionTitle, useWide } from '@/ui/kit';
+import { space } from '@/ui/theme';
+import { goBack } from '@/ui/goBack';
+import { useRouter } from 'expo-router';
 
 type Draft = { id?: string; name: string; discount: string; category: string; address: string; url: string; sortOrder: string };
 const EMPTY: Draft = { name: '', discount: '', category: '', address: '', url: '', sortOrder: '0' };
 
 export default function ExecPartners() {
+  const router = useRouter();
+  const wide = useWide();
   const { partners } = usePartnersState(true);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [error, setError] = useState<string | null>(null);
@@ -38,45 +44,63 @@ export default function ExecPartners() {
     }
   };
 
-  return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.heading} accessibilityRole="header">Partners</Text>
-      <Text style={styles.sub}>{draft.id ? 'Edit partner' : 'Add partner'}</Text>
+  const form = (
+    <View style={[styles.form, wide && styles.formWide]}>
+      <SectionTitle>{draft.id ? 'Edit partner' : 'Add partner'}</SectionTitle>
       <Field value={draft.name} onChangeText={set('name')} placeholder="Name" />
       <Field value={draft.discount} onChangeText={set('discount')} placeholder="Discount" />
       <Field value={draft.category} onChangeText={set('category')} placeholder="Category" />
       <Field value={draft.address} onChangeText={set('address')} placeholder="Address (optional)" />
       <Field value={draft.url} onChangeText={set('url')} placeholder="Website (optional)" autoCapitalize="none" autoCorrect={false} />
       <Field value={draft.sortOrder} onChangeText={set('sortOrder')} placeholder="Sort order" keyboardType="numeric" />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
       <Button label="Save" disabled={saving} onPress={save} />
       {draft.id ? <Button secondary label="Cancel" onPress={() => { setDraft(EMPTY); setError(null); }} /> : null}
-      <Text style={styles.sub}>All partners</Text>
-      {partners.length === 0 ? <Text style={styles.empty}>No partners yet.</Text> : null}
+    </View>
+  );
+  const list = (
+    <View style={styles.list}>
+      <SectionTitle>All partners</SectionTitle>
+      {partners.length === 0 ? <EmptyNote>No partners yet.</EmptyNote> : null}
       {partners.map((p) => (
-        <View key={p.id} style={styles.row}>
-          <Text style={styles.info} onPress={() => edit(p)} accessibilityRole="button">{p.name}</Text>
-          <Text style={styles.meta}>{p.category} · {p.discount}</Text>
-          {p.hidden ? <Text style={styles.hidden}>Hidden</Text> : null}
-          <Button
-            secondary
-            label={`${p.hidden ? 'Show' : 'Hide'} ${p.name}`}
-            onPress={() => void setPartnerHidden(p.id, !p.hidden).catch(() => setError('Could not update the partner.'))}
-          />
-        </View>
+        <ListRow
+          key={p.id}
+          title={p.name}
+          meta={
+            <>
+              {p.category} · {p.discount}
+              {p.hidden ? ' · ' : ''}
+              {p.hidden ? <Flag>Hidden</Flag> : null}
+            </>
+          }
+          onPress={() => edit(p)}
+          trailing={
+            <Button
+              secondary
+              compact
+              label={`${p.hidden ? 'Show' : 'Hide'} ${p.name}`}
+              onPress={() => void setPartnerHidden(p.id, !p.hidden).catch(() => setError('Could not update the partner.'))}
+            />
+          }
+        />
       ))}
-    </ScrollView>
+    </View>
+  );
+  return (
+    <ScrollPage max={wide ? 1040 : 640} gap={space.md}>
+      <ScreenHeader title="Partners" back={{ label: 'Back to members', onPress: () => goBack(router) }} />
+      <View style={[styles.cols, wide && styles.colsWide]}>
+        {form}
+        {list}
+      </View>
+    </ScrollPage>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 10, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  heading: { fontSize: 28, fontWeight: '700' },
-  sub: { fontSize: 18, fontWeight: '700', marginTop: 12 },
-  error: { color: '#b00020', fontSize: 15 },
-  empty: { color: '#666', fontSize: 16 },
-  row: { gap: 4, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#bbb' },
-  info: { fontSize: 18, fontWeight: '600' },
-  meta: { fontSize: 14, color: '#555' },
-  hidden: { fontSize: 13, fontWeight: '700', color: '#b00020' },
+  cols: { gap: space.lg },
+  colsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 56 },
+  form: { gap: space.md },
+  formWide: { width: 340 },
+  list: { flex: 1, width: '100%' },
 });

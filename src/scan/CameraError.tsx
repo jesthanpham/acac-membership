@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/ui/form';
+import { color, space, type } from '@/ui/theme';
 
 /** Why the scanner has no picture: the camera is blocked, or it is missing, busy or broken. */
 export type CameraProblem = 'permission' | 'camera';
@@ -14,12 +15,13 @@ export function CameraError({ problem, onRetry }: { problem: CameraProblem; onRe
   return (
     <View style={styles.box}>
       <Text accessibilityLiveRegion="polite" style={styles.message}>{MESSAGES[problem]}</Text>
-      <Button label="Retry" secondary onPress={onRetry} />
+      <Button label="Retry" compact style={styles.retry} onPress={onRetry} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: { flex: 1, justifyContent: 'center', gap: 16, padding: 20 },
-  message: { color: '#fff', fontSize: 18, fontWeight: '600', textAlign: 'center' },
+  box: { flex: 1, justifyContent: 'center', gap: space.lg, padding: space.xl },
+  message: { ...type.lead, color: color.onDark, textAlign: 'center' },
+  retry: { alignSelf: 'center' },
 });

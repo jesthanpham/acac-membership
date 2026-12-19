@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Text, type TextStyle } from 'react-native';
+import { Text, type StyleProp, type TextStyle } from 'react-native';
 import { serverNow } from '@/domain/clock';
 
 const fmt = new Intl.DateTimeFormat('en-GB', {
@@ -15,7 +15,7 @@ export function formatClock(d: Date): string {
 }
 
 /** Ticking HH:MM:SS (Toronto) from the server clock. A frozen screenshot of this gives itself away. */
-export function LiveClock({ offsetMs, style }: { offsetMs: number; style?: TextStyle }) {
+export function LiveClock({ offsetMs, style }: { offsetMs: number; style?: StyleProp<TextStyle> }) {
   const [, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 1000);

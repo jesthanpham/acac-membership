@@ -8,9 +8,34 @@ import { SessionProvider, useSession } from '@/auth/useSession';
 import { loadSnapshot } from '@/card/cardSnapshot';
 import { startCapturingInstallPrompt } from '@/pwa/installPrompt';
 import { registerServiceWorker } from '@/pwa/registerServiceWorker';
+import { useBrandFonts } from '@/ui/fonts';
+import { useWide } from '@/ui/kit';
+import { color, font, radius, space } from '@/ui/theme';
+import { installWebGlobals } from '@/ui/webGlobals';
 
 // Catch the browser's install prompt even if it fires before the card screen mounts.
 startCapturingInstallPrompt();
+installWebGlobals();
+
+const tabBar = {
+  height: 56,
+  backgroundColor: color.surface,
+  borderTopWidth: 2,
+  borderTopColor: color.ink,
+  paddingHorizontal: space.sm,
+} as const;
+
+const sideBar = {
+  width: 220,
+  minWidth: 220,
+  maxWidth: 220,
+  flexGrow: 0,
+  flexBasis: 220,
+  backgroundColor: color.seal,
+  borderRightWidth: 0,
+  paddingTop: space.xl,
+  paddingHorizontal: space.md,
+} as const;
 
 export default function RootLayout() {
   return (
@@ -22,6 +47,8 @@ export default function RootLayout() {
 
 function RootNavigator() {
   const session = useSession();
+  const wide = useWide();
+  useBrandFonts(); // never blocks: text uses the system font until the bundled one is ready
   // Re-read when the session changes: sign-out clears the snapshot, a live card saves a new one.
   const savedCard = useMemo(() => loadSnapshot(), [session.uid, session.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const gate = gateFor(session, isSigningUp(), savedCard);
@@ -36,9 +63,23 @@ function RootNavigator() {
 
   // Once mounted, the navigator stays mounted while loading so screens keep their state and errors.
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
       {showNavigator ? (
-        <Tabs screenOptions={{ headerShown: false, tabBarStyle: { display: gate.exec ? 'flex' : 'none' } }}>
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            sceneStyle: { backgroundColor: color.paper },
+            tabBarPosition: wide ? 'left' : 'bottom',
+            tabBarStyle: gate.exec ? (wide ? sideBar : tabBar) : { display: 'none' },
+            tabBarActiveTintColor: wide ? color.onDark : color.forest,
+            tabBarActiveBackgroundColor: wide ? color.forest : undefined,
+            tabBarInactiveTintColor: wide ? color.onSeal : color.muted,
+            tabBarLabelStyle: { fontFamily: font.bold, fontSize: 15 },
+            tabBarItemStyle: wide ? { minHeight: 48, borderRadius: radius.md, justifyContent: 'center', paddingHorizontal: space.md, marginBottom: space.xs } : { minHeight: 48, justifyContent: 'center' },
+            tabBarIcon: () => null,
+            tabBarIconStyle: { display: 'none' },
+          }}
+        >
           <Tabs.Protected guard={gate.auth}>
             <Tabs.Screen name="(auth)" />
           </Tabs.Protected>

@@ -1,11 +1,14 @@
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 import { listPhotosWaiting, searchMembers, type MemberRow } from '@/data/memberships';
 import { Button, Field } from '@/ui/form';
+import { EmptyNote, Flag, ListRow, Notice, Page, ScreenHeader, TextButton, useWide } from '@/ui/kit';
+import { color, space } from '@/ui/theme';
 
 export default function Members() {
   const router = useRouter();
+  const wide = useWide();
   const [q, setQ] = useState('');
   const [waiting, setWaiting] = useState(false);
   const [rows, setRows] = useState<MemberRow[]>([]);
@@ -37,14 +40,16 @@ export default function Members() {
     };
   }, [q, waiting]);
 
-  return (
-    <View style={styles.screen}>
-      <Text style={styles.heading} accessibilityRole="header">Members</Text>
+  const tools = (
+    <View style={[styles.tools, wide && styles.toolsWide]}>
       <Button label="Scan QR" onPress={() => router.push('/scan-member' as Href)} />
-      <Button label="Events" secondary onPress={() => router.push('/events' as Href)} />
-      <Button label="Partners" secondary onPress={() => router.push('/manage-partners' as Href)} />
-      <Button label="Import list" secondary onPress={() => router.push('/import' as Href)} />
+      <View style={[styles.nav, wide && styles.navWide]}>
+        <TextButton label="Events" onPress={() => router.push('/events' as Href)} />
+        <TextButton label="Partners" onPress={() => router.push('/manage-partners' as Href)} />
+        <TextButton label="Import list" onPress={() => router.push('/import' as Href)} />
+      </View>
       <Field
+        label="Search"
         value={q}
         onChangeText={(t) => {
           setWaiting(false);
@@ -54,29 +59,56 @@ export default function Members() {
         autoCapitalize="none"
         autoCorrect={false}
       />
-      <Button label="Photos waiting" secondary={!waiting} onPress={() => setWaiting((w) => !w)} />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <Button label="Photos waiting" compact secondary={!waiting} onPress={() => setWaiting((w) => !w)} />
+    </View>
+  );
+  const list = (
+    <View style={styles.list}>
+      {error ? <Notice tone="error">{error}</Notice> : null}
       <FlatList
         data={rows}
         keyExtractor={(r) => r.uid}
-        ListEmptyComponent={<Text style={styles.empty}>{waiting ? 'No photos waiting.' : q.trim() ? 'No matches.' : ''}</Text>}
+        ListEmptyComponent={<EmptyNote>{waiting ? 'No photos waiting.' : q.trim() ? 'No matches.' : ''}</EmptyNote>}
         renderItem={({ item }) => (
-          <Pressable accessibilityRole="button" style={styles.row} onPress={() => router.push(`/members/${item.uid}` as Href)}>
-            <Text style={styles.name}>{item.name}</Text>
-            <Text style={styles.email}>{item.email}{item.pendingPhotoPath ? ' · Photo pending' : ''}</Text>
-          </Pressable>
+          <ListRow
+            title={item.name}
+            meta={
+              <>
+                {item.email}
+                {item.pendingPhotoPath ? ' · ' : ''}
+                {item.pendingPhotoPath ? <Flag>Photo pending</Flag> : null}
+              </>
+            }
+            onPress={() => router.push(`/members/${item.uid}` as Href)}
+          />
         )}
       />
     </View>
   );
+
+  return (
+    <Page max={wide ? 1040 : 640} gap={space.md}>
+      <ScreenHeader title="Members" />
+      {wide ? (
+        <View style={styles.cols}>
+          {tools}
+          {list}
+        </View>
+      ) : (
+        <>
+          {tools}
+          {list}
+        </>
+      )}
+    </Page>
+  );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 12, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  heading: { fontSize: 28, fontWeight: '700' },
-  error: { color: '#b00020', fontSize: 15 },
-  empty: { color: '#666', fontSize: 16, paddingVertical: 12 },
-  row: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#bbb' },
-  name: { fontSize: 18, fontWeight: '600' },
-  email: { fontSize: 14, color: '#555' },
+  tools: { gap: space.md },
+  toolsWide: { width: 300 },
+  nav: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  navWide: { justifyContent: 'flex-start', gap: space.md },
+  cols: { flex: 1, flexDirection: 'row', gap: 56, alignItems: 'flex-start' },
+  list: { flex: 1, width: '100%', borderTopWidth: 2, borderTopColor: color.ink },
 });

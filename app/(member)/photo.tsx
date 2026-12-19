@@ -1,10 +1,10 @@
-import { Link } from 'expo-router';
 import { useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image } from 'react-native';
 import { useSession } from '@/auth/useSession';
 import { preparePhoto } from '@/data/photos';
 import { authErrorMessage, submitNewPhoto } from '@/data/users';
-import { Button, formStyles } from '@/ui/form';
+import { Button } from '@/ui/form';
+import { FormScreen, Notice, selfiePreview, TextLink } from '@/ui/kit';
 import { useSelfie } from '@/ui/useSelfie';
 
 export default function NewPhoto() {
@@ -30,19 +30,13 @@ export default function NewPhoto() {
   }
 
   return (
-    <View style={formStyles.screen}>
-      <Text accessibilityRole="header" style={formStyles.heading}>
-        New photo
-      </Text>
-      <Text>Your card keeps your current photo until an exec approves the new one.</Text>
-      {waiting ? <Text style={formStyles.info}>Your new photo is waiting for an exec to approve it.</Text> : null}
-      {selfie.uri ? <Image source={{ uri: selfie.uri }} style={formStyles.preview} accessibilityLabel="Your new selfie" /> : null}
+    <FormScreen title="New photo" intro="Your card keeps your current photo until an exec approves the new one.">
+      {waiting ? <Notice>Your new photo is waiting for an exec to approve it.</Notice> : null}
+      {selfie.uri ? <Image source={{ uri: selfie.uri }} style={selfiePreview} accessibilityLabel="Your new selfie" /> : null}
       <Button secondary label={selfie.uri ? 'Retake selfie' : 'Take selfie'} onPress={selfie.take} disabled={busy} />
-      {error ?? selfie.error ? <Text style={formStyles.error}>{error ?? selfie.error}</Text> : null}
+      {error ?? selfie.error ? <Notice tone="error">{error ?? selfie.error}</Notice> : null}
       <Button label={busy ? 'Sending…' : 'Submit photo'} onPress={submit} disabled={!selfie.uri || busy} />
-      <Link href="/" style={formStyles.link}>
-        Back to my card
-      </Link>
-    </View>
+      <TextLink href="/">Back to my card</TextLink>
+    </FormScreen>
   );
 }

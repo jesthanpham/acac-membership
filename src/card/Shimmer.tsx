@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { color } from '@/ui/theme';
 
 /** A looping light sweep over its parent. Stops under reduced motion. Parent needs overflow hidden. */
 export function Shimmer({ width = 360 }: { width?: number }) {
@@ -35,5 +36,5 @@ export function Shimmer({ width = 360 }: { width?: number }) {
 }
 
 const styles = StyleSheet.create({
-  band: { position: 'absolute', top: -20, bottom: -20, width: 90, backgroundColor: 'rgba(255,255,255,0.35)' },
+  band: { position: 'absolute', top: -20, bottom: -20, width: 110, backgroundColor: color.shimmer },
 });

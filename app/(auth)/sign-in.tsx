@@ -1,11 +1,10 @@
-import { Link } from 'expo-router';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
 import { authErrorMessage } from '@/data/users';
 import { normalizeEmail } from '@/domain/email';
 import { auth } from '@/firebase';
-import { Button, Field, formStyles } from '@/ui/form';
+import { Button, Field } from '@/ui/form';
+import { FormScreen, Notice, TextLink } from '@/ui/kit';
 
 export default function SignIn() {
   const [email, setEmail] = useState('');
@@ -29,16 +28,13 @@ export default function SignIn() {
   }
 
   return (
-    <View style={formStyles.screen}>
-      <Text accessibilityRole="header" style={formStyles.heading}>
-        Sign in
-      </Text>
+    <FormScreen title="Sign in">
       <Field placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
       <Field placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={() => void submit()} />
-      {error ? <Text style={formStyles.error}>{error}</Text> : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
       <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={!canSubmit} />
-      <Link href="/sign-up" style={formStyles.link}>Create an account</Link>
-      <Link href="/reset" style={formStyles.link}>Forgot password?</Link>
-    </View>
+      <TextLink href="/sign-up">Create an account</TextLink>
+      <TextLink href="/reset">Forgot password?</TextLink>
+    </FormScreen>
   );
 }
