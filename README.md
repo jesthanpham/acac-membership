@@ -47,6 +47,10 @@ transaction. Their selfie still waits for an exec's approval.
 A membership covers one school year (Sept 1 to Aug 31, Toronto time). Every payment records who marked it, when, and
 how it was paid, so the treasurer can reconcile.
 
+On the Members screen, an exec taps **Export payments** to download this year's payments as a CSV: name, email, method,
+when it was paid (Toronto time), who recorded it, and the membership year. A paid member with no user record stays in
+the file, marked in its Note column. A member who has not signed up yet is on the imported list but not in this file.
+
 ## At the door
 
 An exec opens an event's scanner on their phone. Members get a green **Member price** screen with their photo, and
