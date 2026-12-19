@@ -50,6 +50,7 @@ node scripts/delete-member.mjs someone@example.com --project <project id>
 node scripts/delete-member.mjs someone@example.com --project <project id> --delete
 ```
 
+- Needs Node 22 and `npm --prefix functions ci` first (it uses `firebase-admin` from `functions/`).
 - Takes a uid or an email, and always needs `--project`. Rehearse on the emulators with `--project demo-acac` first.
 - Real projects use `gcloud auth application-default login` credentials. It does not read `.firebaserc` or use `firebase login`.
 - An email that matches more than one account is refused, and nothing is changed.
@@ -98,7 +99,7 @@ node scripts/orphan-photos.mjs --project <project id> --delete
 ## Copies on devices
 
 - **Card snapshot.** `localStorage` key `acac.card.v1` on the member's phone (`src/card/cardSnapshot.ts`): name, status, year, QR text (with the uid), clock offset, whether they are an exec, and the approved photo itself as a data URL. It is what lets the card open offline. It is removed when the member signs out in the app (`signOutNow`). If their account is deleted from the server while they are signed in, nothing removes it until they sign out or clear the site's data. Not tested.
-- **Sign-in session.** The Firebase Auth SDK keeps its session in the browser by default; the app does not change that. The delete script disables the account and revokes its refresh tokens first, then deletes it.
+- **Sign-in session.** The Firebase Auth SDK keeps its session in the browser by default; the app does not change that. The delete script disables the account and revokes its refresh tokens first, then deletes it. Revoking stops new tokens, but a sign-in token already issued is not checked against the account by the security rules and can stay usable for up to an hour (Firebase's documented token lifetime). In that hour a person who was just deleted could still write their own `users/{uid}` record or a photo. Running the delete script again an hour later (by uid) removes anything written in that time.
 - **Firestore offline cache.** `src/firebase.ts` uses `getFirestore` with its defaults, which on the web is a memory cache only. Nothing is written to the device by it.
 - **Service worker.** `workbox-config.js` precaches the app's own files only. It says Firebase traffic is not cached.
 - **Other.** `acac.a2hs.dismissedAt` holds a time, no personal data. An exec's phone also holds whatever they save: the exported payments CSV (names, emails, payment methods) and the CSV they import. The browser's own HTTP cache for photos was not checked.
