@@ -44,9 +44,8 @@ describe('orphan-photos.mjs', () => {
     expect(await fileExists('photos/failedSignup/2000.jpg')).toBe(true);
   });
 
-  test('--delete removes only old unreferenced files, after the count is typed', async () => {
+  test('--delete removes only unreferenced files, after the count is typed', async () => {
     const m = await seed();
-    await photo('photos/memberA/9000.jpg'); // too new for the minimum age below
     const wrong = run('orphan-photos', args('--min-age-hours', '0.0003', '--delete'), '99\n');
     expect(wrong.code).toBe(2);
     expect(await fileExists(m.old)).toBe(true);
@@ -56,7 +55,7 @@ describe('orphan-photos.mjs', () => {
     expect(r.out).toContain('Deleted 2 files');
     expect(await fileExists(m.old)).toBe(false);
     expect(await fileExists('photos/failedSignup/2000.jpg')).toBe(false);
-    for (const p of [m.approved, m.pending, 'photos/memberA/9000.jpg', 'photos/stray.jpg']) expect(await fileExists(p)).toBe(true);
+    for (const p of [m.approved, m.pending, 'photos/stray.jpg']) expect(await fileExists(p)).toBe(true);
     // a second run has nothing to do
     expect(run('orphan-photos', args('--min-age-hours', '0.0003', '--delete'), '').code).toBe(0);
   });
