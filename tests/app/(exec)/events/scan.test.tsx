@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { photoDownloadUrl } from '@/data/photos';
 import { resetTimedOutCheckIns } from '@/scan/timedOutCheckIns';
+import { color } from '@/ui/theme';
 import EventScan from '../../../../app/(exec)/events/[id]/scan';
 
 let mockOnScan: (t: string) => void = () => {};
@@ -278,32 +279,33 @@ describe('the same card still in view after the result', () => {
 });
 
 describe('panel colours', () => {
-  test('duplicate is a red-orange clearly unlike the amber not-member panel, with white text', async () => {
+  test('duplicate is a dark red clearly unlike the amber not-member panel, with white text', async () => {
     mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date('2026-09-10T23:05:00Z') });
     await render(<EventScan />);
     await scan('acac:m:alice');
     const dup = styleOf(screen.getByLabelText('Dismiss result')).backgroundColor;
-    expect(dup).toBe('#d84315');
-    expect(styleOf(screen.getByText('Already checked in at 19:05')).color).toBe('#fff');
-    expect(styleOf(screen.getByText('Alice Wu')).color).toBe('#fff');
+    expect(dup).toBe(color.duplicate);
+    expect(dup).not.toBe(color.notMember);
+    expect(styleOf(screen.getByText('Already checked in at 19:05')).color).toBe(color.onDark);
+    expect(styleOf(screen.getByText('Alice Wu')).color).toBe(color.onDark);
   });
 
   test('amber not-member keeps dark text; green member and red error use white text', async () => {
     mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: { uid: 'bob', name: 'Bob', photoPath: null } });
     await render(<EventScan />);
     await scan('acac:m:bob');
-    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe('#f5a623');
-    expect(styleOf(screen.getByText('Not a member: regular price')).color).toBe('#000');
+    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe(color.notMember);
+    expect(styleOf(screen.getByText('Not a member: regular price')).color).toBe(color.onAmber);
     await fireEvent.press(screen.getByLabelText('Dismiss result'));
 
     mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
     await scan('acac:m:alice');
-    expect(styleOf(screen.getByText('Member price')).color).toBe('#fff');
+    expect(styleOf(screen.getByText('Member price')).color).toBe(color.onDark);
     await fireEvent.press(screen.getByLabelText('Dismiss result'));
 
     await scan('https://example.com');
-    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe('#b00020');
-    expect(styleOf(screen.getByText('Not an ACAC card')).color).toBe('#fff');
+    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe(color.bad);
+    expect(styleOf(screen.getByText('Not an ACAC card')).color).toBe(color.onDark);
   });
 });
 
@@ -379,7 +381,7 @@ describe('a slow check-in', () => {
     expect(screen.getByText('Member: check the photo')).toBeTruthy();
     expect(screen.getByText(SOFT)).toBeTruthy();
     expect(screen.queryByText(/Already checked in/)).toBeNull();
-    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe('#f5a623'); // not green: it could be a reuse
+    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe(color.notMember); // not green: it could be a reuse
   });
 
   test('once that has been shown, the same card again is a real duplicate', async () => {

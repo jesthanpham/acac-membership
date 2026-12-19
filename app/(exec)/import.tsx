@@ -1,12 +1,14 @@
 import { useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { importMembers, type ImportResult } from '@/data/imports';
 import { parseMemberCsv } from '@/domain/csv';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
-import { Button, Field, formStyles } from '@/ui/form';
+import { Button, Field } from '@/ui/form';
 import { goBack } from '@/ui/goBack';
+import { Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
+import { color, space, type } from '@/ui/theme';
 
 const PREVIEW_ROWS = 10;
 
@@ -48,13 +50,13 @@ export default function ImportScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      <Button label="Back to members" secondary onPress={() => goBack(router)} />
-      <Text style={formStyles.heading} accessibilityRole="header">Import list</Text>
-      <Text style={styles.note}>Importing for {formatYear(year)}</Text>
+    <ScrollPage max={640}>
+      <ScreenHeader title="Import list" back={{ label: 'Back to members', onPress: () => goBack(router) }} />
+      <Text style={styles.year}>Importing for {formatYear(year)}</Text>
       <Text style={styles.note}>CSV with name and email columns. People on the list are activated when they sign up with that email.</Text>
       <Button label="Choose CSV file" secondary onPress={pick} />
       <Field
+        label="CSV"
         value={text}
         onChangeText={(t) => {
           setResult(null);
@@ -74,7 +76,7 @@ export default function ImportScreen() {
             <View style={styles.block}>
               <Text style={styles.errorHead}>{parsed.errors.length === 1 ? '1 problem (skipped)' : `${parsed.errors.length} problems (skipped)`}</Text>
               {parsed.errors.map((e, i) => (
-                <Text key={i} style={formStyles.error}>Line {e.line}: {e.message}</Text>
+                <Notice key={i} tone="error">Line {e.line}: {e.message}</Notice>
               ))}
             </View>
           ) : null}
@@ -84,23 +86,23 @@ export default function ImportScreen() {
           {n > PREVIEW_ROWS ? <Text style={styles.note}>…and {n - PREVIEW_ROWS} more</Text> : null}
         </View>
       ) : null}
-      {error ? <Text style={formStyles.error}>{error}</Text> : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
       {result ? (
-        <Text style={formStyles.info}>
+        <Notice>
           Added {result.added} · Renewed {result.renewed} (from an earlier year) · Skipped {result.skipped} (already imported)
-        </Text>
+        </Notice>
       ) : null}
       <Button label="Import" disabled={busy || n === 0} onPress={run} />
-    </ScrollView>
+    </ScrollPage>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  note: { fontSize: 15, color: '#555' },
-  area: { minHeight: 120, textAlignVertical: 'top' },
-  block: { gap: 4 },
-  count: { fontSize: 18, fontWeight: '700' },
-  errorHead: { fontSize: 16, fontWeight: '600', color: '#b00020' },
-  row: { fontSize: 15 },
+  year: { ...type.heading, color: color.ink },
+  note: { ...type.body, color: color.muted },
+  area: { minHeight: 132, textAlignVertical: 'top' },
+  block: { gap: space.sm },
+  count: { ...type.heading, color: color.ink },
+  errorHead: { ...type.bodyStrong, color: color.bad },
+  row: { ...type.body, color: color.ink, paddingVertical: 2, fontVariant: ['tabular-nums'] },
 });

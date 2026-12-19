@@ -1,13 +1,17 @@
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
 import { createEvent, useEvents } from '@/data/events';
 import { torontoDate } from '@/domain/torontoTime';
 import { Button, Field } from '@/ui/form';
+import { EmptyNote, ListRow, Notice, Page, ScreenHeader, useWide } from '@/ui/kit';
+import { color, space } from '@/ui/theme';
+import { goBack } from '@/ui/goBack';
 
 export default function Events() {
   const router = useRouter();
+  const wide = useWide();
   const { uid } = useSession();
   const { events, loaded, error: loadError } = useEvents();
   const [name, setName] = useState('');
@@ -31,38 +35,49 @@ export default function Events() {
     }
   };
 
-  return (
-    <View style={styles.screen}>
-      <Text style={styles.heading} accessibilityRole="header">Events</Text>
-      <Field value={name} onChangeText={setName} placeholder="Event name" />
-      <Field value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" accessibilityLabel="Event date (YYYY-MM-DD)" autoCapitalize="none" autoCorrect={false} />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+  const form = (
+    <View style={[styles.form, wide && styles.formWide]}>
+      <Field label="Event name" value={name} onChangeText={setName} placeholder="Event name" />
+      <Field label="Date" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" accessibilityLabel="Event date (YYYY-MM-DD)" autoCapitalize="none" autoCorrect={false} />
+      {error ? <Notice tone="error">{error}</Notice> : null}
       <Button label="Create event" disabled={saving} onPress={create} />
+    </View>
+  );
+  const list = (
+    <View style={styles.list}>
       <FlatList
         data={events}
         keyExtractor={(e) => e.id}
         ListEmptyComponent={
-          <Text style={styles.empty}>
+          <EmptyNote>
             {loadError ? 'Could not load events. Check your connection.' : loaded ? 'No events yet.' : 'Loading events…'}
-          </Text>
+          </EmptyNote>
         }
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button" style={styles.row} onPress={() => router.push(`/events/${item.id}` as Href)}>
-            <Text style={styles.name}>{item.name}</Text>
-            <Text style={styles.date}>{item.date}</Text>
-          </Pressable>
-        )}
+        renderItem={({ item }) => <ListRow title={item.name} meta={item.date} onPress={() => router.push(`/events/${item.id}` as Href)} />}
       />
     </View>
+  );
+  return (
+    <Page max={wide ? 1040 : 640} gap={space.md}>
+      <ScreenHeader title="Events" back={{ label: 'Back to members', onPress: () => goBack(router) }} />
+      {wide ? (
+        <View style={styles.cols}>
+          {form}
+          {list}
+        </View>
+      ) : (
+        <>
+          {form}
+          {list}
+        </>
+      )}
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 12, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  heading: { fontSize: 28, fontWeight: '700' },
-  error: { color: '#b00020', fontSize: 15 },
-  empty: { color: '#666', fontSize: 16, paddingVertical: 12 },
-  row: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#bbb' },
-  name: { fontSize: 18, fontWeight: '600' },
-  date: { fontSize: 14, color: '#555' },
+  form: { gap: space.md },
+  formWide: { width: 300 },
+  cols: { flex: 1, flexDirection: 'row', gap: 56, alignItems: 'flex-start' },
+  list: { flex: 1, width: '100%', borderTopWidth: 2, borderTopColor: color.ink },
 });

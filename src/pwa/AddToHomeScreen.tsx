@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Button } from '@/ui/form';
+import { TextButton } from '@/ui/kit';
+import { color, radius, space, type } from '@/ui/theme';
 import { getInstallEvent, setInstallEvent, startCapturingInstallPrompt, subscribeInstallEvent } from './installPrompt';
 
 export const DISMISS_KEY = 'acac.a2hs.dismissedAt';
@@ -66,25 +69,27 @@ export function AddToHomeScreen() {
       {installEvent ? (
         <>
           <Text style={styles.text}>Keep your card on your home screen.</Text>
-          <Pressable accessibilityRole="button" onPress={install} style={styles.primary}>
-            <Text style={styles.primaryText}>Install</Text>
-          </Pressable>
+          <Button label="Install" compact onPress={install} />
         </>
       ) : (
         <Text style={styles.text}>To keep your card handy, tap Share → Add to Home Screen.</Text>
       )}
-      <Pressable accessibilityRole="button" onPress={dismiss} style={styles.secondary}>
-        <Text style={styles.secondaryText}>Not now</Text>
-      </Pressable>
+      <TextButton label="Not now" tone="muted" onPress={dismiss} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: { alignItems: 'center', gap: 6, maxWidth: 380, width: '100%', alignSelf: 'center' },
-  text: { fontSize: 14, color: '#444', textAlign: 'center' },
-  primary: { backgroundColor: '#2f6f55', borderRadius: 8, paddingVertical: 6, paddingHorizontal: 16 },
-  primaryText: { color: '#fff', fontSize: 14, fontWeight: '600' },
-  secondary: { paddingVertical: 4, paddingHorizontal: 8 },
-  secondaryText: { color: '#0b57d0', fontSize: 14 },
+  box: {
+    gap: space.sm,
+    maxWidth: 380,
+    width: '100%',
+    alignSelf: 'center',
+    borderWidth: 2,
+    borderColor: color.line,
+    borderRadius: radius.md,
+    padding: space.md + 2,
+    backgroundColor: color.surface,
+  },
+  text: { ...type.body, color: color.ink },
 });

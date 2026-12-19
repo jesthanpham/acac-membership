@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { photoDownloadUrl } from '@/data/photos';
+import { color, radius, type } from './theme';
 
 type Phase = 'loading' | 'loaded' | 'failed';
 
@@ -53,7 +54,7 @@ export function MemberPhoto({
     if (photoPath) setState((s) => (s && s.path === photoPath ? { ...s, phase: p } : s));
   };
 
-  const box = { width: size, height: size, borderRadius: 12 };
+  const box = { width: size, height: size, borderRadius: radius.lg };
   return (
     <View style={[box, styles.frame]}>
       {url && phase !== 'failed' ? (
@@ -76,8 +77,8 @@ export function MemberPhoto({
 }
 
 const styles = StyleSheet.create({
-  frame: { backgroundColor: 'rgba(255,255,255,0.5)', overflow: 'hidden' },
+  frame: { backgroundColor: color.photoGhost, overflow: 'hidden' },
   center: { alignItems: 'center', justifyContent: 'center' },
   hidden: { opacity: 0 },
-  emptyText: { fontSize: 18, color: '#333' },
+  emptyText: { ...type.lead, color: color.ink },
 });

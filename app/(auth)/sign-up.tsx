@@ -1,10 +1,10 @@
-import { Link } from 'expo-router';
 import { useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image } from 'react-native';
 import { preparePhoto } from '@/data/photos';
 import { authErrorMessage, createAccount } from '@/data/users';
 import { isEmail, normalizeEmail } from '@/domain/email';
-import { Button, Field, formStyles } from '@/ui/form';
+import { Button, Field } from '@/ui/form';
+import { FormScreen, Notice, selfiePreview, TextLink } from '@/ui/kit';
 import { useSelfie } from '@/ui/useSelfie';
 
 export default function SignUp() {
@@ -34,18 +34,15 @@ export default function SignUp() {
   }
 
   return (
-    <View style={formStyles.screen}>
-      <Text accessibilityRole="header" style={formStyles.heading}>
-        Join ACAC
-      </Text>
-      {photoUri ? <Image source={{ uri: photoUri }} style={formStyles.preview} accessibilityLabel="Your selfie" /> : null}
+    <FormScreen title="Join ACAC">
+      {photoUri ? <Image source={{ uri: photoUri }} style={selfiePreview} accessibilityLabel="Your selfie" /> : null}
       <Button secondary label={photoUri ? 'Retake selfie' : 'Take selfie'} onPress={selfie.take} disabled={busy} />
       <Field placeholder="Full name" value={name} onChangeText={setName} autoComplete="name" maxLength={100} />
       <Field placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
       <Field placeholder="Password (8+ characters)" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
-      {error ?? selfie.error ? <Text style={formStyles.error}>{error ?? selfie.error}</Text> : null}
+      {error ?? selfie.error ? <Notice tone="error">{error ?? selfie.error}</Notice> : null}
       <Button label={busy ? 'Creating…' : 'Create account'} onPress={submit} disabled={!ready || busy} />
-      <Link href="/sign-in" style={formStyles.link}>I already have an account</Link>
-    </View>
+      <TextLink href="/sign-in">I already have an account</TextLink>
+    </FormScreen>
   );
 }

@@ -1,13 +1,15 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
 import { approvePhoto, getMembership, getUser, markPaid, PHOTO_CHANGED, setRole } from '@/data/memberships';
 import { linkImport, searchImports, type ImportRow } from '@/data/imports';
 import { photoDownloadUrl } from '@/data/photos';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
 import type { MembershipDoc, PaymentMethod, UserDoc } from '@/types';
-import { Button, Field, formStyles } from '@/ui/form';
+import { Button, Field } from '@/ui/form';
+import { EmptyNote, ListRow, Notice, ScreenHeader, ScrollPage, useWide } from '@/ui/kit';
+import { color, radius, space, type } from '@/ui/theme';
 import { goBack } from '@/ui/goBack';
 
 const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'cash', etransfer: 'e-transfer', imported: 'imported' };
@@ -15,6 +17,7 @@ const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'cash', etransfer: '
 export default function MemberDetail() {
   const { uid } = useLocalSearchParams<{ uid: string }>();
   const router = useRouter();
+  const wide = useWide();
   const { uid: execUid } = useSession();
   const [member, setMember] = useState<UserDoc | null>(null);
   const [membership, setMembership] = useState<MembershipDoc | null>(null);
@@ -106,14 +109,14 @@ export default function MemberDetail() {
     }
   };
 
-  const back = <Button label="Back to members" secondary onPress={() => goBack(router)} />;
-  if (!loaded) return <View style={styles.screen}><Text>Loading…</Text></View>;
+  const backLink = { label: 'Back to members', onPress: () => goBack(router) };
+  if (!loaded) return <ScrollPage max={720}><Text style={styles.loading}>Loading…</Text></ScrollPage>;
   if (!member) {
     return (
-      <View style={styles.screen}>
-        <Text style={formStyles.error}>{error ?? 'Member not found.'}</Text>
-        {back}
-      </View>
+      <ScrollPage max={720}>
+        <ScreenHeader title="Member" back={backLink} />
+        <Notice tone="error">{error ?? 'Member not found.'}</Notice>
+      </ScrollPage>
     );
   }
 
@@ -122,105 +125,114 @@ export default function MemberDetail() {
   const nextRole = member.role === 'exec' ? 'member' : 'exec';
   const roleLabel = member.role === 'exec' ? 'Remove exec' : 'Make exec';
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      {back}
-      {photoUrl ? (
-        <Image source={{ uri: photoUrl }} style={styles.photo} accessibilityLabel={member.pendingPhotoPath ? 'Pending photo' : 'Member photo'} />
-      ) : (
-        <View style={[styles.photo, styles.noPhoto]}><Text>No photo</Text></View>
-      )}
-      <Text style={formStyles.heading} accessibilityRole="header">{member.name}</Text>
-      <Text style={styles.email}>{member.email}{member.role === 'exec' ? ' · exec' : ''}</Text>
-      <Text style={[styles.status, membership ? styles.active : styles.pending]}>{membership ? 'ACTIVE' : 'Pending payment'}</Text>
-      {error ? <Text style={formStyles.error}>{error}</Text> : null}
+    <ScrollPage max={wide ? 960 : 520} gap={space.lg}>
+      <ScreenHeader title={member.name} back={backLink} />
+      <View style={[styles.layout, wide && styles.layoutWide]}>
+        <View style={[styles.photoColumn, wide && styles.photoColumnWide]}>
+          {photoUrl ? (
+            <Image source={{ uri: photoUrl }} style={styles.photo} accessibilityLabel={member.pendingPhotoPath ? 'Pending photo' : 'Member photo'} />
+          ) : (
+            <View style={[styles.photo, styles.noPhoto]}><Text style={styles.noPhotoText}>No photo</Text></View>
+          )}
+        </View>
+        <View style={styles.info}>
+          <Text style={styles.email}>{member.email}{member.role === 'exec' ? ' · exec' : ''}</Text>
+          <Text style={[styles.status, membership ? styles.active : styles.pending]}>{membership ? 'ACTIVE' : 'Pending payment'}</Text>
+          {error ? <Notice tone="error">{error}</Notice> : null}
 
-      {membership ? (
-        <Text style={styles.paid}>
-          Paid for {formatYear(membership.year)} · {METHOD_LABEL[membership.method]}
-        </Text>
-      ) : (
-        <>
-          {confirmPay ? (
-            // Payments can't be undone in the app, so a mis-tap must not record one.
-            <View style={styles.confirm}>
-              <Text style={styles.confirmText}>Mark {member.name} paid by {METHOD_LABEL[confirmPay]}?</Text>
-              <Button
-                label="Confirm"
-                disabled={busy}
-                onPress={() => {
-                  const method = confirmPay;
-                  setConfirmPay(null);
-                  void act(() => markPaid(uid, method, execUid!, seenPending), true);
-                }}
-              />
-              <Button label="Cancel" secondary onPress={() => setConfirmPay(null)} />
-            </View>
+          {membership ? (
+            <Text style={styles.paid}>
+              Paid for {formatYear(membership.year)} · {METHOD_LABEL[membership.method]}
+            </Text>
           ) : (
             <>
-              <Button label="Paid · cash" disabled={busy} onPress={() => { setConfirmRole(false); setConfirmPay('cash'); }} />
-              <Button label="Paid · e-transfer" disabled={busy} onPress={() => { setConfirmRole(false); setConfirmPay('etransfer'); }} />
+              {confirmPay ? (
+                // Payments can't be undone in the app, so a mis-tap must not record one.
+                <View style={styles.confirm}>
+                  <Text style={styles.confirmText}>Mark {member.name} paid by {METHOD_LABEL[confirmPay]}?</Text>
+                  <Button
+                    label="Confirm"
+                    disabled={busy}
+                    onPress={() => {
+                      const method = confirmPay;
+                      setConfirmPay(null);
+                      void act(() => markPaid(uid, method, execUid!, seenPending), true);
+                    }}
+                  />
+                  <Button label="Cancel" secondary onPress={() => setConfirmPay(null)} />
+                </View>
+              ) : (
+                <View style={styles.pay}>
+                  <Button label="Paid · cash" disabled={busy} onPress={() => { setConfirmRole(false); setConfirmPay('cash'); }} />
+                  <Button label="Paid · e-transfer" disabled={busy} onPress={() => { setConfirmRole(false); setConfirmPay('etransfer'); }} />
+                </View>
+              )}
+              {linking ? (
+                <View style={styles.confirm}>
+                  <Field value={linkQ} onChangeText={setLinkQ} placeholder="Search imported email" autoCapitalize="none" autoCorrect={false} />
+                  {linkPick ? (
+                    <>
+                      <Text style={styles.confirmText}>Link {member.name} to {linkPick.name} ({linkPick.email})?</Text>
+                      <Button label="Confirm link" disabled={busy} onPress={() => doLink(linkPick)} />
+                      <Button label="Cancel" secondary onPress={() => setLinkPick(null)} />
+                    </>
+                  ) : (
+                    <>
+                      {linkRows.map((r) => (
+                        <ListRow key={r.email} title={`${r.name} · ${r.email}`} onPress={() => setLinkPick(r)} />
+                      ))}
+                      {linkQ.trim() && !linkRows.length ? <EmptyNote>No unclaimed matches.</EmptyNote> : null}
+                      <Button label="Close" secondary onPress={() => setLinking(false)} />
+                    </>
+                  )}
+                </View>
+              ) : (
+                <Button label="Link to imported member" secondary disabled={busy} onPress={() => setLinking(true)} />
+              )}
             </>
           )}
-          {linking ? (
-            <View style={styles.confirm}>
-              <Field value={linkQ} onChangeText={setLinkQ} placeholder="Search imported email" autoCapitalize="none" autoCorrect={false} />
-              {linkPick ? (
-                <>
-                  <Text style={styles.confirmText}>Link {member.name} to {linkPick.name} ({linkPick.email})?</Text>
-                  <Button label="Confirm link" disabled={busy} onPress={() => doLink(linkPick)} />
-                  <Button label="Cancel" secondary onPress={() => setLinkPick(null)} />
-                </>
-              ) : (
-                <>
-                  {linkRows.map((r) => (
-                    <Pressable key={r.email} accessibilityRole="button" style={styles.linkRow} onPress={() => setLinkPick(r)}>
-                      <Text style={styles.confirmText}>{r.name} · {r.email}</Text>
-                    </Pressable>
-                  ))}
-                  {linkQ.trim() && !linkRows.length ? <Text style={styles.email}>No unclaimed matches.</Text> : null}
-                  <Button label="Close" secondary onPress={() => setLinking(false)} />
-                </>
-              )}
-            </View>
-          ) : (
-            <Button label="Link to imported member" secondary disabled={busy} onPress={() => setLinking(true)} />
-          )}
-        </>
-      )}
-      {seenPending ? <Button label="Approve photo" secondary disabled={busy} onPress={() => act(() => approvePhoto(uid, seenPending))} /> : null}
+          {seenPending ? <Button label="Approve photo" secondary disabled={busy} onPress={() => act(() => approvePhoto(uid, seenPending))} /> : null}
 
-      {uid !== execUid ? (
-        confirmRole ? (
-          <View style={styles.confirm}>
-            <Text style={styles.confirmText}>{nextRole === 'exec' ? `Make ${member.name} an exec?` : `Remove ${member.name} as exec?`}</Text>
-            <Button
-              label="Confirm"
-              disabled={busy}
-              onPress={() => act(async () => {
-                await setRole(uid, nextRole);
-                setConfirmRole(false);
-              })}
-            />
-            <Button label="Cancel" secondary onPress={() => setConfirmRole(false)} />
-          </View>
-        ) : (
-          <Button label={roleLabel} secondary onPress={() => { setConfirmPay(null); setConfirmRole(true); }} />
-        )
-      ) : null}
-    </ScrollView>
+          {uid !== execUid ? (
+            confirmRole ? (
+              <View style={styles.confirm}>
+                <Text style={styles.confirmText}>{nextRole === 'exec' ? `Make ${member.name} an exec?` : `Remove ${member.name} as exec?`}</Text>
+                <Button
+                  label="Confirm"
+                  disabled={busy}
+                  onPress={() => act(async () => {
+                    await setRole(uid, nextRole);
+                    setConfirmRole(false);
+                  })}
+                />
+                <Button label="Cancel" secondary onPress={() => setConfirmRole(false)} />
+              </View>
+            ) : (
+              <Button label={roleLabel} secondary onPress={() => { setConfirmPay(null); setConfirmRole(true); }} />
+            )
+          ) : null}
+        </View>
+      </View>
+    </ScrollPage>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  photo: { width: '100%', aspectRatio: 1, borderRadius: 12, backgroundColor: '#ddd' },
+  loading: { ...type.heading, color: color.muted, paddingVertical: space.xl },
+  layout: { gap: space.lg },
+  layoutWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 48 },
+  photoColumn: { width: '100%', gap: space.sm },
+  photoColumnWide: { width: 380 },
+  photo: { width: '100%', aspectRatio: 1, borderRadius: radius.lg, backgroundColor: color.line },
   noPhoto: { alignItems: 'center', justifyContent: 'center' },
-  email: { fontSize: 16, color: '#555' },
-  status: { fontSize: 22, fontWeight: '800' },
-  active: { color: '#1b5e20' },
-  pending: { color: '#b26a00' },
-  paid: { fontSize: 18, fontWeight: '600' },
-  confirm: { gap: 8 },
-  linkRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#bbb' },
-  confirmText: { fontSize: 17 },
+  noPhotoText: { ...type.heading, color: color.muted },
+  info: { flex: 1, width: '100%', gap: space.md },
+  email: { ...type.body, color: color.muted },
+  status: { ...type.title, fontSize: 36, lineHeight: 40 },
+  active: { color: color.good },
+  pending: { color: color.warn },
+  paid: { ...type.lead, color: color.ink },
+  pay: { gap: space.sm },
+  confirm: { gap: space.sm, borderWidth: 2, borderColor: color.ink, borderRadius: radius.md, padding: space.md },
+  confirmText: { ...type.lead, color: color.ink },
 });

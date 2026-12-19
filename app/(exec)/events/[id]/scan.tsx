@@ -9,7 +9,9 @@ import { torontoTime } from '@/domain/torontoTime';
 import { CameraError, type CameraProblem } from '@/scan/CameraError';
 import { QrScanner } from '@/scan/QrScanner';
 import { isOwnUnconfirmed, markSeen, rememberUnconfirmed } from '@/scan/timedOutCheckIns';
-import { Button, formStyles } from '@/ui/form';
+import { Button } from '@/ui/form';
+import { Notice, Page, useWide } from '@/ui/kit';
+import { color, font, radius, space, type } from '@/ui/theme';
 import { MemberPhoto } from '@/ui/MemberPhoto';
 import { goBack } from '@/ui/goBack';
 
@@ -30,17 +32,18 @@ type Shown =
   | { kind: 'error'; message: string }
   | null;
 
-// Duplicate is a red-orange, clearly unlike the amber not-member panel. Text is white on the dark panels.
+// Duplicate is a dark red, clearly unlike the amber not-member panel. Text is white on the dark panels.
 // `unsure` is never green: the app can't tell our own saved retry from a card somebody else just used.
-const COLORS = { member: '#1b8a3a', 'not-member': '#f5a623', duplicate: '#d84315', unsure: '#f5a623' } as const;
-const TEXT = { member: '#fff', 'not-member': '#000', duplicate: '#fff', unsure: '#000' } as const;
-const ERROR_BG = '#b00020';
+const COLORS = { member: color.member, 'not-member': color.notMember, duplicate: color.duplicate, unsure: color.notMember } as const;
+const TEXT = { member: color.onDark, 'not-member': color.onAmber, duplicate: color.onDark, unsure: color.onAmber } as const;
+const ERROR_BG = color.bad;
 
 export default function EventScan() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { uid: execUid } = useSession();
   const focused = useIsFocused();
+  const wide = useWide();
   const { nonMemberCount } = useAttendance(id);
   const [shown, setShown] = useState<Shown>(null);
   const [locked, setLocked] = useState(false);
@@ -134,9 +137,9 @@ export default function EventScan() {
   const ownRetry = shown?.kind === 'result' && shown.ownRetry;
   const look = res ? (ownRetry ? 'unsure' : res.outcome) : null;
   const firstTime = res?.firstScannedAt ? torontoTime(res.firstScannedAt) : '?';
-  const textColor = { color: look ? TEXT[look] : '#fff' };
+  const textColor = { color: look ? TEXT[look] : color.onDark };
   return (
-    <View style={styles.screen}>
+    <Page max={wide ? 1040 : 640} gap={space.md} style={wide && styles.wideRow}>
       <View style={styles.camera}>
         {cameraProblem ? (
           <CameraError problem={cameraProblem} onRetry={() => setCameraProblem(null)} />
@@ -179,24 +182,29 @@ export default function EventScan() {
           </Pressable>
         ) : null}
       </View>
-      <Text style={styles.count}>Non-members: {nonMemberCount}</Text>
-      {plusOneError ? (
-        <Text accessibilityLiveRegion="polite" style={[formStyles.error, styles.centered]}>Could not add the non-member. Try again.</Text>
-      ) : null}
-      <Button label="+1 non-member" disabled={locked} onPress={plusOne} />
-      <Button label="Done" secondary onPress={() => goBack(router, `/events/${id}` as Href)} />
-    </View>
+      <View style={[styles.controls, wide && styles.controlsWide]}>
+        <Text style={styles.count}>Non-members: {nonMemberCount}</Text>
+        {plusOneError ? (
+          <View accessibilityLiveRegion="polite">
+            <Notice tone="error">Could not add the non-member. Try again.</Notice>
+          </View>
+        ) : null}
+        <Button label="+1 non-member" disabled={locked} onPress={plusOne} />
+        <Button label="Done" secondary onPress={() => goBack(router, `/events/${id}` as Href)} />
+      </View>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 12, gap: 10, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  camera: { flex: 1, minHeight: 320, borderRadius: 12, overflow: 'hidden', backgroundColor: '#000' },
-  panel: { alignItems: 'center', justifyContent: 'center', gap: 12, padding: 16 },
-  name: { fontSize: 32, fontWeight: '800', textAlign: 'center' },
-  big: { fontSize: 26, fontWeight: '700', textAlign: 'center' },
-  note: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
-  checking: { backgroundColor: 'rgba(0, 0, 0, 0.7)' },
-  centered: { textAlign: 'center' },
-  count: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
+  wideRow: { flexDirection: 'row', alignItems: 'stretch', gap: 32 },
+  camera: { flex: 1, minHeight: 320, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.black },
+  controls: { gap: space.sm },
+  controlsWide: { width: 300, justifyContent: 'flex-end' },
+  panel: { alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.lg },
+  name: { fontFamily: font.bold, fontSize: 40, lineHeight: 42, textAlign: 'center', letterSpacing: -0.4 },
+  big: { fontFamily: font.bold, fontSize: 34, lineHeight: 38, textAlign: 'center', letterSpacing: -0.2 },
+  note: { ...type.lead, textAlign: 'center' },
+  checking: { backgroundColor: color.scrim },
+  count: { ...type.heading, color: color.ink, textAlign: 'center', fontVariant: ['tabular-nums'] },
 });

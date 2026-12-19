@@ -4,45 +4,66 @@ import { useAttendance } from '@/data/events';
 import { torontoTime } from '@/domain/torontoTime';
 import { Button } from '@/ui/form';
 import { goBack } from '@/ui/goBack';
+import { EmptyNote, ListRow, Page, ScreenHeader, useWide } from '@/ui/kit';
+import { color, font, space, type } from '@/ui/theme';
 
 export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const wide = useWide();
   const { event, members, nonMemberCount } = useAttendance(id);
-  return (
-    <View style={styles.screen}>
-      <Text style={styles.heading} accessibilityRole="header">{event?.name ?? 'Event'}</Text>
-      <Text style={styles.date}>{event?.date ?? ''}</Text>
-      <View style={styles.counts}>
-        <Text style={styles.count}>Members: {members.length}</Text>
-        <Text style={styles.count}>Non-members: {nonMemberCount}</Text>
-        <Text style={styles.count}>Total: {members.length + nonMemberCount}</Text>
-      </View>
-      <Button label="Start scanning" onPress={() => router.push(`/events/${id}/scan` as Href)} />
+  const counts = (
+    <View style={[styles.counts, wide && styles.countsWide]}>
+      <Text style={styles.count}>Members: {members.length}</Text>
+      <Text style={styles.count}>Non-members: {nonMemberCount}</Text>
+      <Text style={[styles.count, styles.total]}>Total: {members.length + nonMemberCount}</Text>
+    </View>
+  );
+  const list = (
+    <View style={styles.list}>
       <FlatList
         data={members}
         keyExtractor={(m) => m.uid}
-        ListEmptyComponent={<Text style={styles.empty}>No members checked in yet.</Text>}
+        ListEmptyComponent={<EmptyNote>No members checked in yet.</EmptyNote>}
         renderItem={({ item }) => (
-          <View style={styles.row}>
-            <Text style={styles.name}>{item.name}</Text>
-            <Text style={styles.time}>{item.scannedAt ? torontoTime(item.scannedAt.toDate()) : ''}</Text>
-          </View>
+          <ListRow title={item.name} trailing={<Text style={styles.time}>{item.scannedAt ? torontoTime(item.scannedAt.toDate()) : ''}</Text>} />
         )}
       />
-      <Button label="Back to events" secondary onPress={() => goBack(router, '/events' as Href)} />
     </View>
+  );
+  return (
+    <Page max={wide ? 1040 : 640} gap={space.md}>
+      <ScreenHeader
+        title={event?.name ?? 'Event'}
+        sub={event?.date ?? ''}
+        back={{ label: 'Back to events', onPress: () => goBack(router, '/events' as Href) }}
+      />
+      {wide ? (
+        <View style={styles.cols}>
+          <View style={styles.side}>
+            {counts}
+            <Button label="Start scanning" onPress={() => router.push(`/events/${id}/scan` as Href)} />
+          </View>
+          {list}
+        </View>
+      ) : (
+        <>
+          {counts}
+          <Button label="Start scanning" onPress={() => router.push(`/events/${id}/scan` as Href)} />
+          {list}
+        </>
+      )}
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 12, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  heading: { fontSize: 28, fontWeight: '700' },
-  date: { fontSize: 16, color: '#555' },
-  counts: { gap: 4 },
-  count: { fontSize: 18, fontWeight: '600' },
-  empty: { color: '#666', fontSize: 16, paddingVertical: 12 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#bbb' },
-  name: { fontSize: 17 },
-  time: { fontSize: 15, color: '#555' },
+  counts: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.xl, rowGap: space.xs },
+  countsWide: { flexDirection: 'column' },
+  count: { ...type.lead, color: color.muted, fontVariant: ['tabular-nums'] },
+  total: { fontFamily: font.bold, color: color.ink },
+  cols: { flex: 1, flexDirection: 'row', gap: 56, alignItems: 'flex-start' },
+  side: { width: 300, gap: space.lg },
+  list: { flex: 1, width: '100%', borderTopWidth: 2, borderTopColor: color.ink },
+  time: { ...type.bodyStrong, color: color.ink, fontVariant: ['tabular-nums'] },
 });

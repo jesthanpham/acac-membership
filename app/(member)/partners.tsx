@@ -1,21 +1,22 @@
-import { Link } from 'expo-router';
-import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { groupByCategory, usePartnersState } from '@/data/partners';
+import { EmptyNote, ScrollPage, ScreenHeader, SectionTitle, TextLink } from '@/ui/kit';
+import { color, space, type } from '@/ui/theme';
 
 export default function Partners() {
   const { partners, loading, error } = usePartnersState(false);
   const groups = groupByCategory(partners);
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.heading} accessibilityRole="header">Partners & discounts</Text>
-      {error ? <Text style={styles.empty}>Could not load partners. Check your connection.</Text> : null}
-      {!loading && !error && groups.length === 0 ? <Text style={styles.empty}>No partners yet.</Text> : null}
+    <ScrollPage max={680} gap={space.xs}>
+      <ScreenHeader title="Partners & discounts" />
+      {error ? <EmptyNote>Could not load partners. Check your connection.</EmptyNote> : null}
+      {!loading && !error && groups.length === 0 ? <EmptyNote>No partners yet.</EmptyNote> : null}
       {groups.map((g) => (
         <View key={g.category} style={styles.group}>
-          <Text style={styles.category} accessibilityRole="header">{g.category}</Text>
+          <SectionTitle>{g.category}</SectionTitle>
           {g.partners.map((p) => (
-            <View key={p.id} style={styles.card}>
+            <View key={p.id} style={styles.item}>
               <Text style={styles.name}>{p.name}</Text>
               <Text style={styles.discount}>{p.discount}</Text>
               {p.address ? <Text style={styles.address}>{p.address}</Text> : null}
@@ -34,23 +35,19 @@ export default function Partners() {
         </View>
       ))}
       {/* Members have no tab bar, so this is their only way back in the home-screen app. */}
-      <Link href="/" style={styles.back}>
-        Back to my card
-      </Link>
-    </ScrollView>
+      <View style={styles.back}>
+        <TextLink href="/">Back to my card</TextLink>
+      </View>
+    </ScrollPage>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 8, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  heading: { fontSize: 28, fontWeight: '700' },
-  empty: { color: '#666', fontSize: 16, paddingVertical: 12 },
-  category: { fontSize: 20, fontWeight: '700', marginTop: 16 },
   group: { gap: 0 },
-  card: { paddingVertical: 10, gap: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#bbb' },
-  name: { fontSize: 18, fontWeight: '600' },
-  discount: { fontSize: 20, fontWeight: '700', color: '#1b5e20' },
-  address: { fontSize: 14, color: '#555' },
-  link: { color: '#0b57d0', fontSize: 16 },
-  back: { color: '#0b57d0', fontSize: 16, paddingVertical: 12, alignSelf: 'center' },
+  item: { paddingVertical: space.md, gap: 2, borderBottomWidth: StyleSheet.hairlineWidth * 2, borderColor: color.line },
+  name: { ...type.lead, color: color.ink },
+  discount: { ...type.heading, color: color.good },
+  address: { ...type.small, color: color.muted },
+  link: { ...type.bodyStrong, color: color.brand, textDecorationLine: 'underline', paddingVertical: space.sm, alignSelf: 'flex-start' },
+  back: { marginTop: space.lg },
 });

@@ -1,6 +1,6 @@
-import { Link, type Href } from 'expo-router';
+import { type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { authErrorMessage } from '@/auth/errorMessages';
 import { isEmailVerified, refreshEmailVerified, resendVerificationEmail } from '@/auth/emailVerification';
 import { signOutNow, useSession } from '@/auth/useSession';
@@ -17,7 +17,9 @@ import { membershipYear } from '@/domain/membershipYear';
 import { encodeMemberQr } from '@/domain/qr';
 import { AddToHomeScreen } from '@/pwa/AddToHomeScreen';
 import type { MembershipDoc } from '@/types';
-import { Button, formStyles } from '@/ui/form';
+import { Button } from '@/ui/form';
+import { Notice, ScrollPage, TextButton, TextLink, useWide } from '@/ui/kit';
+import { color, space, type, width } from '@/ui/theme';
 import { useOnResume } from '@/ui/useOnResume';
 
 const NO_CARD_MS = 5000;
@@ -165,6 +167,7 @@ export default function MemberHome() {
   };
   const showVerify = !verified && !!status && status !== 'active';
 
+  const wide = useWide();
   const card =
     name && status && year && qrValue ? (
       <MembershipCard
@@ -179,43 +182,53 @@ export default function MemberHome() {
     ) : null;
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      {card ?? (
-        <Text style={styles.message}>
-          {slow ? 'Connect to the internet once to load your card.' : 'Loading your card…'}
-        </Text>
-      )}
-      {showVerify ? (
-        <View style={styles.verify}>
-          <Text style={styles.verifyText}>
-            Check your inbox to confirm your email. If you paid last year&apos;s list, your card activates automatically.
-          </Text>
-          <Button secondary label="Resend email" disabled={resend.waiting} onPress={() => void resendEmail()} />
-          {resend.note ? <Text style={resend.waiting ? styles.verifyNote : formStyles.error}>{resend.note}</Text> : null}
+    <ScrollPage center max={wide ? 920 : width.card + 2 * space.lg} gap={space.xl}>
+      <View style={[styles.layout, wide && styles.layoutWide]}>
+        <View style={styles.cardColumn}>
+          {card ?? (
+            <Text style={styles.message}>
+              {slow ? 'Connect to the internet once to load your card.' : 'Loading your card…'}
+            </Text>
+          )}
         </View>
-      ) : null}
-      {card ? <AddToHomeScreen /> : null}
-      <View style={styles.actions}>
-        <Link href={"/partners" as Href} style={styles.link}>
-          Partners & discounts
-        </Link>
-        {card ? (
-          <Link href="/photo" style={styles.link}>
-            Change photo
-          </Link>
-        ) : null}
-        <Button secondary label="Sign out" onPress={() => void signOutNow()} />
+        <View style={[styles.side, wide && styles.sideWide]}>
+          {showVerify ? (
+            <View style={styles.verify}>
+              <Notice tone="warn">
+                Check your inbox to confirm your email. If you paid last year&apos;s list, your card activates automatically.
+              </Notice>
+              <Button secondary label="Resend email" disabled={resend.waiting} onPress={() => void resendEmail()} />
+              {resend.note ? <Notice tone={resend.waiting ? 'info' : 'error'}>{resend.note}</Notice> : null}
+            </View>
+          ) : null}
+          {card ? <AddToHomeScreen /> : null}
+          {wide ? (
+            <View style={styles.actionsWide}>
+              <TextLink row align="flex-start" href={"/partners" as Href}>Partners & discounts</TextLink>
+              {card ? <TextLink row align="flex-start" href="/photo">Change photo</TextLink> : null}
+              <TextButton row label="Sign out" onPress={() => void signOutNow()} />
+            </View>
+          ) : (
+            <View style={styles.actions}>
+              <TextLink href={"/partners" as Href}>Partners & discounts</TextLink>
+              {card ? <TextLink href="/photo">Change photo</TextLink> : null}
+              <Button secondary label="Sign out" onPress={() => void signOutNow()} />
+            </View>
+          )}
+        </View>
       </View>
-    </ScrollView>
+    </ScrollPage>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flexGrow: 1, padding: 16, justifyContent: 'center', gap: 20 },
-  message: { fontSize: 20, textAlign: 'center' },
-  actions: { alignItems: 'center', gap: 8, maxWidth: 380, width: '100%', alignSelf: 'center' },
-  link: { color: '#0b57d0', fontSize: 16, paddingVertical: 8 },
-  verify: { gap: 8, maxWidth: 380, width: '100%', alignSelf: 'center' },
-  verifyText: { fontSize: 16, textAlign: 'center' },
-  verifyNote: { fontSize: 15, textAlign: 'center', color: '#1b5e20' },
+  layout: { width: '100%', gap: space.xl },
+  layoutWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 64, justifyContent: 'center' },
+  cardColumn: { width: '100%', maxWidth: 420, alignSelf: 'center', flexShrink: 0 },
+  message: { ...type.heading, color: color.muted, textAlign: 'center', paddingVertical: space.xxl },
+  side: { width: '100%', maxWidth: width.card, alignSelf: 'center', gap: space.lg },
+  sideWide: { flex: 1, maxWidth: 340, alignSelf: 'flex-start', paddingTop: space.lg },
+  actions: { gap: space.xs },
+  actionsWide: { borderTopWidth: 2, borderTopColor: color.ink },
+  verify: { gap: space.md },
 });
