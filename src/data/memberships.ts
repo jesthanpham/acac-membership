@@ -1,9 +1,10 @@
 import { httpsCallable } from 'firebase/functions';
 import {
-  collection, doc, endAt, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, startAt,
+  collection, doc, documentId, endAt, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, startAt,
   updateDoc, where, type Unsubscribe,
 } from 'firebase/firestore';
 import { membershipYear } from '../domain/membershipYear';
+import type { PaymentRow } from '../domain/paymentsCsv';
 import type { MembershipDoc, PaymentMethod, Role, UserDoc } from '../types';
 import { db, functions } from '../firebase';
 
@@ -122,4 +123,59 @@ export async function searchMembers(q: string): Promise<MemberRow[]> {
 export async function listPhotosWaiting(): Promise<MemberRow[]> {
   const snap = await getDocs(query(collection(db, 'users'), where('pendingPhotoPath', '!=', null), limit(50)));
   return snap.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Most memberships one export reads. A club of a few hundred is far under it; hitting it means something is wrong. */
+export const PAYMENT_EXPORT_LIMIT = 2000;
+/** Firestore's `in` filter takes at most 30 values. */
+const USER_CHUNK = 30;
+const NO_USER = '(no user record)';
+
+export type PaymentList = {
+  rows: PaymentRow[];
+  /** More than PAYMENT_EXPORT_LIMIT memberships exist for the year; rows holds only the first ones. */
+  truncated: boolean;
+};
+
+/**
+ * Every membership of one year as rows for the treasurer, oldest payment first. Names and emails come from
+ * users/{uid} (the exec's own name for "recorded by"). A member or exec with no user doc stays in the list,
+ * named "(no user record)" with the uid in the note, so the payment is never dropped from the books. Reads at
+ * most PAYMENT_EXPORT_LIMIT + 1 memberships and one query per 30 people. Needs an exec; the rules already allow it.
+ */
+export async function listPayments(year: string): Promise<PaymentList> {
+  const snap = await getDocs(query(collection(db, 'memberships'), where('year', '==', year), limit(PAYMENT_EXPORT_LIMIT + 1)));
+  const truncated = snap.docs.length > PAYMENT_EXPORT_LIMIT;
+  const memberships = snap.docs.slice(0, PAYMENT_EXPORT_LIMIT).map((d) => d.data() as MembershipDoc);
+
+  const uids = [...new Set(memberships.flatMap((m) => [m.uid, m.markedBy].filter((u): u is string => typeof u === 'string' && u !== '')))];
+  const chunks: string[][] = [];
+  for (let i = 0; i < uids.length; i += USER_CHUNK) chunks.push(uids.slice(i, i + USER_CHUNK));
+  const found = await Promise.all(chunks.map((c) => getDocs(query(collection(db, 'users'), where(documentId(), 'in', c)))));
+  const users = new Map<string, UserDoc>();
+  for (const s of found) for (const d of s.docs) users.set(d.id, d.data() as UserDoc);
+
+  const rows = memberships.map((m) => {
+    const notes: string[] = [];
+    const member = users.get(m.uid);
+    if (!member) notes.push(`No user record for member ${m.uid}`);
+    let recordedBy: string | null = null;
+    if (m.markedBy) {
+      const exec = users.get(m.markedBy);
+      recordedBy = exec?.name ?? NO_USER;
+      if (!exec) notes.push(`No user record for exec ${m.markedBy}`);
+    }
+    const paidAt = m.paidAt && typeof m.paidAt.toDate === 'function' ? m.paidAt.toDate() : null;
+    return {
+      name: member?.name ?? NO_USER,
+      email: member?.email ?? '',
+      method: m.method,
+      paidAt,
+      recordedBy,
+      year: m.year,
+      note: notes.join('; '),
+    } satisfies PaymentRow;
+  });
+  rows.sort((a, b) => (a.paidAt?.getTime() ?? 0) - (b.paidAt?.getTime() ?? 0) || a.name.localeCompare(b.name));
+  return { rows, truncated };
 }

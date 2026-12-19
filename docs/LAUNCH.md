@@ -149,7 +149,8 @@ campus Wi-Fi. Use a preview channel (step 9) or the live site.
 6. **Door.** Create an event, tap Start scanning, and run through the door checks in step 9.
 7. **Offline.** Put a test phone in airplane mode, close and reopen the app: the card still shows.
 8. Delete the test people afterwards (Firebase console: Authentication users, `users` docs, `memberships` docs,
-   test photos in Storage, the test `importedMembers` entry and the test event).
+   test photos in Storage, the test `importedMembers` entry and the test event). Or use
+   `scripts/delete-member.mjs` for each person, as described in [`DATA.md`](DATA.md); it is a dry run until you add `--delete`.
 
 ## 9. Real-phone test checklist
 
@@ -234,7 +235,13 @@ marked the wrong person paid, or picked cash instead of e-transfer:
 - Nothing is lost: each renewed entry keeps the old name and `claimedBy` under `previousYears`, and past payments in
   `memberships` are not touched.
 
-## 13. Before Jesthan leaves the club
+## 13. Removing a member's data
+
+What is stored, what the delete script removes and keeps, and the open questions to settle before launch are in
+[`DATA.md`](DATA.md). Read its "To decide before launch" list before the booth day. Run
+`scripts/delete-member.mjs` and `scripts/orphan-photos.mjs` only as the project Owner, and try the dry run first.
+
+## 14. Before Jesthan leaves the club
 
 - Firebase console > Project settings > Users and permissions: add the next owner (a club account) as **Owner**,
   then remove Jesthan only after they have accepted.

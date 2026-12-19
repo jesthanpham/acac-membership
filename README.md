@@ -47,6 +47,10 @@ transaction. Their selfie still waits for an exec's approval.
 A membership covers one school year (Sept 1 to Aug 31, Toronto time). Every payment records who marked it, when, and
 how it was paid, so the treasurer can reconcile.
 
+On the Members screen, an exec taps **Export payments** to download this year's payments as a CSV: name, email, method,
+when it was paid (Toronto time), who recorded it, and the membership year. A paid member with no user record stays in
+the file, marked in its Note column. A member who has not signed up yet is on the imported list but not in this file.
+
 ## At the door
 
 An exec opens an event's scanner on their phone. Members get a green **Member price** screen with their photo, and
@@ -112,7 +116,7 @@ shows: an edited one could fool a cashier's glance, but the door scanner reads t
 
 ```bash
 npm test             # unit and screen tests
-npm run test:rules   # security rules and Cloud Functions, against the Firebase emulators
+npm run test:rules   # security rules, Cloud Functions and the delete-member script, against the Firebase emulators
 npm run typecheck
 npm run lint
 ```
@@ -159,13 +163,16 @@ src/card/        the card, the server clock, the offline snapshot
 src/domain/      pure logic: membership year, QR format, check-in rules, CSV parsing
 src/data/        Firestore and Storage reads and writes
 functions/       Cloud Functions: server time, claiming an imported membership
-tests/           screen tests (tests/app), rules and functions tests (tests/rules, tests/functions)
-docs/            design doc, launch checklist
+scripts/         seed and build helpers, plus the owner's by-hand scripts delete-member and orphan-photos
+tests/           screen tests (tests/app), rules, functions and script tests (tests/rules, tests/functions, tests/scripts)
+docs/            design doc, launch checklist, data inventory
 ```
 
 ## Design docs
 
 - [Design spec](docs/design.md): goals, non-goals and the threats
   above
+- [What data is stored](docs/DATA.md): each store, who can read it, how a member is deleted, copies on phones, and
+  open questions for the owner
 - [Launch checklist](docs/LAUNCH.md): creating the Firebase project, deploying, the first exec, importing the list,
   a booth rehearsal and a real-phone test
