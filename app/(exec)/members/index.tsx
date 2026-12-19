@@ -1,7 +1,10 @@
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
-import { listPhotosWaiting, searchMembers, type MemberRow } from '@/data/memberships';
+import { listPayments, listPhotosWaiting, searchMembers, type MemberRow } from '@/data/memberships';
+import { formatYear, membershipYear } from '@/domain/membershipYear';
+import { paymentsCsv } from '@/domain/paymentsCsv';
+import { saveTextFile } from '@/ui/saveTextFile';
 import { Button, Field } from '@/ui/form';
 import { EmptyNote, Flag, ListRow, Notice, Page, ScreenHeader, TextButton, useWide } from '@/ui/kit';
 import { color, space } from '@/ui/theme';
@@ -13,6 +16,36 @@ export default function Members() {
   const [waiting, setWaiting] = useState(false);
   const [rows, setRows] = useState<MemberRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportNote, setExportNote] = useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
+
+  const exportPayments = async () => {
+    const year = membershipYear(new Date());
+    const label = formatYear(year);
+    setExporting(true);
+    setExportNote(null);
+    try {
+      const { rows: payments, truncated } = await listPayments(year);
+      if (truncated) {
+        setExportNote({ tone: 'error', text: `There are too many payments for ${label} to export at once. Nothing was saved.` });
+      } else if (payments.length === 0) {
+        setExportNote({ tone: 'info', text: `No payments recorded for ${label} yet.` });
+      } else {
+        await saveTextFile(`acac-payments-${year}.csv`, paymentsCsv(payments));
+        const unknown = payments.filter((r) => r.note).length;
+        setExportNote({
+          tone: unknown ? 'warn' : 'info',
+          text:
+            `Saved ${payments.length} ${payments.length === 1 ? 'payment' : 'payments'} for ${label}.` +
+            (unknown ? ` ${unknown} ${unknown === 1 ? 'row has' : 'rows have'} no user record. See the Note column.` : ''),
+        });
+      }
+    } catch {
+      setExportNote({ tone: 'error', text: 'Could not export payments. Check your connection.' });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -60,6 +93,8 @@ export default function Members() {
         autoCorrect={false}
       />
       <Button label="Photos waiting" compact secondary={!waiting} onPress={() => setWaiting((w) => !w)} />
+      <Button label={exporting ? 'Preparing…' : 'Export payments'} compact secondary disabled={exporting} onPress={exportPayments} />
+      {exportNote ? <Notice tone={exportNote.tone}>{exportNote.text}</Notice> : null}
     </View>
   );
   const list = (
