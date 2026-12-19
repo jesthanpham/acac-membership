@@ -1,0 +1,174 @@
+import { spawnSync } from 'child_process';
+import { resolve } from 'path';
+import {
+  PROJECT, auth, authExists, bucket, checkin, db, docExists, fileExists, photo, run, seedMember, wipe,
+} from './helpers';
+
+jest.setTimeout(120_000);
+
+const A = { uid: 'memberA', name: 'Ada Archer', email: 'ada.archer@example.com' };
+const B = { uid: 'memberB', name: 'Ben Bell', email: 'ben.bell@example.com' };
+const EXEC = { uid: 'execX', name: 'Xia Exec', email: 'xia.exec@example.com', role: 'exec' };
+
+const base = (who: string, ...more: string[]) => [who, '--project', PROJECT, ...more];
+
+async function seedAll() {
+  const a = await seedMember(A);
+  const b = await seedMember(B);
+  await seedMember(EXEC);
+  await checkin('e1', A.uid, A.name, EXEC.uid);
+  await checkin('e1', B.uid, B.name, EXEC.uid);
+  await checkin('e2', A.uid, A.name, EXEC.uid);
+  // A was linked by hand to a paid-list entry under another email; that entry might be someone else's.
+  await db.doc('importedMembers/ada.other@example.com').set({ name: 'A. Archer', email: 'ada.other@example.com', year: '2026-27', claimedBy: A.uid });
+  return { a, b };
+}
+
+/** What is left of one member, across every store the script touches. */
+async function remains(m: typeof A, files: string[]) {
+  return {
+    auth: await authExists(m.uid),
+    user: await docExists(`users/${m.uid}`),
+    files: (await Promise.all(files.map(fileExists))).filter(Boolean).length,
+    checkins: [await docExists(`events/e1/checkins/${m.uid}`), await docExists(`events/e2/checkins/${m.uid}`)].filter(Boolean).length,
+    imported: await docExists(`importedMembers/${m.email}`),
+    membership: await docExists(`memberships/2026-27_${m.uid}`),
+  };
+}
+const photosOf = (uid: string) => [`photos/${uid}/1000.jpg`, `photos/${uid}/3000.jpg`, `photos/${uid}/0500.jpg`];
+const FULL = { auth: true, user: true, files: 3, checkins: 2, imported: true, membership: true };
+const FULL_B = { ...FULL, checkins: 1 }; // B was checked in at one event only
+
+beforeEach(async () => {
+  await wipe();
+});
+afterAll(async () => {
+  await wipe();
+});
+
+describe('delete-member.mjs', () => {
+  test('a dry run lists everything and deletes nothing', async () => {
+    await seedAll();
+    const r = run('delete-member', base(A.email));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('WOULD DELETE');
+    expect(r.out).toContain('Dry run: nothing was changed');
+    for (const p of photosOf(A.uid)) expect(r.out).toContain(p);
+    expect(r.out).toContain('events/e1/checkins/memberA');
+    expect(r.out).toContain('events/e2/checkins/memberA');
+    expect(r.out).toContain(`importedMembers/${A.email}`);
+    expect(r.out).toContain(`memberships/2026-27_${A.uid}`);
+    expect(r.out).toContain('Kept on purpose');
+    expect(r.out).toContain('importedMembers/ada.other@example.com');
+    expect(await remains(A, photosOf(A.uid))).toEqual(FULL);
+    expect(await remains(B, photosOf(B.uid))).toEqual(FULL_B);
+  });
+
+  test('--delete with the wrong uid typed, or none, changes nothing', async () => {
+    await seedAll();
+    expect(run('delete-member', base(A.uid, '--delete'), 'memberB\n').code).toBe(2);
+    expect(run('delete-member', base(A.uid, '--delete'), '').code).toBe(2);
+    expect(await remains(A, photosOf(A.uid))).toEqual(FULL);
+  });
+
+  test('a real run removes everything listed, keeps payments, and leaves another member untouched', async () => {
+    await seedAll();
+    const r = run('delete-member', base(A.email, '--delete'), `${A.uid}\n`);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('Verified');
+    expect(await remains(A, photosOf(A.uid))).toEqual({ auth: false, user: false, files: 0, checkins: 0, imported: false, membership: true });
+    expect(await remains(B, photosOf(B.uid))).toEqual(FULL_B);
+    // the other-email entry is kept for the owner to look at
+    expect(await docExists('importedMembers/ada.other@example.com')).toBe(true);
+    // scanning records by the exec are untouched
+    expect(await docExists('events/e1')).toBe(true);
+  });
+
+  test('running it twice is fine', async () => {
+    await seedAll();
+    expect(run('delete-member', base(A.uid, '--delete'), `${A.uid}\n`).code).toBe(0);
+    const again = run('delete-member', base(A.uid, '--delete'), `${A.uid}\n`);
+    expect(again.code).toBe(0);
+    expect(again.out).toContain('Nothing left to delete');
+    expect(await remains(B, photosOf(B.uid))).toEqual(FULL_B);
+  });
+
+  test('a run that stopped half way finishes when run again, by email or by uid', async () => {
+    await seedAll();
+    // State after a crash between "users record" and "Auth user": only Auth, memberships and the entry remain.
+    await auth.updateUser(A.uid, { disabled: true });
+    for (const p of photosOf(A.uid)) await bucket.file(p).delete();
+    await db.doc(`events/e1/checkins/${A.uid}`).delete();
+    await db.doc(`users/${A.uid}`).delete();
+    const r = run('delete-member', base(A.email, '--delete'), `${A.uid}\n`);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`importedMembers/${A.email}`); // still found through the Auth email
+    expect(await remains(A, photosOf(A.uid))).toEqual({ auth: false, user: false, files: 0, checkins: 0, imported: false, membership: true });
+
+    // State after a crash right after the photos: Auth and docs remain, by uid this time.
+    await seedMember({ uid: 'memberC', name: 'Cy Cole', email: 'cy.cole@example.com' });
+    for (const p of photosOf('memberC')) await bucket.file(p).delete();
+    expect(run('delete-member', base('memberC', '--delete'), 'memberC\n').code).toBe(0);
+    expect(await authExists('memberC')).toBe(false);
+    expect(await docExists('users/memberC')).toBe(false);
+  });
+
+  test('--delete-memberships also removes the payment records', async () => {
+    await seedAll();
+    expect(run('delete-member', base(A.uid, '--delete', '--delete-memberships'), `${A.uid}\n`).code).toBe(0);
+    expect(await docExists(`memberships/2026-27_${A.uid}`)).toBe(false);
+    expect(await docExists(`memberships/2026-27_${B.uid}`)).toBe(true);
+  });
+
+  test('an email that matches two accounts is refused', async () => {
+    await seedAll();
+    // A users/ record under another uid carries the same email as A's Auth account.
+    await db.doc('users/ghost').set({ name: 'Ghost', searchName: 'ghost', email: A.email, role: 'member', photoPath: null, pendingPhotoPath: null });
+    const r = run('delete-member', base(A.email, '--delete'), 'memberA\n');
+    expect(r.code).toBe(2);
+    expect(r.out).toContain('more than one account');
+    expect(await remains(A, photosOf(A.uid))).toEqual(FULL);
+    expect(await docExists('users/ghost')).toBe(true);
+  });
+
+  test('an unknown email is refused', async () => {
+    expect(run('delete-member', base('nobody@example.com')).code).toBe(1);
+  });
+
+  test('an exec needs --allow-exec', async () => {
+    await seedAll();
+    const dry = run('delete-member', base(EXEC.uid));
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain('would refuse unless --allow-exec');
+    const refused = run('delete-member', base(EXEC.uid, '--delete'), `${EXEC.uid}\n`);
+    expect(refused.code).toBe(2);
+    expect(await authExists(EXEC.uid)).toBe(true);
+    expect(run('delete-member', base(EXEC.uid, '--delete', '--allow-exec'), `${EXEC.uid}\n`).code).toBe(0);
+    expect(await authExists(EXEC.uid)).toBe(false);
+    // the check-ins they scanned still say who scanned (an id only) and the members' own copies stay
+    expect((await db.doc(`events/e1/checkins/${B.uid}`).get()).data()?.scannedBy).toBe(EXEC.uid);
+    expect(await remains(B, photosOf(B.uid))).toEqual(FULL_B);
+  });
+
+  test('the project must be named, and a demo project needs the emulators', async () => {
+    expect(run('delete-member', [A.uid]).code).toBe(1);
+    expect(run('delete-member', [A.uid, '--project', 'Not A Project']).code).toBe(1);
+    const noEmu = spawnSync(process.execPath, [resolve(__dirname, '../../scripts/delete-member.mjs'), A.uid, '--project', PROJECT], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH } as unknown as NodeJS.ProcessEnv,
+    });
+    expect(noEmu.status).toBe(2);
+    expect(noEmu.stderr).toContain('only exists in the emulators');
+  });
+
+  test('a path-like uid is refused', async () => {
+    expect(run('delete-member', base('../users')).code).toBe(1);
+  });
+
+  test('a photo in a similarly named folder is not touched', async () => {
+    await seedAll();
+    await photo('photos/memberAB/1.jpg');
+    run('delete-member', base(A.uid, '--delete'), `${A.uid}\n`);
+    expect(await fileExists('photos/memberAB/1.jpg')).toBe(true);
+  });
+});
