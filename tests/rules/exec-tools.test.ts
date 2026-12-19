@@ -1,5 +1,5 @@
 import { assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { deleteDoc, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, Timestamp, updateDoc, where } from 'firebase/firestore';
 import { makeEnv, memberUser } from './helpers';
 
 // The data functions import `db` from src/firebase, which would connect to the emulator as an
@@ -11,7 +11,7 @@ jest.mock('../../src/firebase', () => ({
   },
   functions: {},
 }));
-import { approvePhoto, getMembership, markPaid, searchMembers, setRole } from '../../src/data/memberships';
+import { approvePhoto, getMembership, listPayments, markPaid, searchMembers, setRole } from '../../src/data/memberships';
 import { importMembers, linkImport, searchImports } from '../../src/data/imports';
 import { membershipYear } from '../../src/domain/membershipYear';
 
@@ -191,5 +191,39 @@ describe('import tools against the rules', () => {
     await importMembers([{ name: 'Al', email: 'al@x.ca' }], year);
     await markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg');
     await expect(linkImport('al@x.ca', 'alice', 'exec1')).rejects.toThrow('Already paid for this year');
+  });
+
+  describe('listPayments (treasurer export)', () => {
+    const paid = (uid: string, over: Record<string, unknown> = {}) => ({
+      uid, year, method: 'cash', markedBy: 'exec1', paidAt: Timestamp.fromDate(new Date('2026-10-05T18:30:00Z')), ...over,
+    });
+    beforeEach(async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, `memberships/${year}_alice`), paid('alice'));
+        await setDoc(doc(db, `memberships/${year}_carol`), paid('carol', { method: 'imported', markedBy: null }));
+        await setDoc(doc(db, `memberships/${year}_ghost`), paid('ghost', { method: 'imported', markedBy: null }));
+        await setDoc(doc(db, 'memberships/2000-01_bob'), paid('bob', { year: '2000-01' }));
+      });
+    });
+    it('an exec lists one year, joined to user docs; a member with no user doc stays in with a note', async () => {
+      const { rows, truncated } = await listPayments(year);
+      expect(truncated).toBe(false);
+      expect(rows.map((r) => [r.name, r.method, r.recordedBy, r.note])).toEqual(
+        expect.arrayContaining([
+          ['Alice Wu', 'cash', 'exec1', ''],
+          ['Carol', 'imported', null, ''],
+          ['(no user record)', 'imported', null, 'No user record for member ghost'],
+        ]),
+      );
+      expect(rows).toHaveLength(3); // the 2000-01 payment is another year
+      expect(rows.find((r) => r.name === 'Alice Wu')!.paidAt).toEqual(new Date('2026-10-05T18:30:00Z'));
+    });
+    it('a regular member cannot list the payments, by year or any other way', async () => {
+      const alice = env.authenticatedContext('alice', { email: 'alice@example.com' }).firestore();
+      await assertFails(getDocs(query(collection(alice, 'memberships'), where('year', '==', year))));
+      await assertFails(getDocs(collection(alice, 'memberships')));
+      await assertSucceeds(getDocs(query(collection(alice, 'memberships'), where('uid', '==', 'alice'))));
+    });
   });
 });
