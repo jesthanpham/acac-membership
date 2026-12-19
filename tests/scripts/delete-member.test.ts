@@ -161,6 +161,17 @@ describe('delete-member.mjs', () => {
     expect(noEmu.stderr).toContain('only exists in the emulators');
   });
 
+  test('a long listing piped to another program arrives whole, ending with the dry-run line', async () => {
+    await seedAll();
+    // About 120 KB of output, more than a pipe holds, so an exit that does not wait for stdout cuts it short.
+    const names = Array.from({ length: 120 }, (_, i) => `photos/${A.uid}/${'x'.repeat(900)}${i}.jpg`);
+    await Promise.all(names.map(photo));
+    const r = run('delete-member', base(A.uid));
+    expect(r.out.length).toBeGreaterThan(100_000);
+    expect(r.out).toContain(names[names.length - 1]);
+    expect(r.out.trimEnd().endsWith('Add --delete to delete.')).toBe(true);
+  });
+
   test('a path-like uid is refused', async () => {
     expect(run('delete-member', base('../users')).code).toBe(1);
   });

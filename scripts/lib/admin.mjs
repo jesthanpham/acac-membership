@@ -81,17 +81,23 @@ export function parseArguments(config, usage) {
 
 export const normalizeEmail = (e) => String(e ?? '').trim().toLowerCase();
 
+/** Exit once stdout and stderr have been written. process.exit() right after a long console.log cuts piped output short. */
+function exitAfterFlush(code) {
+  process.stderr.write('', () => process.stdout.write('', () => process.exit(code)));
+}
+
 /** Run main(); print a Refusal as one line and exit with its code. */
 export function run(main) {
   main().then(
-    (code) => process.exit(code ?? 0),
+    (code) => exitAfterFlush(code ?? 0),
     (e) => {
       if (e instanceof Refusal) {
         console.error(e.message);
-        process.exit(e.exitCode);
+        exitAfterFlush(e.exitCode);
+        return;
       }
       console.error(e);
-      process.exit(3);
+      exitAfterFlush(3);
     },
   );
 }
