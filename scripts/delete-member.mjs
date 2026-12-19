@@ -1,0 +1,240 @@
+/**
+ * Deletes one member's personal data. The OWNER runs this by hand; it is not deployed or bundled.
+ * Every store it touches is described in docs/DATA.md.
+ *
+ * DRY RUN BY DEFAULT: with no --delete it prints what it would delete and what it would keep, and changes nothing.
+ *
+ *   node scripts/delete-member.mjs <uid-or-email> --project <id> [options]
+ *
+ *   --project <id>             required. demo-acac for the emulators; the real project id for live data.
+ *   --bucket <name>            Storage bucket (default <id>.firebasestorage.app, or <id>.appspot.com for demo-).
+ *   --delete                   really delete, after you type the member's uid at the prompt.
+ *   --allow-exec               needed to delete an exec. Execs are the only people who can run the club's tools.
+ *   --delete-memberships       also delete the member's memberships/ (payment) records. Kept by default.
+ *
+ * A live project needs Application Default Credentials: `gcloud auth application-default login` with an Owner account.
+ *
+ * Order (safe to run again after a crash; every step skips what is already gone):
+ *   1 sign-in disabled and sessions revoked   2 photo files   3 check-in name copies   4 imported-list entry
+ *   5 users/{uid}   6 memberships (only with --delete-memberships)   7 the Auth user, last.
+ * The Auth user goes last so a half-finished run can still find the member by email or uid and be run again.
+ */
+import { Refusal, ask, connect, normalizeEmail, parseArguments, run } from './lib/admin.mjs';
+
+const USAGE = 'Usage: node scripts/delete-member.mjs <uid-or-email> --project <id> [--delete] [--allow-exec] [--delete-memberships] [--bucket <name>]';
+const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+const notFound = (e) => e?.code === 'auth/user-not-found';
+
+/** Turn the argument into exactly one uid, or refuse. */
+async function resolveUid(ctx, arg) {
+  const { auth, db } = ctx;
+  if (!arg.includes('@')) {
+    if (!UID_RE.test(arg)) throw new Refusal(`"${arg}" is not a valid uid.`, 1);
+    return arg;
+  }
+  const email = normalizeEmail(arg);
+  const found = new Map(); // uid -> where it was found
+  try {
+    found.set((await auth.getUserByEmail(email)).uid, 'Auth');
+  } catch (e) {
+    if (!notFound(e)) throw e;
+  }
+  for (const d of (await db.collection('users').where('email', '==', email).limit(10).get()).docs) {
+    found.set(d.id, [found.get(d.id), 'users'].filter(Boolean).join(' + '));
+  }
+  if (found.size === 0) throw new Refusal(`No member with the email ${email} in Auth or users/. If a run was cut short, use the uid.`, 1);
+  if (found.size > 1) {
+    const lines = [...found].map(([uid, where]) => `  ${uid} (${where})`).join('\n');
+    throw new Refusal(`${email} matches more than one account. Nothing done. Pick one and pass its uid:\n${lines}`);
+  }
+  return [...found.keys()][0];
+}
+
+/** Everything that exists for this uid right now. Reads only. */
+async function buildPlan(ctx, uid) {
+  const { auth, db, bucket } = ctx;
+  let authUser = null;
+  try {
+    authUser = await auth.getUser(uid);
+  } catch (e) {
+    if (!notFound(e)) throw e;
+  }
+  const userSnap = await db.doc(`users/${uid}`).get();
+  const user = userSnap.exists ? userSnap.data() : null;
+  const emails = [...new Set([user?.email, authUser?.email].map(normalizeEmail).filter(Boolean))];
+
+  // Every file in the member's folder, whether or not the user doc points at it (old photos, failed sign-ups).
+  const [files] = await bucket.getFiles({ prefix: `photos/${uid}/` });
+  const current = new Set([user?.photoPath, user?.pendingPhotoPath].filter((p) => typeof p === 'string'));
+  const photos = files.map((f) => ({
+    name: f.name,
+    size: Number(f.metadata.size ?? 0),
+    use: f.name === user?.photoPath ? 'approved photo' : f.name === user?.pendingPhotoPath ? 'pending photo' : 'not referenced (old or orphaned)',
+  }));
+  const strayPhotos = [...current].filter((p) => !p.startsWith(`photos/${uid}/`));
+
+  // Walk every event's check-ins: the name copy (doc id = uid) and the ones this person scanned as an exec.
+  const checkins = [];
+  let scannedOthers = 0;
+  let eventsCreated = 0;
+  for (const ev of (await db.collection('events').get()).docs) {
+    if (ev.data().createdBy === uid) eventsCreated++;
+    for (const c of (await ev.ref.collection('checkins').get()).docs) {
+      const d = c.data();
+      if (c.id === uid || d.uid === uid) checkins.push({ path: c.ref.path, event: ev.data().name ?? ev.id, name: d.name });
+      else if (d.scannedBy === uid) scannedOthers++;
+    }
+  }
+
+  // importedMembers is small (the paid list), so read it all and match in memory.
+  const imports = [];
+  const reviewImports = [];
+  for (const d of (await db.collection('importedMembers').get()).docs) {
+    const data = d.data();
+    const mine = emails.includes(normalizeEmail(d.id)) || emails.includes(normalizeEmail(data.email));
+    if (mine) {
+      imports.push({ id: d.id, why: 'its email is the member\'s; holds name and email' });
+    } else if (data.claimedBy === uid) {
+      reviewImports.push({ id: d.id, why: 'linked to this member by hand under a different email' });
+    } else if (Object.values(data.previousYears ?? {}).some((p) => p?.claimedBy === uid)) {
+      reviewImports.push({ id: d.id, why: 'was linked to this member in an earlier year' });
+    }
+  }
+
+  const memberships = (await db.collection('memberships').where('uid', '==', uid).get()).docs.map((d) => ({
+    id: d.id,
+    year: d.data().year,
+    method: d.data().method,
+  }));
+  const markedOthers = (await db.collection('memberships').where('markedBy', '==', uid).get()).size;
+
+  const execs = user?.role === 'exec' ? (await db.collection('users').where('role', '==', 'exec').get()).size : 0;
+  return { uid, authUser, user, emails, photos, strayPhotos, checkins, imports, reviewImports, memberships, markedOthers, scannedOthers, eventsCreated, execs };
+}
+
+function printPlan(plan, { deleting, deleteMemberships, project, live }) {
+  const w = deleting ? 'DELETE' : 'WOULD DELETE';
+  const k = deleting ? 'KEEP' : 'WOULD KEEP';
+  const out = [];
+  out.push(`Project: ${project} (${live ? 'LIVE' : 'emulator'})`);
+  out.push(`Member:  uid ${plan.uid}${plan.user ? `, "${plan.user.name}", role ${plan.user.role}` : ', no users/ record'}${plan.emails.length ? `, ${plan.emails.join(' / ')}` : ''}`);
+  out.push('');
+  out.push(`${w}:`);
+  const none = [];
+  if (plan.authUser) out.push(`  Auth user ${plan.uid} (email and password hash); sign-in is disabled first`);
+  else none.push('Auth user');
+  if (plan.user) out.push(`  users/${plan.uid}  (name, searchName, email, photo paths)`);
+  else none.push('users/ record');
+  for (const p of plan.photos) out.push(`  ${p.name}  (${p.size} bytes; ${p.use})`);
+  if (!plan.photos.length) none.push('photo files');
+  for (const c of plan.checkins) out.push(`  ${c.path}  (name copy "${c.name}", event "${c.event}")`);
+  if (!plan.checkins.length) none.push('check-in name copies');
+  for (const i of plan.imports) out.push(`  importedMembers/${i.id}  (${i.why})`);
+  if (!plan.imports.length) none.push('imported-list entry');
+  if (deleteMemberships) for (const m of plan.memberships) out.push(`  memberships/${m.id}  (${m.method}, ${m.year}; --delete-memberships)`);
+  if (none.length) out.push(`  (nothing to delete for: ${none.join(', ')})`);
+  out.push('');
+  out.push(`${k}:`);
+  if (!deleteMemberships) {
+    for (const m of plan.memberships) out.push(`  memberships/${m.id}  (payment record: ${m.method}, ${m.year}). Kept on purpose: what to keep is the owner's decision. Add --delete-memberships to remove.`);
+    if (!plan.memberships.length) out.push('  memberships: none for this member');
+  }
+  for (const i of plan.reviewImports) out.push(`  importedMembers/${i.id}  (${i.why}; check by hand, it may be another person's entry)`);
+  for (const p of plan.strayPhotos) out.push(`  ${p}  (named by users/ but outside this member's photo folder; check by hand)`);
+  if (plan.markedOthers) out.push(`  ${plan.markedOthers} memberships record this uid as markedBy (an id only, no name)`);
+  if (plan.eventsCreated) out.push(`  ${plan.eventsCreated} events record this uid as createdBy (an id only)`);
+  if (plan.scannedOthers) out.push(`  ${plan.scannedOthers} check-ins of other members record this uid as scannedBy (an id only)`);
+  out.push('  Not reachable from here: backups, Google log retention, and copies on the member\'s own devices (see docs/DATA.md).');
+  console.log(out.join('\n'));
+}
+
+async function main() {
+  const { values, positionals } = parseArguments({
+    options: {
+      project: { type: 'string' },
+      bucket: { type: 'string' },
+      delete: { type: 'boolean', default: false },
+      'allow-exec': { type: 'boolean', default: false },
+      'delete-memberships': { type: 'boolean', default: false },
+    },
+  }, USAGE);
+  if (positionals.length !== 1) throw new Refusal(USAGE, 1);
+  const ctx = connect(values.project, values.bucket);
+  const uid = await resolveUid(ctx, positionals[0].trim());
+  const plan = await buildPlan(ctx, uid);
+  const show = { deleting: values.delete, deleteMemberships: values['delete-memberships'], project: ctx.project, live: ctx.live };
+  printPlan(plan, show);
+
+  const nothing = !plan.authUser && !plan.user && !plan.photos.length && !plan.checkins.length && !plan.imports.length
+    && !(show.deleteMemberships && plan.memberships.length);
+  if (nothing) {
+    console.log('\nNothing left to delete for this member (already deleted?).');
+    return 0;
+  }
+  const isExec = plan.user?.role === 'exec';
+  if (isExec) {
+    console.log(`\nThis member is an exec (${plan.execs} execs in total). Deleting one removes their access to the club's tools.`);
+    if (!values['allow-exec']) {
+      console.log(values.delete ? 'Refusing: add --allow-exec to delete an exec.' : 'A real run would refuse unless --allow-exec is given.');
+      if (values.delete) return 2;
+    }
+  }
+  if (!values.delete) {
+    console.log('\nDry run: nothing was changed. Add --delete to delete.');
+    return 0;
+  }
+
+  const typed = await ask(`\nType the member's uid (${uid}) to delete everything listed under DELETE: `);
+  if (typed !== uid) {
+    console.log('Not confirmed. Nothing was changed.');
+    return 2;
+  }
+
+  const { auth, db, bucket } = ctx;
+  const step = (s) => console.log(`  done: ${s}`);
+  if (plan.authUser) {
+    await auth.updateUser(uid, { disabled: true });
+    await auth.revokeRefreshTokens(uid);
+    step('sign-in disabled, sessions revoked');
+  }
+  for (const p of plan.photos) await bucket.file(p.name).delete({ ignoreNotFound: true });
+  step(`${plan.photos.length} photo files`);
+  for (const c of plan.checkins) await db.doc(c.path).delete();
+  step(`${plan.checkins.length} check-in name copies`);
+  for (const i of plan.imports) await db.doc(`importedMembers/${i.id}`).delete();
+  step(`${plan.imports.length} imported-list entries`);
+  await db.doc(`users/${uid}`).delete();
+  step('users record');
+  if (show.deleteMemberships) {
+    for (const m of plan.memberships) await db.doc(`memberships/${m.id}`).delete();
+    step(`${plan.memberships.length} membership records`);
+  }
+  if (plan.authUser) {
+    try {
+      await auth.deleteUser(uid);
+    } catch (e) {
+      if (!notFound(e)) throw e;
+    }
+    step('Auth user');
+  }
+
+  // Look again, so "done" is something that was checked.
+  const after = await buildPlan(ctx, uid);
+  const left = [
+    after.authUser && 'Auth user',
+    after.user && 'users record',
+    ...after.photos.map((p) => p.name),
+    ...after.checkins.map((c) => c.path),
+    ...after.imports.map((i) => `importedMembers/${i.id}`),
+    ...(show.deleteMemberships ? after.memberships.map((m) => `memberships/${m.id}`) : []),
+  ].filter(Boolean);
+  if (left.length) {
+    console.log(`\nSomething is still there: ${left.join(', ')}. Run the same command again.`);
+    return 3;
+  }
+  console.log('\nVerified: everything listed under DELETE is gone. Running this again is harmless.');
+  return 0;
+}
+
+run(main);

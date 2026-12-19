@@ -1,10 +1,11 @@
-import { getDoc, getDocs, runTransaction } from 'firebase/firestore';
-import { approvePhoto, getMembership, markPaid, searchMembers, setRole } from '../memberships';
+import { getDoc, getDocs, query, runTransaction } from 'firebase/firestore';
+import { approvePhoto, getMembership, listPayments, markPaid, PAYMENT_EXPORT_LIMIT, searchMembers, setRole } from '../memberships';
 
 const mockTx = { get: jest.fn(), set: jest.fn(), update: jest.fn() };
 jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
 jest.mock('firebase/firestore', () => ({
   collection: jest.fn((_d: unknown, p: string) => ({ path: p })),
+  documentId: jest.fn(() => '__name__'),
   doc: jest.fn((_d: unknown, ...p: string[]) => ({ path: p.join('/') })),
   getDoc: jest.fn(),
   getDocs: jest.fn(),
@@ -14,7 +15,7 @@ jest.mock('firebase/firestore', () => ({
   endAt: jest.fn((v: string) => ({ endAt: v })),
   limit: jest.fn((n: number) => ({ limit: n })),
   query: jest.fn((c: unknown, ...rest: unknown[]) => ({ c, rest })),
-  where: jest.fn(),
+  where: jest.fn((f: string, op: string, v: unknown) => ({ where: [f, op, v] })),
   serverTimestamp: jest.fn(() => 'TS'),
   updateDoc: jest.fn(async () => {}),
   runTransaction: jest.fn(async (_db: unknown, fn: (tx: unknown) => Promise<unknown>) => fn(mockTx)),
@@ -102,4 +103,77 @@ test('setRole updates the role', async () => {
   const { updateDoc } = jest.requireMock('firebase/firestore');
   await setRole('u1', 'exec');
   expect(updateDoc).toHaveBeenCalledWith({ path: 'users/u1' }, { role: 'exec' });
+});
+
+describe('listPayments', () => {
+  const ts = (iso: string) => ({ toDate: () => new Date(iso) });
+  const ms = (uid: string, over: object = {}) => ({
+    uid, year: '2026-27', method: 'cash', markedBy: 'exec1', paidAt: ts('2026-10-05T18:30:00Z'), ...over,
+  });
+  const docsOf = (items: [string, object][]) => ({ docs: items.map(([id, data]) => ({ id, data: () => data })) });
+  const user = (name: string, email: string) => ({ name, email });
+  /** First getDocs call is the memberships query, the rest are user lookups. */
+  const setup = (memberships: object[], users: [string, object][]) => {
+    (getDocs as jest.Mock).mockReset();
+    (getDocs as jest.Mock)
+      .mockResolvedValueOnce(docsOf(memberships.map((m, i) => [`m${i}`, m])))
+      .mockResolvedValue(docsOf(users));
+  };
+
+  it('asks for one year with a read limit and joins names, emails and the recording exec', async () => {
+    setup([ms('u1')], [['u1', user('Ann', 'ann@x.com')], ['exec1', user('Exec One', 'e@x.com')]]);
+    const res = await listPayments('2026-27');
+    expect(query).toHaveBeenNthCalledWith(1, { path: 'memberships' }, { where: ['year', '==', '2026-27'] }, { limit: PAYMENT_EXPORT_LIMIT + 1 });
+    expect(res.truncated).toBe(false);
+    expect(res.rows).toEqual([
+      { name: 'Ann', email: 'ann@x.com', method: 'cash', paidAt: new Date('2026-10-05T18:30:00Z'), recordedBy: 'Exec One', year: '2026-27', note: '' },
+    ]);
+  });
+
+  it('keeps an imported row with no recorder', async () => {
+    setup([ms('u1', { method: 'imported', markedBy: null })], [['u1', user('Ann', 'ann@x.com')]]);
+    const [row] = (await listPayments('2026-27')).rows;
+    expect(row).toMatchObject({ method: 'imported', recordedBy: null, note: '' });
+  });
+
+  it('keeps a member with no user doc and says so, instead of dropping the payment', async () => {
+    setup([ms('ghost', { method: 'imported', markedBy: null })], []);
+    const [row] = (await listPayments('2026-27')).rows;
+    expect(row).toMatchObject({ name: '(no user record)', email: '', note: 'No user record for member ghost' });
+  });
+
+  it('flags an exec with no user doc', async () => {
+    setup([ms('u1', { markedBy: 'gone' })], [['u1', user('Ann', 'ann@x.com')]]);
+    const [row] = (await listPayments('2026-27')).rows;
+    expect(row).toMatchObject({ recordedBy: '(no user record)', note: 'No user record for exec gone' });
+  });
+
+  it('sorts oldest payment first, then by name', async () => {
+    setup(
+      [ms('b', { paidAt: ts('2026-10-06T00:00:00Z') }), ms('c'), ms('a')],
+      [['a', user('Ann', 'a@x')], ['b', user('Bo', 'b@x')], ['c', user('Cy', 'c@x')], ['exec1', user('E', 'e@x')]],
+    );
+    expect((await listPayments('2026-27')).rows.map((r) => r.name)).toEqual(['Ann', 'Cy', 'Bo']);
+  });
+
+  it('looks users up 30 at a time, each person once', async () => {
+    const many = Array.from({ length: 65 }, (_, i) => ms(`u${i}`));
+    setup(many, []);
+    await listPayments('2026-27');
+    const lookups = (getDocs as jest.Mock).mock.calls.slice(1);
+    const sizes = lookups.map(([q]) => q.rest[0].where[2].length);
+    expect(sizes).toEqual([30, 30, 6]); // 65 members + exec1
+  });
+
+  it('reports truncation and returns only the first PAYMENT_EXPORT_LIMIT rows', async () => {
+    setup(Array.from({ length: PAYMENT_EXPORT_LIMIT + 1 }, (_, i) => ms(`u${i}`)), []);
+    const res = await listPayments('2026-27');
+    expect(res.truncated).toBe(true);
+    expect(res.rows).toHaveLength(PAYMENT_EXPORT_LIMIT);
+  });
+
+  it('passes a read failure on', async () => {
+    (getDocs as jest.Mock).mockReset().mockRejectedValue(new Error('permission-denied'));
+    await expect(listPayments('2026-27')).rejects.toThrow('permission-denied');
+  });
 });
