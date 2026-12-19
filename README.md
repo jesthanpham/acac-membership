@@ -116,7 +116,7 @@ shows: an edited one could fool a cashier's glance, but the door scanner reads t
 
 ```bash
 npm test             # unit and screen tests
-npm run test:rules   # security rules and Cloud Functions, against the Firebase emulators
+npm run test:rules   # security rules, Cloud Functions and the delete-member script, against the Firebase emulators
 npm run typecheck
 npm run lint
 ```
@@ -163,13 +163,16 @@ src/card/        the card, the server clock, the offline snapshot
 src/domain/      pure logic: membership year, QR format, check-in rules, CSV parsing
 src/data/        Firestore and Storage reads and writes
 functions/       Cloud Functions: server time, claiming an imported membership
-tests/           screen tests (tests/app), rules and functions tests (tests/rules, tests/functions)
-docs/            design doc, launch checklist
+scripts/         seed and build helpers, plus the owner's by-hand scripts delete-member and orphan-photos
+tests/           screen tests (tests/app), rules, functions and script tests (tests/rules, tests/functions, tests/scripts)
+docs/            design doc, launch checklist, data inventory
 ```
 
 ## Design docs
 
 - [Design spec](docs/design.md): goals, non-goals and the threats
   above
+- [What data is stored](docs/DATA.md): each store, who can read it, how a member is deleted, copies on phones, and
+  open questions for the owner
 - [Launch checklist](docs/LAUNCH.md): creating the Firebase project, deploying, the first exec, importing the list,
   a booth rehearsal and a real-phone test
