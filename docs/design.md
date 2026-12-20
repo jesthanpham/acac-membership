@@ -41,8 +41,6 @@ term) for about 150 members. Stack: React Native + Firebase, so the same code ca
 - B: A plain website that works like an app, plus Firebase. Fastest booth sign-up, free, instant updates, but a rewrite if the club later wants store apps.
 - C (chosen): React Native (Expo), launched as a website in January. B's no-install booth, with store apps possible later from the same code. It costs a few extra days making camera features work in the browser.
 
-Chosen: C. This was Claude's recommendation; Jesthan agreed and asked for the write-up.
-
 ## Who uses it
 
 - Member: has a card, sees partners.
@@ -74,7 +72,7 @@ are marked Paid · imported for 2026–27 automatically. Their selfie still wait
 until then their card shows Photo pending.
 
 If someone's sign-up email doesn't match the list, an exec finds them in the imported list and links the two by
-hand. (Claude's call: a fallback, since emails on a paper-era list will sometimes be wrong or out of date.)
+hand. This is a fallback, since emails on a paper-era list will sometimes be wrong or out of date.
 
 The format of the list, such as a spreadsheet exported as CSV, is to be confirmed with the club.
 
