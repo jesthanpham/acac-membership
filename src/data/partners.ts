@@ -1,7 +1,9 @@
-import { addDoc, collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { db } from '../firebase';
 import type { PartnerDoc } from '../types';
+import { keepListening } from './keepListening';
+import { saveNow } from './saving';
 
 export type PartnerRow = PartnerDoc & { id: string };
 export type PartnerInput = Omit<PartnerDoc, 'sortOrder' | 'hidden'> & { id?: string; sortOrder?: number; hidden?: boolean };
@@ -54,19 +56,22 @@ export async function savePartner(p: PartnerInput): Promise<string> {
   if (p.id) {
     // On edit, leave fields the caller did not pass alone.
     const { sortOrder, hidden, ...rest } = data;
-    await updateDoc(doc(db, 'partners', p.id), {
+    const changes = {
       ...rest,
       ...(p.sortOrder !== undefined ? { sortOrder } : {}),
       ...(p.hidden !== undefined ? { hidden } : {}),
-    });
+    };
+    const existing = doc(db, 'partners', p.id);
+    await saveNow((tx) => void tx.update(existing, changes));
     return p.id;
   }
-  const ref = await addDoc(collection(db, 'partners'), data);
+  const ref = doc(collection(db, 'partners'));
+  await saveNow((tx) => void tx.set(ref, data));
   return ref.id;
 }
 
 export async function setPartnerHidden(id: string, hidden: boolean): Promise<void> {
-  await updateDoc(doc(db, 'partners', id), { hidden });
+  await saveNow((tx) => void tx.update(doc(db, 'partners', id), { hidden }));
 }
 
 /**
@@ -79,25 +84,23 @@ export function usePartnersState(includeHidden: boolean): { partners: PartnerRow
   const [error, setError] = useState(false);
   useEffect(() => {
     const col = collection(db, 'partners');
-    const unsub = onSnapshot(
-      includeHidden ? query(col) : query(col, where('hidden', '==', false)),
-      (snap) => {
-        setPartners(sortPartners(snap.docs.map((d) => ({ ...(d.data() as PartnerDoc), id: d.id }))));
-        setError(false);
-        setLoading(false);
-      },
-      (e) => {
-        console.warn('usePartners failed', e);
-        setError(true);
-        setLoading(false);
-      },
+    return keepListening((ok, fail) =>
+      onSnapshot(
+        includeHidden ? query(col) : query(col, where('hidden', '==', false)),
+        (snap) => {
+          ok();
+          setPartners(sortPartners(snap.docs.map((d) => ({ ...(d.data() as PartnerDoc), id: d.id }))));
+          setError(false);
+          setLoading(false);
+        },
+        (e) => {
+          console.warn('partners listener failed', e);
+          setError(true);
+          setLoading(false);
+          fail();
+        },
+      ),
     );
-    return unsub;
   }, [includeHidden]);
   return { partners, loading, error };
-}
-
-/** The brief's signature: just the sorted rows. Screens that need loading/error use usePartnersState. */
-export function usePartners(includeHidden: boolean): PartnerRow[] {
-  return usePartnersState(includeHidden).partners;
 }

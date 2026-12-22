@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type Role = 'member' | 'exec';
+export type Role = 'member' | 'exec' | 'owner';
 export type PaymentMethod = 'cash' | 'etransfer' | 'imported';
 
 export interface UserDoc {            // users/{uid}
@@ -16,14 +16,18 @@ export interface MembershipDoc {      // memberships/{year}_{uid}
   uid: string;
   year: string;                       // "2026-27"
   method: PaymentMethod;
-  markedBy: string | null;            // exec uid; null for imported
-  paidAt: Timestamp;
+  markedBy: string | null;            // exec uid; null for an imported one claimed before importedBy existed
+  markedByName?: string | null;       // the exec's name at the time; missing on old docs
+  paidAt: Timestamp;                  // for imported: when it was claimed, not when they paid
+  voidedAt?: Timestamp | null;        // set when an exec undid the payment; missing on old docs
+  voidedBy?: string | null;
 }
 export interface ImportedMemberDoc {  // importedMembers/{email}
   name: string;
   email: string;
   year: string;
   claimedBy: string | null;
+  importedBy?: string;                // exec uid; missing on old docs
 }
 export interface EventDoc {           // events/{eventId}
   name: string;

@@ -1,31 +1,49 @@
 import { createUserWithEmailAndPassword, deleteUser, sendEmailVerification } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firestore';
 import { normalizeEmail } from '@/domain/email';
 import { withTimeout } from '@/domain/timeout';
 import { auth, db } from '@/firebase';
 import { uploadPhoto } from './photos';
+import { saveNow, SaveTimeoutError } from './saving';
 import { whileSigningUp } from '@/auth/signingUp';
 
+export { SAVE_TIMEOUT_CODE, SaveTimeoutError } from './saving';
+
+export type ProfileInput = { uid: string; name: string; email: string; photo: Blob };
 export type CreateAccountInput = { name: string; email: string; password: string; photo: Blob };
 
 /** On bad booth Wi-Fi, give up on saving the profile after this long instead of hanging for minutes. */
 export const SAVE_PROFILE_TIMEOUT_MS = 30_000;
-export const SAVE_TIMEOUT_CODE = 'app/save-timeout';
+/** Then how long to spend finding out whether it was saved after all. */
+export const CHECK_PROFILE_TIMEOUT_MS = 10_000;
+
+type Attempt = { gaveUp: boolean; write: Promise<void> | null };
 
 /**
- * Upload the selfie and write users/{uid}, giving up after 30 s with a "No connection" error.
- * Shared by sign-up and "Finish setting up".
+ * Upload the selfie and write users/{uid}, giving up after 30 s with a SaveTimeoutError. If the write was already
+ * on its way by then, first asks the server whether it arrived, and succeeds if it did. `mayHaveSaved` on the error
+ * says nobody could tell. Shared by sign-up and "Finish setting up".
  */
-export function saveProfile(input: { uid: string; name: string; email: string; photo: Blob }): Promise<void> {
-  return withTimeout(writeProfile(input), SAVE_PROFILE_TIMEOUT_MS, () =>
-    Object.assign(new Error('No connection. Move closer to the Wi-Fi and try again.'), { code: SAVE_TIMEOUT_CODE }),
-  );
+export async function saveProfile(input: ProfileInput): Promise<void> {
+  const attempt: Attempt = { gaveUp: false, write: null };
+  try {
+    await withTimeout(writeProfile(input, attempt), SAVE_PROFILE_TIMEOUT_MS, () => {
+      attempt.gaveUp = true;
+      return new SaveTimeoutError();
+    });
+  } catch (e) {
+    if (!attempt.gaveUp || !attempt.write) throw e;
+    const found = await findProfile(input.uid, attempt.write);
+    if (found !== 'saved') throw new SaveTimeoutError(found === 'unknown');
+  }
 }
 
-async function writeProfile(input: { uid: string; name: string; email: string; photo: Blob }): Promise<void> {
+async function writeProfile(input: ProfileInput, attempt: Attempt): Promise<void> {
   const name = input.name.trim();
   const pendingPhotoPath = await uploadPhoto(input.uid, input.photo);
-  await setDoc(doc(db, 'users', input.uid), {
+  // The caller was told this failed and may have removed the account: don't write a profile for it now.
+  if (attempt.gaveUp) return;
+  attempt.write = setDoc(doc(db, 'users', input.uid), {
     name,
     searchName: name.toLowerCase(),
     email: normalizeEmail(input.email),
@@ -34,6 +52,19 @@ async function writeProfile(input: { uid: string; name: string; email: string; p
     pendingPhotoPath,
     createdAt: serverTimestamp(),
   });
+  await attempt.write;
+}
+
+/** What became of a profile write that took too long. */
+async function findProfile(uid: string, write: Promise<void>): Promise<'saved' | 'missing' | 'unknown'> {
+  const answered = write.then(() => 'saved' as const, () => 'missing' as const);
+  const asked = (async () => {
+    const snap = await getDocFromServer(doc(db, 'users', uid));
+    // Our own unsent write shows up in the result as if it were saved, so that proves nothing: wait for its answer.
+    if (snap.metadata.hasPendingWrites) return answered;
+    return snap.exists() ? ('saved' as const) : ('missing' as const);
+  })();
+  return withTimeout(Promise.race([answered, asked]), CHECK_PROFILE_TIMEOUT_MS, () => new SaveTimeoutError()).catch(() => 'unknown' as const);
 }
 
 export function createAccount({ name, email, password, photo }: CreateAccountInput): Promise<void> {
@@ -43,7 +74,9 @@ export function createAccount({ name, email, password, photo }: CreateAccountInp
     try {
       await saveProfile({ uid: cred.user.uid, name, email: cleanEmail, photo });
     } catch (e) {
-      // Don't strand a half-made account: remove it so the student can just tap Create account again.
+      // The profile may be there or still arrive. Keep the account: without a profile it goes to "Finish setting up".
+      if (e instanceof SaveTimeoutError && e.mayHaveSaved) throw e;
+      // Don't strand a half-made account: remove it so the student can just tap the button again.
       try {
         await deleteUser(auth.currentUser ?? cred.user);
       } catch (delErr) {
@@ -65,5 +98,5 @@ export { authErrorMessage } from '@/auth/errorMessages';
 /** Upload a new selfie for exec approval. The card keeps the approved photo until then. */
 export async function submitNewPhoto(uid: string, photo: Blob): Promise<void> {
   const pendingPhotoPath = await uploadPhoto(uid, photo);
-  await updateDoc(doc(db, 'users', uid), { pendingPhotoPath });
+  await saveNow((tx) => void tx.update(doc(db, 'users', uid), { pendingPhotoPath }));
 }

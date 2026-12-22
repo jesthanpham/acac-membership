@@ -1,7 +1,7 @@
 import { paymentsCsv, type PaymentRow } from '../paymentsCsv';
 
 const BOM = '\uFEFF';
-const HEADER = 'Name,Email,Method,Paid at (Toronto),Recorded by,Membership year,Note';
+const HEADER = 'Name,Email,Method,Paid at (Toronto),Recorded by,Claimed at (Toronto),Membership year,Voided,Note';
 const row = (over: Partial<PaymentRow> = {}): PaymentRow => ({
   name: 'Ann Lee',
   email: 'ann@x.com',
@@ -18,7 +18,7 @@ describe('paymentsCsv', () => {
   it('starts with a UTF-8 byte order mark so Excel reads accents, and uses CRLF with a header', () => {
     const csv = paymentsCsv([row()]);
     expect(csv.startsWith(BOM + HEADER + '\r\n')).toBe(true);
-    expect(lines(csv)).toEqual([HEADER, 'Ann Lee,ann@x.com,cash,2026-10-05 14:30,Exec One,2026-27,', '']);
+    expect(lines(csv)).toEqual([HEADER, 'Ann Lee,ann@x.com,cash,2026-10-05 14:30,Exec One,,2026-27,,', '']);
   });
 
   it('writes only the header for no rows', () => {
@@ -38,7 +38,7 @@ describe('paymentsCsv', () => {
 
   it('leaves paid-at and recorded-by empty when unknown (imported rows)', () => {
     const out = lines(paymentsCsv([row({ method: 'imported', recordedBy: null, paidAt: null })]))[1];
-    expect(out).toBe('Ann Lee,ann@x.com,imported,,,2026-27,');
+    expect(out).toBe('Ann Lee,ann@x.com,imported,,,,2026-27,,');
   });
 
   it('quotes commas, quotes and line breaks, doubling inner quotes', () => {
@@ -60,5 +60,23 @@ describe('paymentsCsv', () => {
 
   it('neutralises an email that starts with a plus', () => {
     expect(lines(paymentsCsv([row({ email: '+1@x.com' })]))[1]).toMatch(/^Ann Lee,'\+1@x\.com,/);
+  });
+
+  it('puts the date of an imported row under Claimed at, since it is not when they paid', () => {
+    const out = lines(paymentsCsv([row({ method: 'imported', recordedBy: 'Exec One' })]))[1];
+    expect(out).toBe('Ann Lee,ann@x.com,imported,,Exec One,2026-10-05 14:30,2026-27,,');
+  });
+
+  it('marks people on the imported list who have not signed up', () => {
+    const out = lines(paymentsCsv([row({ method: 'imported', recordedBy: null, paidAt: null, notSignedUp: true })]))[1];
+    expect(out).toBe('Ann Lee,ann@x.com,"Imported, not signed up",,,,2026-27,,');
+  });
+
+  it('shows an undone payment with when and by whom', () => {
+    const out = (voided: PaymentRow['voided']) => lines(paymentsCsv([row({ voided })]))[1];
+    expect(out({ at: new Date('2026-10-06T14:00:00Z'), by: 'Exec Two' })).toBe(
+      'Ann Lee,ann@x.com,cash,2026-10-05 14:30,Exec One,,2026-27,"Yes, 2026-10-06 10:00 by Exec Two",',
+    );
+    expect(out({ at: null, by: null })).toMatch(/,2026-27,Yes,$/);
   });
 });

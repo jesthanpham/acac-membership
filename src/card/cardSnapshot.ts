@@ -9,12 +9,24 @@ export type CardSnapshot = {
   qrValue: string;
   /** Server minus device clock (ms) at save time, so the clock still ticks right offline. */
   offsetMs: number;
+  /** Device clock (ms). */
   savedAt: number;
   /** The card's owner was an exec when saved, so a reload can keep exec pages while the profile loads. */
   exec?: boolean;
 };
 
 export const SNAPSHOT_KEY = 'acac.card.v1';
+
+/** An offline card older than this may belong to someone whose payment was undone since. */
+export const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+/** How far before savedAt the device clock may be before it counts as turned back. */
+export const SNAPSHOT_CLOCK_SLACK_MS = 5 * 60_000;
+
+/** Whether a saved card may still be shown as it was saved. Both times are on the device's clock. */
+export function snapshotState(snapshot: Pick<CardSnapshot, 'savedAt'>, deviceNowMs: number): 'fresh' | 'stale' {
+  const age = deviceNowMs - snapshot.savedAt;
+  return age >= -SNAPSHOT_CLOCK_SLACK_MS && age <= SNAPSHOT_MAX_AGE_MS ? 'fresh' : 'stale';
+}
 
 export function saveSnapshot(s: CardSnapshot): void {
   try {

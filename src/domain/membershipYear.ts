@@ -17,3 +17,14 @@ export function membershipYear(at: Date): string {
 export function formatYear(year: string): string {
   return year.replace('-', '–');
 }
+
+/** True for a well-formed label: four-digit start year, then the last two digits of the next one. */
+export function isYearLabel(year: unknown): year is string {
+  return typeof year === 'string' && /^\d{4}-\d{2}$/.test(year) && Number(year.slice(5)) === (Number(year.slice(0, 4)) + 1) % 100;
+}
+
+/** The label `by` years later (negative for earlier): shiftYear("2026-27", 1) is "2027-28". */
+export function shiftYear(year: string, by: number): string {
+  const start = Number(year.slice(0, 4)) + by;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+}

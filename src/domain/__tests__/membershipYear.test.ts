@@ -1,4 +1,4 @@
-import { formatYear, membershipYear } from '../membershipYear';
+import { formatYear, isYearLabel, membershipYear, shiftYear } from '../membershipYear';
 
 describe('membershipYear', () => {
   it('starts the new year at midnight Toronto on Sept 1', () => {
@@ -12,5 +12,14 @@ describe('membershipYear', () => {
   });
   it('formats with an en dash', () => {
     expect(formatYear('2026-27')).toBe('2026–27');
+  });
+  it('steps between years, across the century too', () => {
+    expect(shiftYear('2026-27', 1)).toBe('2027-28');
+    expect(shiftYear('2026-27', -1)).toBe('2025-26');
+    expect(shiftYear('2098-99', 1)).toBe('2099-00');
+  });
+  it('knows a real label', () => {
+    expect(['2026-27', '2099-00'].every(isYearLabel)).toBe(true);
+    expect(['2026-28', '2026', '26-27', '', undefined, 2026].some(isYearLabel)).toBe(false);
   });
 });

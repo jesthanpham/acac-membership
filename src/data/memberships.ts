@@ -1,12 +1,18 @@
 import { httpsCallable } from 'firebase/functions';
 import {
-  collection, doc, documentId, endAt, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, startAt,
-  updateDoc, where, type Unsubscribe,
+  collection, doc, documentId, getDoc, getDocsFromServer, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, where,
+  type Transaction, type Unsubscribe,
 } from 'firebase/firestore';
-import { membershipYear } from '../domain/membershipYear';
+import { useEffect, useState } from 'react';
+import { isPaid } from '../domain/cardStatus';
+import { filterMembers } from '../domain/memberSearch';
+import { isYearLabel, membershipYear } from '../domain/membershipYear';
 import type { PaymentRow } from '../domain/paymentsCsv';
-import type { MembershipDoc, PaymentMethod, Role, UserDoc } from '../types';
+import { serverDate } from '../domain/serverClock';
+import type { ImportedMemberDoc, MembershipDoc, PaymentMethod, Role, UserDoc } from '../types';
 import { db, functions } from '../firebase';
+import { keepListening } from './keepListening';
+import { saveNow } from './saving';
 
 export type ClaimResult = {
   claimed: boolean;
@@ -25,22 +31,62 @@ export async function claimImport(): Promise<ClaimResult> {
   return res.data;
 }
 
+export type LiveStatus = 'loading' | 'ready' | 'error';
+
 /**
- * Live list of the signed-in member's own memberships. Must be a query on uid: the rules deny a
- * getDoc of a membership that doesn't exist. An empty result served only from the local cache is
- * skipped, since it may just mean "offline", not "no membership".
+ * Live list of the signed-in member's own memberships, undone ones included. Must be a query on uid: the rules
+ * deny a getDoc of a membership that doesn't exist. An empty result served only from the local cache is
+ * skipped, since it may just mean "offline", not "no membership". After an error it reports 'error' to
+ * `onStatus` and keeps trying.
  */
-export function watchMyMemberships(uid: string, cb: (memberships: MembershipDoc[], fromCache: boolean) => void): Unsubscribe {
+export function watchMyMemberships(
+  uid: string,
+  cb: (memberships: MembershipDoc[], fromCache: boolean) => void,
+  onStatus?: (status: LiveStatus) => void,
+): Unsubscribe {
   const q = query(collection(db, 'memberships'), where('uid', '==', uid));
-  return onSnapshot(
-    q,
-    { includeMetadataChanges: true },
-    (snap) => {
-      if (snap.empty && snap.metadata.fromCache) return;
-      cb(snap.docs.map((d) => d.data() as MembershipDoc), snap.metadata.fromCache);
-    },
-    (e) => console.warn('watchMyMemberships failed', e),
+  return keepListening((ok, fail) =>
+    onSnapshot(
+      q,
+      { includeMetadataChanges: true },
+      (snap) => {
+        ok();
+        if (snap.empty && snap.metadata.fromCache) return;
+        cb(snap.docs.map((d) => d.data() as MembershipDoc), snap.metadata.fromCache);
+        onStatus?.('ready');
+      },
+      (e) => {
+        console.warn('watchMyMemberships failed', e);
+        onStatus?.('error');
+        fail();
+      },
+    ),
   );
+}
+
+export type MyMemberships = {
+  /** Null until the first answer. Kept while status is 'error'. */
+  memberships: MembershipDoc[] | null;
+  fromCache: boolean;
+  status: LiveStatus;
+};
+
+/** watchMyMemberships as a hook. */
+export function useMyMemberships(uid: string | null): MyMemberships {
+  const empty: MyMemberships = { memberships: null, fromCache: true, status: 'loading' };
+  const [state, setState] = useState<MyMemberships & { uid: string | null }>({ ...empty, uid });
+  useEffect(() => {
+    if (!uid) return;
+    const change = (part: Partial<MyMemberships>) =>
+      setState((s) => ({ ...(s.uid === uid ? s : { memberships: null, fromCache: true, status: 'loading' }), ...part, uid }));
+    return watchMyMemberships(
+      uid,
+      (memberships, fromCache) => change({ memberships, fromCache }),
+      (status) => change({ status }),
+    );
+  }, [uid]);
+  if (state.uid !== uid) return empty;
+  return { memberships: state.memberships, fromCache: state.fromCache, status: state.status };
 }
 
 export type MemberRow = UserDoc & { uid: string };
@@ -50,7 +96,7 @@ export async function getUser(uid: string): Promise<UserDoc | null> {
   return snap.exists() ? (snap.data() as UserDoc) : null;
 }
 
-/** Exec read of memberships/{year}_{uid}; execs may read a doc that doesn't exist yet. */
+/** Exec read of memberships/{year}_{uid}; execs may read a doc that doesn't exist yet. Check isPaid: it may be undone. */
 export async function getMembership(uid: string, year: string): Promise<MembershipDoc | null> {
   const snap = await getDoc(doc(db, 'memberships', `${year}_${uid}`));
   return snap.exists() ? (snap.data() as MembershipDoc) : null;
@@ -61,40 +107,72 @@ const ownsPhoto = (uid: string, path: unknown): path is string => typeof path ==
 /** Thrown when the member's pending photo is not the one the exec was looking at. */
 export const PHOTO_CHANGED = 'Photo changed, check again';
 
+export const ALREADY_PAID = 'Already paid for this year';
+export const UNKNOWN_MEMBER = 'Unknown member';
+export const NO_PAYMENT = 'There is no payment to undo';
+
+/**
+ * Write a payment inside a transaction that has already read the current doc. Fits an empty slot or one whose
+ * payment was undone; the caller must have ruled out a payment that still counts.
+ */
+export function setPayment(
+  tx: Transaction,
+  p: { uid: string; year: string; method: PaymentMethod; markedBy: string; markedByName?: string | null },
+): void {
+  tx.set(doc(db, 'memberships', `${p.year}_${p.uid}`), {
+    uid: p.uid,
+    year: p.year,
+    method: p.method,
+    markedBy: p.markedBy,
+    markedByName: p.markedByName?.trim() || null,
+    paidAt: serverTimestamp(),
+    voidedAt: null,
+    voidedBy: null,
+  });
+}
+
 /**
  * Record a cash/e-transfer payment for the current year and approve the pending photo the exec saw
  * (`expectedPendingPath`, null if they saw none), in one transaction. If the pending photo changed since
  * (say, a friend's selfie was submitted), nothing is written and it throws PHOTO_CHANGED so the exec
- * looks again. A pending path outside the member's folder is left alone. Callers must check first that
- * the year isn't already paid (the rules allow no membership updates).
+ * looks again. A pending path outside the member's folder is left alone. Replaces a payment that was undone;
+ * throws ALREADY_PAID over one that still counts. `execName` is kept with the payment for the export.
  */
 export async function markPaid(
   uid: string,
   method: 'cash' | 'etransfer',
   execUid: string,
   expectedPendingPath: string | null,
+  execName?: string | null,
 ): Promise<void> {
-  const year = membershipYear(new Date());
+  const year = membershipYear(serverDate());
   const userRef = doc(db, 'users', uid);
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(userRef);
-    const pending = (snap.exists() ? snap.data().pendingPhotoPath : null) ?? null;
+  await saveNow(async (tx) => {
+    const [user, current] = await Promise.all([tx.get(userRef), tx.get(doc(db, 'memberships', `${year}_${uid}`))]);
+    if (!user.exists()) throw new Error(UNKNOWN_MEMBER);
+    if (current.exists() && isPaid(current.data() as MembershipDoc)) throw new Error(ALREADY_PAID);
+    const pending = user.data().pendingPhotoPath ?? null;
     if (pending !== expectedPendingPath) throw new Error(PHOTO_CHANGED);
-    tx.set(doc(db, 'memberships', `${year}_${uid}`), {
-      uid,
-      year,
-      method: method satisfies PaymentMethod,
-      markedBy: execUid,
-      paidAt: serverTimestamp(),
-    });
+    setPayment(tx, { uid, year, method, markedBy: execUid, markedByName: execName });
     if (ownsPhoto(uid, pending)) tx.update(userRef, { photoPath: pending, pendingPhotoPath: null });
+  });
+}
+
+/** Undo a payment. The record stays, marked with who undid it. Does nothing if it is already undone. */
+export async function voidMembership(uid: string, year: string, execUid: string): Promise<void> {
+  const ref = doc(db, 'memberships', `${year}_${uid}`);
+  await saveNow(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error(NO_PAYMENT);
+    if (!isPaid(snap.data() as MembershipDoc)) return;
+    tx.update(ref, { voidedAt: serverTimestamp(), voidedBy: execUid });
   });
 }
 
 /** Approve the pending photo the exec saw; throws PHOTO_CHANGED if a different one is pending now. */
 export async function approvePhoto(uid: string, expectedPendingPath: string): Promise<void> {
   const userRef = doc(db, 'users', uid);
-  await runTransaction(db, async (tx) => {
+  await saveNow(async (tx) => {
     const snap = await tx.get(userRef);
     const pending = snap.exists() ? snap.data().pendingPhotoPath : null;
     if (pending !== expectedPendingPath) throw new Error(PHOTO_CHANGED);
@@ -104,25 +182,48 @@ export async function approvePhoto(uid: string, expectedPendingPath: string): Pr
 }
 
 export async function setRole(uid: string, role: Role): Promise<void> {
-  await updateDoc(doc(db, 'users', uid), { role });
+  await saveNow((tx) => void tx.update(doc(db, 'users', uid), { role }));
 }
 
-/** Prefix match on lowercased name or email, merged, sorted by name, max 20. */
+// These lists read from the server: getDocs falls back to the local cache when offline, and an empty or partial
+// list would look like the real one.
+async function allUsers(): Promise<MemberRow[]> {
+  const snap = await getDocsFromServer(collection(db, 'users'));
+  return snap.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id }));
+}
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+
+export type MemberListRow = MemberRow & {
+  /** Has a payment that counts for the year asked about. */
+  paid: boolean;
+};
+
+/** Everyone with an account, sorted by name, and whether they paid for `year`. Filter it with filterMembers. */
+export async function listMembers(year: string): Promise<MemberListRow[]> {
+  const [users, memberships] = await Promise.all([
+    allUsers(),
+    getDocsFromServer(query(collection(db, 'memberships'), where('year', '==', year))),
+  ]);
+  const paid = new Set(memberships.docs.map((d) => d.data() as MembershipDoc).filter(isPaid).map((m) => m.uid));
+  return users.map((u) => ({ ...u, paid: paid.has(u.uid) })).sort(byName);
+}
+
+/** Members matching a search, sorted by name. Reads everyone; a screen that keeps the list should use listMembers. */
 export async function searchMembers(q: string): Promise<MemberRow[]> {
-  const term = q.trim().toLowerCase();
-  if (!term) return [];
-  const prefix = (field: 'searchName' | 'email') =>
-    getDocs(query(collection(db, 'users'), orderBy(field), startAt(term), endAt(term + '\uf8ff'), limit(20)));
-  const [byName, byEmail] = await Promise.all([prefix('searchName'), prefix('email')]);
-  const merged = new Map<string, MemberRow>();
-  for (const d of [...byName.docs, ...byEmail.docs]) merged.set(d.id, { ...(d.data() as UserDoc), uid: d.id });
-  return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 20);
+  if (!q.trim()) return [];
+  return filterMembers(await allUsers(), q).sort(byName);
 }
 
-/** Members with a photo waiting for approval. */
+/** When a photo was uploaded, from its path photos/{uid}/{ms}.jpg. */
+const uploadedAt = (path: string | null) => Number(path?.match(/\/(\d+)\.[^/]*$/)?.[1] ?? 0);
+
+/** Every member with a photo waiting for approval, longest wait first. */
 export async function listPhotosWaiting(): Promise<MemberRow[]> {
-  const snap = await getDocs(query(collection(db, 'users'), where('pendingPhotoPath', '!=', null), limit(50)));
-  return snap.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id })).sort((a, b) => a.name.localeCompare(b.name));
+  const snap = await getDocsFromServer(query(collection(db, 'users'), where('pendingPhotoPath', '!=', null)));
+  return snap.docs
+    .map((d) => ({ ...(d.data() as UserDoc), uid: d.id }))
+    .sort((a, b) => uploadedAt(a.pendingPhotoPath) - uploadedAt(b.pendingPhotoPath) || byName(a, b));
 }
 
 /** Most memberships one export reads. A club of a few hundred is far under it; hitting it means something is wrong. */
@@ -137,21 +238,36 @@ export type PaymentList = {
   truncated: boolean;
 };
 
+type StoredImport = ImportedMemberDoc & { previousYears?: Record<string, Pick<ImportedMemberDoc, 'name' | 'claimedBy'>> };
+
+async function allImports(): Promise<StoredImport[]> {
+  return (await getDocsFromServer(collection(db, 'importedMembers'))).docs.map((d) => d.data() as StoredImport);
+}
+
+const toDate = (t: unknown): Date | null => {
+  const at = t as { toDate?: () => Date } | null | undefined;
+  return typeof at?.toDate === 'function' ? at.toDate() : null;
+};
+
 /**
- * Every membership of one year as rows for the treasurer, oldest payment first. Names and emails come from
- * users/{uid} (the exec's own name for "recorded by"). A member or exec with no user doc stays in the list,
- * named "(no user record)" with the uid in the note, so the payment is never dropped from the books. Reads at
- * most PAYMENT_EXPORT_LIMIT + 1 memberships and one query per 30 people. Needs an exec; the rules already allow it.
+ * Every payment of one year as rows for the treasurer, oldest first: undone ones marked as voided, then the people
+ * on that year's imported list who have not signed up. Names and emails come from users/{uid}. A member with no
+ * user doc stays in the list, named "(no user record)" with the uid in the note, so the payment is never dropped
+ * from the books. The exec's name is the one stored with the payment, or their current one on older payments.
  */
 export async function listPayments(year: string): Promise<PaymentList> {
-  const snap = await getDocs(query(collection(db, 'memberships'), where('year', '==', year), limit(PAYMENT_EXPORT_LIMIT + 1)));
+  const [snap, imports] = await Promise.all([
+    getDocsFromServer(query(collection(db, 'memberships'), where('year', '==', year), limit(PAYMENT_EXPORT_LIMIT + 1))),
+    allImports(),
+  ]);
   const truncated = snap.docs.length > PAYMENT_EXPORT_LIMIT;
   const memberships = snap.docs.slice(0, PAYMENT_EXPORT_LIMIT).map((d) => d.data() as MembershipDoc);
 
-  const uids = [...new Set(memberships.flatMap((m) => [m.uid, m.markedBy].filter((u): u is string => typeof u === 'string' && u !== '')))];
+  const wanted = memberships.flatMap((m) => [m.uid, m.markedByName ? null : m.markedBy, m.voidedBy]);
+  const uids = [...new Set(wanted.filter((u): u is string => typeof u === 'string' && u !== ''))];
   const chunks: string[][] = [];
   for (let i = 0; i < uids.length; i += USER_CHUNK) chunks.push(uids.slice(i, i + USER_CHUNK));
-  const found = await Promise.all(chunks.map((c) => getDocs(query(collection(db, 'users'), where(documentId(), 'in', c)))));
+  const found = await Promise.all(chunks.map((c) => getDocsFromServer(query(collection(db, 'users'), where(documentId(), 'in', c)))));
   const users = new Map<string, UserDoc>();
   for (const s of found) for (const d of s.docs) users.set(d.id, d.data() as UserDoc);
 
@@ -159,23 +275,48 @@ export async function listPayments(year: string): Promise<PaymentList> {
     const notes: string[] = [];
     const member = users.get(m.uid);
     if (!member) notes.push(`No user record for member ${m.uid}`);
-    let recordedBy: string | null = null;
-    if (m.markedBy) {
+    let recordedBy = m.markedByName || null;
+    if (!recordedBy && m.markedBy) {
       const exec = users.get(m.markedBy);
       recordedBy = exec?.name ?? NO_USER;
       if (!exec) notes.push(`No user record for exec ${m.markedBy}`);
     }
-    const paidAt = m.paidAt && typeof m.paidAt.toDate === 'function' ? m.paidAt.toDate() : null;
     return {
       name: member?.name ?? NO_USER,
       email: member?.email ?? '',
       method: m.method,
-      paidAt,
+      paidAt: toDate(m.paidAt),
       recordedBy,
       year: m.year,
       note: notes.join('; '),
+      voided: isPaid(m) ? null : { at: toDate(m.voidedAt), by: m.voidedBy ? (users.get(m.voidedBy)?.name ?? m.voidedBy) : null },
     } satisfies PaymentRow;
   });
-  rows.sort((a, b) => (a.paidAt?.getTime() ?? 0) - (b.paidAt?.getTime() ?? 0) || a.name.localeCompare(b.name));
-  return { rows, truncated };
+  rows.sort((a, b) => (a.paidAt?.getTime() ?? 0) - (b.paidAt?.getTime() ?? 0) || byName(a, b));
+
+  // Someone who paid at a table before claiming their imported entry is already in the list above.
+  const counted = new Set(rows.filter((r) => !r.voided).map((r) => r.email));
+  const unclaimed = imports.flatMap((i): PaymentRow[] => {
+    const entry = i.year === year ? i : i.previousYears?.[year];
+    if (!entry || (entry.claimedBy ?? null) !== null || counted.has(i.email)) return [];
+    return [{ name: entry.name, email: i.email, method: 'imported', paidAt: null, recordedBy: null, year, note: '', notSignedUp: true }];
+  });
+  return { rows: [...rows, ...unclaimed.sort(byName)], truncated };
+}
+
+/** Years with at least one payment or imported person, newest first. */
+export async function listPaymentYears(): Promise<string[]> {
+  const imports = await allImports();
+  const years = new Set(imports.flatMap((i) => [i.year, ...Object.keys(i.previousYears ?? {})]));
+  // Jump from one year to the next, reading one membership of each instead of all of them.
+  for (let last: string | null = null; ; ) {
+    const col = collection(db, 'memberships');
+    const snap: { docs: { data: () => unknown }[] } = await getDocsFromServer(
+      last === null ? query(col, orderBy('year'), limit(1)) : query(col, orderBy('year'), startAfter(last), limit(1)),
+    );
+    if (snap.docs.length === 0) break;
+    last = (snap.docs[0].data() as MembershipDoc).year;
+    years.add(last);
+  }
+  return [...years].filter(isYearLabel).sort().reverse();
 }

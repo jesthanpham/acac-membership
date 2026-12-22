@@ -1,5 +1,7 @@
 import { installFakeStorage } from './fakeStorage';
-import { clearSnapshot, loadSnapshot, saveSnapshot, type CardSnapshot } from '../cardSnapshot';
+import {
+  clearSnapshot, loadSnapshot, saveSnapshot, SNAPSHOT_CLOCK_SLACK_MS, SNAPSHOT_MAX_AGE_MS, snapshotState, type CardSnapshot,
+} from '../cardSnapshot';
 
 const snap: CardSnapshot = {
   name: 'Jesthan Pham',
@@ -58,4 +60,20 @@ test('remembers whether the card belongs to an exec; older snapshots load as not
   expect(loadSnapshot()?.exec).toBe(true);
   localStorage.setItem('acac.card.v1', JSON.stringify(snap));
   expect(loadSnapshot()?.exec).toBe(false);
+});
+
+test('a snapshot goes stale after 7 days, or when the clock was turned back', () => {
+  const savedAt = Date.parse('2026-10-15T16:00:00Z');
+  const at = (ms: number) => snapshotState({ savedAt }, savedAt + ms);
+  expect(at(0)).toBe('fresh');
+  expect(at(SNAPSHOT_MAX_AGE_MS)).toBe('fresh');
+  expect(at(SNAPSHOT_MAX_AGE_MS + 1)).toBe('stale');
+  expect(at(-SNAPSHOT_CLOCK_SLACK_MS)).toBe('fresh');
+  expect(at(-SNAPSHOT_CLOCK_SLACK_MS - 1)).toBe('stale');
+});
+
+test('a snapshot with no usable save time is stale', () => {
+  localStorage.setItem('acac.card.v1', JSON.stringify({ ...snap, savedAt: null }));
+  expect(snapshotState(loadSnapshot()!, Date.parse('2026-10-15T16:00:00Z'))).toBe('stale');
+  expect(snapshotState({ savedAt: NaN }, 0)).toBe('stale');
 });
