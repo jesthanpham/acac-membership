@@ -47,10 +47,10 @@ function Card({ onRetry }: { onRetry: () => void }) {
           )}
         </View>
         <View style={[styles.side, wide && styles.sideWide]}>
+          {card ? <AddToHomeScreen /> : null}
           {owes ? <Text style={styles.guidance}>Cash or {E_TRANSFER}.</Text> : null}
           {user?.pendingPhotoPath ? <Text style={styles.line}>Photo waiting for approval.</Text> : null}
           {owes && !verification.verified ? <VerifyEmail address={user?.email} verification={verification} /> : null}
-          {card ? <AddToHomeScreen /> : null}
           <MenuGroup>
             <MenuRow label="Partners and discounts" href={'/partners' as Href} />
             {card ? (

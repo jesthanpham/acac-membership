@@ -58,7 +58,7 @@ test('shows nothing on desktop or iOS Chrome with no install event', async () =>
   expect(b.toJSON()).toBeNull();
 });
 
-test('Not now hides it and it stays hidden for 30 days', async () => {
+test('Not now hides it and it stays hidden for a week', async () => {
   setBrowser(IOS_SAFARI);
   const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
   const first = await render(<AddToHomeScreen />);
@@ -67,12 +67,12 @@ test('Not now hides it and it stays hidden for 30 days', async () => {
   expect(storage.getItem(DISMISS_KEY)).toBe('1000000');
   await first.unmount();
 
-  now.mockReturnValue(1_000_000 + 29 * DAY);
+  now.mockReturnValue(1_000_000 + 6 * DAY);
   const second = await render(<AddToHomeScreen />);
   expect(second.toJSON()).toBeNull();
   await second.unmount();
 
-  now.mockReturnValue(1_000_000 + 31 * DAY);
+  now.mockReturnValue(1_000_000 + 8 * DAY);
   await render(<AddToHomeScreen />);
   expect(screen.getByText(/Share → Add to Home Screen/)).toBeTruthy();
 });

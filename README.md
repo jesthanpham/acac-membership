@@ -161,4 +161,4 @@ tests/           screen tests (tests/app), rules, functions and script tests (te
 docs/            design doc, launch checklist, data inventory
 ```
 
-More in `docs/`: the [design doc](docs/design.md) (goals, non-goals, threats), [what data is stored](docs/DATA.md) (who can read it, how a member is deleted, open decisions) and the [launch checklist](docs/LAUNCH.md).
+More in `docs/`: the [design doc](docs/design.md) (goals, non-goals, threats), [what data is stored](docs/DATA.md) (who can read it, how a member is deleted, open decisions), the [launch checklist](docs/LAUNCH.md) and a [note for partner shops](docs/PARTNERS.md).

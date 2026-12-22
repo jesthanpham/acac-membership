@@ -134,6 +134,8 @@ Do this once before the real booth day, at the booth spot, on campus Wi-Fi, with
 4. Delete the test people with `scripts/delete-member.mjs` and `--delete-memberships` (see [`DATA.md`](DATA.md)).
    Delete the test event in the app as an owner.
 
+- [ ] Send each partner shop the [note for partner shops](PARTNERS.md), with a contact email filled in.
+
 ## 8. Real-phone test
 
 Not done yet. Use the live site. Phones only allow the camera and offline mode over HTTPS, so a laptop's local address

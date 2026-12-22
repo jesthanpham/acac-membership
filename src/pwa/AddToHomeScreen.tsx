@@ -6,7 +6,8 @@ import { color, hairline, radius, space, type, width } from '@/ui/theme';
 import { getInstallEvent, setInstallEvent, startCapturingInstallPrompt, subscribeInstallEvent } from './installPrompt';
 
 export const DISMISS_KEY = 'acac.a2hs.dismissedAt';
-const HIDE_MS = 30 * 24 * 60 * 60 * 1000;
+/** "Not now" only buys a week: without the home-screen icon the card is slow to reach at a till. */
+const HIDE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Safari's own flag for a page opened from the home screen. */
 type SafariNavigator = Navigator & { standalone?: boolean };
@@ -34,7 +35,7 @@ function recentlyDismissed(): boolean {
   }
 }
 
-/** A small hint under the card: iOS Safari instructions, or an Install button where the browser offers one. */
+/** The step right under the card: iOS Safari instructions, or an Install button where the browser offers one. */
 export function AddToHomeScreen() {
   const web = Platform.OS === 'web' && typeof window !== 'undefined';
   const [hidden, setHidden] = useState(() => !web || isStandalone() || recentlyDismissed());
@@ -70,13 +71,14 @@ export function AddToHomeScreen() {
 
   return (
     <View style={styles.box}>
+      <Text accessibilityRole="header" style={styles.title}>
+        Put your card on your home screen
+      </Text>
+      <Text style={styles.text}>One tap at the till, and it still opens with no signal.</Text>
       {installEvent ? (
-        <>
-          <Text style={styles.text}>Keep your card on your home screen.</Text>
-          <Button label="Install" compact onPress={install} />
-        </>
+        <Button label="Install" compact onPress={install} />
       ) : (
-        <Text style={styles.text}>To keep your card handy, tap Share → Add to Home Screen.</Text>
+        <Text style={styles.steps}>Tap Share → Add to Home Screen.</Text>
       )}
       <TextButton label="Not now" tone="muted" onPress={dismiss} />
     </View>
@@ -90,10 +92,12 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'center',
     borderWidth: hairline,
-    borderColor: color.lineCard,
+    borderColor: color.brand,
     borderRadius: radius.lg,
     padding: space.md,
     backgroundColor: color.surface,
   },
-  text: { ...type.body, color: color.ink },
+  title: { ...type.lead, color: color.ink },
+  text: { ...type.body, color: color.muted },
+  steps: { ...type.bodyStrong, color: color.ink },
 });
