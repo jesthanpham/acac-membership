@@ -27,5 +27,5 @@ export function Avatar({ name, photoPath, uri, size = 40 }: { name: string; phot
 
 const styles = StyleSheet.create({
   frame: { backgroundColor: color.photoTint, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 },
-  initials: { fontFamily: font.semi, color: color.forest },
+  initials: { ...font.semi, color: color.forest },
 });

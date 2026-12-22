@@ -57,11 +57,10 @@ export function TwoColumn({ side, main, sideWidth = 300, fill }: { side: ReactNo
 
 const seal = require('../../assets/brand/seal.png');
 const sealMark = require('../../assets/brand/seal-mark.png');
-const ground = require('../../assets/brand/card-ground.jpg');
 
 /**
- * Sign-in, sign-up and the other single-task forms. On a phone: a band of the card's artwork with the club name
- * above the form. On a wide window the artwork and seal fill the left half and the form sits in the right.
+ * Sign-in, sign-up and the other single-task forms. On a phone: a forest band with the club name
+ * above the form. On a wide window a forest panel with the seal fills the left half and the form sits in the right.
  */
 export function FormScreen({ title, children, intro }: { title: string; children: ReactNode; intro?: string }) {
   const wide = useWide();
@@ -78,7 +77,6 @@ export function FormScreen({ title, children, intro }: { title: string; children
     return (
       <View style={styles.splitRow}>
         <View style={styles.brandPanel}>
-          <Image source={ground} style={styles.cover} resizeMode="cover" alt="" />
           <Image source={seal} style={styles.sealLarge} alt="Asian Canadians Association Carleton" />
           <Text style={styles.brandSub}>ACAC membership card</Text>
         </View>
@@ -91,7 +89,6 @@ export function FormScreen({ title, children, intro }: { title: string; children
   return (
     <ScrollView style={styles.fill} contentContainerStyle={styles.phoneForm} keyboardShouldPersistTaps="handled">
       <View style={[styles.band, safeTopBand]}>
-        <Image source={ground} style={styles.cover} resizeMode="cover" alt="" />
         <Image source={sealMark} style={styles.sealSmall} alt="" />
         <View style={styles.bandText}>
           <Text style={styles.bandName}>ACAC</Text>
@@ -393,7 +390,6 @@ const styles = StyleSheet.create({
   columnMain: { flex: 1 },
   columnFill: { flex: 1, alignSelf: 'stretch' },
 
-  cover: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
   phoneForm: { flexGrow: 1 },
   band: { backgroundColor: color.forest, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.lg },
   sealSmall: { width: 56, height: 56 },

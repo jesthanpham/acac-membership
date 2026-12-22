@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     gap: space.xs,
     alignSelf: 'flex-start',
     minHeight: touch,
-    borderRadius: radius.full,
+    borderRadius: radius.sm,
     borderWidth: hairline,
     borderColor: color.lineStrong,
     backgroundColor: color.surface,

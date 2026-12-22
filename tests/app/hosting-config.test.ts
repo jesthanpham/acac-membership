@@ -91,7 +91,7 @@ describe('head injection', () => {
     const page = inject(EXPO_HTML);
     page.run();
     const themeColor = /name="theme-color" content="([^"]+)"/.exec(page.read())?.[1];
-    expect([themeColor, manifest.theme_color, manifest.background_color]).toEqual(['#f6f3ec', '#f6f3ec', '#f6f3ec']);
+    expect([themeColor, manifest.theme_color, manifest.background_color]).toEqual(['#ffffff', '#ffffff', '#ffffff']);
   });
 
   test.each([

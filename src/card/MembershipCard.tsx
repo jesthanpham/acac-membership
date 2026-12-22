@@ -4,7 +4,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { formatYear } from '@/domain/membershipYear';
 import { Icon, type IconName } from '@/ui/Icon';
 import { initials } from '@/ui/initials';
-import { color, hairline, radius, shadow, space, type, width } from '@/ui/theme';
+import { color, hairline, radius, space, type, width } from '@/ui/theme';
 import { LiveClock } from './LiveClock';
 import { Shimmer, useSheen } from './Shimmer';
 
@@ -49,7 +49,7 @@ type Look = {
 /**
  * What each state looks like. They differ in ground, block and icon as well as colour, so a glance across a
  * counter can't mistake one for another:
- *   active             club artwork in forest, brass edge, moving sheen, mint block
+ *   active             forest card, moving sheen, mint block
  *   active-unverified  white card, solid amber block
  *   pending            white card, outlined block
  *   expired            grey card, solid dark block, photo in grey
@@ -60,7 +60,7 @@ const LOOKS: Record<CardState, Look> = {
   active: {
     word: 'Active',
     icon: 'check',
-    card: { backgroundColor: color.forest, borderColor: 'transparent' },
+    card: { backgroundColor: color.forest, borderColor: color.forest },
     block: { backgroundColor: color.mint, borderColor: color.mint },
     tint: color.forestDeep,
   },
@@ -102,7 +102,6 @@ const LOOKS: Record<CardState, Look> = {
 };
 
 const sealMark = require('../../assets/brand/seal-mark.png');
-const ground = require('../../assets/brand/card-ground.jpg');
 
 const checkedAt = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Toronto',
@@ -132,13 +131,8 @@ export function MembershipCard({ name, photoUri, status, year, photoPending, qrV
   return (
     <View style={[styles.card, look.card]}>
       {active ? (
-        <View aria-hidden pointerEvents="none" style={styles.brass}>
-          {sheen ? <Shimmer progress={sheen} tint={color.sheen} strength={0.95} /> : null}
-          <View style={styles.ground}>
-            <Image source={ground} style={styles.art} resizeMode="cover" alt="" />
-            {sheen ? <Shimmer testID="shimmer" progress={sheen} tint={color.mint} strength={0.14} /> : null}
-            <View style={styles.edge} />
-          </View>
+        <View aria-hidden pointerEvents="none" style={styles.ground}>
+          {sheen ? <Shimmer testID="shimmer" progress={sheen} tint={color.mint} strength={0.14} /> : null}
         </View>
       ) : null}
 
@@ -162,7 +156,7 @@ export function MembershipCard({ name, photoUri, status, year, photoPending, qrV
             <Text style={[styles.small, { color: quiet }]}>{formatYear(year)}</Text>
           </View>
           <View role="status" accessibilityLabel={`Membership status: ${look.word}`} style={[styles.block, look.block]}>
-            <Icon name={look.icon} size={28} tint={look.tint} weight={active ? 3 : 2.25} />
+            <Icon name={look.icon} size={22} tint={look.tint} weight={active ? 3 : 2.25} />
             <View style={styles.fill}>
               <Text style={[look.word.length > 8 ? styles.wordLong : styles.word, { color: look.tint }]}>{look.word}</Text>
               {look.sub ? <Text style={[styles.sub, { color: look.tint }]}>{look.sub}</Text> : null}
@@ -209,21 +203,17 @@ function Photo({ name, uri, missing, unloaded, grey }: { name: string; uri: stri
 
 const QR = 160;
 const QR_TILE = 200; // 20px of white on every side, so it scans on the dark card
-const PHOTO = { width: 114, height: 152 };
-const inner = radius.lg - hairline;
+const PHOTO = { width: 96, height: 128 };
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  card: { ...shadow, width: '100%', maxWidth: width.card, alignSelf: 'center', borderRadius: radius.lg, borderWidth: hairline, padding: space.lg, gap: space.md },
+  card: { width: '100%', maxWidth: width.card, alignSelf: 'center', borderRadius: radius.lg, borderWidth: hairline, padding: space.lg, gap: space.md },
 
-  // The brass shows as a 1px frame around the ground. The frame sits over the card's own transparent border.
-  brass: { position: 'absolute', top: -hairline, right: -hairline, bottom: -hairline, left: -hairline, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.brass },
-  ground: { position: 'absolute', top: hairline, right: hairline, bottom: hairline, left: hairline, borderRadius: inner, overflow: 'hidden', backgroundColor: color.forest },
-  art: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
-  edge: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: inner, borderWidth: hairline, borderColor: 'rgba(255,255,255,0.14)' },
+  // Only there to clip the moving sheen to the card's corners.
+  ground: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: radius.lg, overflow: 'hidden' },
 
   header: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  seal: { width: 40, height: 40 },
+  seal: { width: 32, height: 32 },
   club: { ...type.lead },
   small: { ...type.small },
 
@@ -237,7 +227,7 @@ const styles = StyleSheet.create({
   name: { ...type.title },
   nameLong: { ...type.heading },
   nameLongest: { ...type.lead },
-  block: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 52, borderRadius: radius.sm, borderWidth: hairline, paddingHorizontal: space.md, paddingVertical: space.xxs },
+  block: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44, borderRadius: radius.sm, borderWidth: hairline, paddingHorizontal: space.md, paddingVertical: space.xxs },
   word: { ...type.title },
   wordLong: { ...type.lead },
   sub: { ...type.small },

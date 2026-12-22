@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const file = process.argv[2] ?? 'dist/index.html';
 const tags = `
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#f6f3ec" />
+    <meta name="theme-color" content="#ffffff" />
     <link rel="icon" type="image/png" href="/icons/favicon.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
