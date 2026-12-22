@@ -155,24 +155,6 @@ describe('when the camera does not start', () => {
   });
 });
 
-test('pausing ignores what is read but leaves the camera running', async () => {
-  const onScan = jest.fn();
-  let tree!: ReturnType<typeof create>;
-  const at = (paused: boolean) => <QrScanner onScan={onScan} onError={() => {}} paused={paused} />;
-  await act(async () => {
-    tree = create(at(false), { createNodeMock: () => ({}) });
-  });
-  const inst = mockInstances[0];
-  inst.read('one');
-  await act(async () => tree.update(at(true)));
-  inst.read('two');
-  await act(async () => tree.update(at(false)));
-  inst.read('three');
-  expect(onScan.mock.calls).toEqual([['one'], ['three']]);
-  expect(inst.pause).not.toHaveBeenCalled();
-  expect(inst.start).toHaveBeenCalledTimes(1);
-  expect(mockInstances).toHaveLength(1);
-});
 
 describe('hiding the page', () => {
   const renderLive = async (onError = jest.fn()) => {

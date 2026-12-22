@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type TextInputProps } from 'react-native';
+import { useState, type Ref } from 'react';
+import { Pressable, StyleSheet, Text, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { isEmail, normalizeEmail } from '@/domain/email';
 import { Field } from '@/ui/form';
 import { color, radius, space, touch, type } from '@/ui/theme';
@@ -11,7 +11,7 @@ export const emailProblem = (email: string) =>
   !email.trim() ? 'Enter your email.' : isEmail(normalizeEmail(email)) ? null : "That doesn't look like an email address.";
 export const newPasswordProblem = (password: string) => (password.length >= MIN_PASSWORD ? null : `Use at least ${MIN_PASSWORD} characters.`);
 
-type Props = Pick<TextInputProps, 'value' | 'onChangeText'> & { error?: string | null; onSubmit: () => void };
+type Props = Pick<TextInputProps, 'value' | 'onChangeText'> & { ref?: Ref<TextInputInstance>; error?: string | null; onSubmit: () => void };
 
 export function NameField({ onSubmit, ...props }: Props) {
   // 100 is the most the Firestore rules accept.

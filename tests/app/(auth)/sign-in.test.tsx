@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { signInWithEmailAndPassword } from 'firebase/auth';
+import { clearFocused, focused } from '@/ui/__tests__/focused';
+import { FOCUS_DELAY_MS } from '@/ui/useInvalidFocus';
 import SignIn from '../../../app/(auth)/sign-in';
 
 jest.mock('@/firebase', () => ({ auth: { name: 'auth' } }));
@@ -27,6 +29,14 @@ test('an empty field is pointed out instead of sent', async () => {
   expect(screen.getByText('Enter your password.')).toBeTruthy();
   expect(screen.queryByText('Enter your email.')).toBeNull();
   expect(signInWithEmailAndPassword).not.toHaveBeenCalled();
+});
+
+test('focus moves to the first field to fix', async () => {
+  await render(<SignIn />);
+  clearFocused();
+  await enter();
+  await act(() => new Promise((r) => setTimeout(r, FOCUS_DELAY_MS + 10)));
+  expect(focused()).toEqual(['Email']);
 });
 
 test('the password can be shown and hidden', async () => {

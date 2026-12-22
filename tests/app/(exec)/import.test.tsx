@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { importMemberList } from '@/data/imports';
 import { formatYear, membershipYear, shiftYear } from '@/domain/membershipYear';
+import { NO_SERVER_TIME } from '@/domain/serverClock';
 import ImportScreen from '../../../app/(exec)/import';
 
 const mockRouter = { push: jest.fn(), dismissTo: jest.fn() };
@@ -92,6 +93,7 @@ test("next year's list can be loaded early", async () => {
   await paste('name,email\nAl,a@x.ca');
   await press('Import 1 person');
   expect(screen.getByText(`Import 1 person for ${formatYear(next)}?`)).toBeTruthy();
+  expect(screen.getByText(/stay on this year's list, so import them again later/)).toBeTruthy();
   await press('Import');
   expect(mockImport.mock.calls[0][1].year).toBe(next);
 });
@@ -126,6 +128,38 @@ test('keeps the list when the import could not start', async () => {
   await importTwo();
   expect(await screen.findByText(/^Couldn't start the import, so nothing was saved/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Import 2 people' })).toBeEnabled();
+});
+
+test('says so when the date could not be checked', async () => {
+  mockImport.mockRejectedValue(new Error(NO_SERVER_TIME));
+  await importTwo();
+  expect(await screen.findByText(NO_SERVER_TIME)).toBeTruthy();
+});
+
+test('people left on this year\'s list are named, and not counted as already listed', async () => {
+  const kept = [{ name: 'Al', email: 'a@x.ca', why: 'not-signed-up' }, { name: 'Bo', email: 'b@x.ca', why: 'matched' }];
+  mockImport.mockResolvedValue(report({ skipped: 3, kept }));
+  await importTwo();
+  expect(await screen.findByText(`Nobody new was added to the ${label} list.`)).toBeTruthy();
+  expect(screen.queryByText(/^Everyone was already/)).toBeNull();
+  expect(screen.getByLabelText('Already listed: 1')).toBeTruthy();
+  expect(screen.getByText("Al (a@x.ca): hasn't signed up yet")).toBeTruthy();
+  expect(screen.getByText('Bo (b@x.ca): matched by hand, try again after January 1')).toBeTruthy();
+});
+
+test('the region that announces progress is there before the import and still there after it', async () => {
+  const live = () => screen.container.queryAll((el) => el.props.accessibilityLiveRegion === 'polite');
+  let finish!: (r: object) => void;
+  mockImport.mockReturnValue(new Promise((r) => (finish = r)));
+  await render(<ImportScreen />);
+  const before = live();
+  await paste('name,email\nAl,a@x.ca\nBo,b@x.ca');
+  await press('Import 2 people');
+  await press('Import');
+  const region = live().find((el) => before.includes(el) && within(el).queryByText(/^Importing/));
+  expect(region).toBeTruthy();
+  await act(async () => finish(report({ imported: 2 })));
+  expect(within(region!).getByText(`Imported 2 people for ${label}.`)).toBeTruthy();
 });
 
 test('a picked file goes into the preview', async () => {

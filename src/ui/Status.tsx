@@ -14,6 +14,9 @@ const BADGES: Record<BadgeStatus, { label: string; icon: IconName | null; bg: st
   owner: { label: 'Owner', icon: null, bg: color.forest, fg: color.onDark },
 };
 
+/** The word on a badge, for the label of a row that has one. */
+export const badgeLabel = (status: BadgeStatus) => BADGES[status].label;
+
 /**
  * A small icon-and-word tag for a member's state.
  * - `status`: "active", "unpaid", "expired", "photo" (waiting for approval), "exec" or "owner"
@@ -42,7 +45,6 @@ export function Chip({ label, selected, onPress, count }: { label: string; selec
       accessibilityLabel={count === undefined ? label : `${label}, ${count}`}
       aria-checked={selected}
       onPress={onPress}
-      hitSlop={6}
       style={({ pressed, hovered }: PressState) => [styles.chip, ease, (hovered || pressed) && styles.chipHover, selected && styles.chipOn]}
     >
       {selected ? <Icon name="check" size={16} tint={tint} weight={2.5} /> : null}
@@ -75,7 +77,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.xs,
     alignSelf: 'flex-start',
-    minHeight: touch - 8,
+    minHeight: touch,
     borderRadius: radius.full,
     borderWidth: hairline,
     borderColor: color.lineStrong,

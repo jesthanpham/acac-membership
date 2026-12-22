@@ -4,6 +4,8 @@ import { approvePhoto, getMembership, getUser, markPaid, setRole, voidMembership
 import { photoObjectUrl, rejectPhoto } from '@/data/photos';
 import { SaveTimeoutError } from '@/data/saving';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
+import { NO_SERVER_TIME } from '@/domain/serverClock';
+import { resetPhotos } from '@/ui/usePhotoUrl';
 import MemberDetail from '../../../../app/(exec)/members/[uid]';
 
 const mockRouter = { dismissTo: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn() };
@@ -20,6 +22,7 @@ jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn(), rejectPhoto: jest
 jest.mock('@/data/imports', () => ({ linkImport: jest.fn(), searchImports: jest.fn() }));
 jest.mock('@/data/memberships', () => ({
   PHOTO_CHANGED: 'Photo changed, check again',
+  NAME_CHANGED: 'Name changed, check again',
   ALREADY_PAID: 'Already paid for this year',
   getUser: jest.fn(),
   getMembership: jest.fn(),
@@ -54,6 +57,7 @@ const signInAs = (role: string, uid = 'exec1') => (mockSession = { status: 'sign
 
 beforeEach(() => {
   jest.resetAllMocks();
+  resetPhotos();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   (photoObjectUrl as jest.Mock).mockImplementation(async (p: string) => `blob:${p}`);
@@ -111,7 +115,7 @@ describe('photos', () => {
     await render(<MemberDetail />);
     user.mockResolvedValue({ ...ann, photoPath: NEW });
     await press('Approve photo');
-    expect(approvePhoto).toHaveBeenCalledWith('u1', NEW);
+    expect(approvePhoto).toHaveBeenCalledWith('u1', NEW, 'Ann Lee');
     expect(screen.getByText('Photo approved. It is on their card now.')).toBeTruthy();
     expect(uriOf('Photo of Ann Lee')).toBe(`blob:${NEW}`);
   });
@@ -125,23 +129,26 @@ describe('photos', () => {
     expect(screen.getByText('Photo rejected. Ask Ann to send a new one.')).toBeTruthy();
     expect(uriOf('Photo of Ann Lee')).toBe(`blob:${OLD}`);
   });
-  test('a photo that did not load cannot be approved, by itself or with a payment', async () => {
+  test('a photo that did not load cannot be approved until it does', async () => {
     (photoObjectUrl as jest.Mock).mockImplementation(async (p: string) => {
       if (p === NEW) throw new Error('offline');
       return `blob:${p}`;
     });
     await render(<MemberDetail />);
     expect(button('Approve photo')).toBeDisabled();
-    expect(button('Mark paid: cash')).toBeDisabled();
     expect(button('Reject photo')).toBeEnabled();
     (photoObjectUrl as jest.Mock).mockImplementation(async (p: string) => `blob:${p}`);
     await press('Load photo again');
     expect(button('Approve photo')).toBeEnabled();
   });
-  test('a file the browser cannot draw counts as not loaded', async () => {
+  test('a file the browser cannot draw counts as not loaded, and is read again on request', async () => {
     await render(<MemberDetail />);
     await fireEvent(screen.getByLabelText('New photo of Ann Lee'), 'error');
     expect(button('Approve photo')).toBeDisabled();
+    (photoObjectUrl as jest.Mock).mockClear();
+    await press('Load photo again');
+    expect(photoObjectUrl).toHaveBeenCalledWith(NEW);
+    expect(button('Approve photo')).toBeEnabled();
   });
   test('if they send another one meanwhile, shows it and asks to check again', async () => {
     await render(<MemberDetail />);
@@ -163,10 +170,10 @@ describe('photos', () => {
 describe('payments', () => {
   test('asks first, and Cancel saves nothing', async () => {
     await render(<MemberDetail />);
-    await press('Mark paid: e-transfer');
-    expect(screen.getByText('Mark Ann Lee paid: e-transfer?')).toBeTruthy();
+    await press('Mark paid: e\u2011transfer');
+    expect(screen.getByText('Mark Ann Lee paid: e\u2011transfer?')).toBeTruthy();
     await press('Cancel');
-    expect(screen.queryByText('Mark Ann Lee paid: e-transfer?')).toBeNull();
+    expect(screen.queryByText('Mark Ann Lee paid: e\u2011transfer?')).toBeNull();
     expect(markPaid).not.toHaveBeenCalled();
   });
   test('says that it also approves the waiting photo, and shows that photo', async () => {
@@ -181,11 +188,37 @@ describe('payments', () => {
     await render(<MemberDetail />);
     membership.mockResolvedValue(payment);
     await pay();
-    expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1', NEW, 'Exec One');
+    expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1', NEW, 'Exec One', { approvePhoto: true, expectedName: 'Ann Lee' });
     expect(screen.getByText('Active')).toBeTruthy();
     expect(screen.getByText('Paid: cash')).toBeTruthy();
     expect(screen.getByText('Recorded by Exec One on Mon, Oct 5, 2026')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Mark paid: cash' })).toBeNull();
+  });
+  test('a waiting photo that will not load does not block the payment, and stays waiting', async () => {
+    user.mockResolvedValue(waiting);
+    (photoObjectUrl as jest.Mock).mockImplementation(async (p: string) => {
+      if (p === NEW) throw new Error('offline');
+      return `blob:${p}`;
+    });
+    await render(<MemberDetail />);
+    await press('Mark paid: cash');
+    expect(screen.getByText(/Their new photo is not approved and stays waiting/)).toBeTruthy();
+    await press('Mark paid without approving the photo');
+    expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1', NEW, 'Exec One', { approvePhoto: false, expectedName: 'Ann Lee' });
+  });
+  test('a name that changed stops the payment and shows the new name', async () => {
+    (markPaid as jest.Mock).mockRejectedValueOnce(new Error('Name changed, check again'));
+    await render(<MemberDetail />);
+    user.mockResolvedValue({ ...ann, name: 'Zed Lee' });
+    await pay();
+    expect(screen.getByText(/^Nothing was saved: they just changed their name/)).toBeTruthy();
+    expect(screen.getByText('Zed Lee')).toBeTruthy();
+  });
+  test('says so when the date could not be checked', async () => {
+    (markPaid as jest.Mock).mockRejectedValueOnce(new Error(NO_SERVER_TIME));
+    await render(<MemberDetail />);
+    await pay();
+    expect(screen.getByText(NO_SERVER_TIME)).toBeTruthy();
   });
   test('tapping twice records one payment', async () => {
     let finish!: () => void;

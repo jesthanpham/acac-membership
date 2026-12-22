@@ -1,12 +1,12 @@
-import type { TabIconName } from './icons';
+import type { IconName } from '@/ui/Icon';
 
-export type TabItem = { key: TabIconName; label: string; href: '/' | '/members' | '/events' | '/more' };
+export type TabItem = { key: 'card' | 'members' | 'events' | 'more'; icon: IconName; label: string; href: '/' | '/members' | '/events' | '/more' };
 
 export const TABS: readonly TabItem[] = [
-  { key: 'card', label: 'Card', href: '/' },
-  { key: 'members', label: 'Members', href: '/members' },
-  { key: 'events', label: 'Events', href: '/events' },
-  { key: 'more', label: 'More', href: '/more' },
+  { key: 'card', icon: 'card', label: 'Card', href: '/' },
+  { key: 'members', icon: 'people', label: 'Members', href: '/members' },
+  { key: 'events', icon: 'calendar', label: 'Events', href: '/events' },
+  { key: 'more', icon: 'menu', label: 'More', href: '/more' },
 ];
 
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);

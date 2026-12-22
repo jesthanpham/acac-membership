@@ -24,11 +24,15 @@ export type MembershipCardProps = {
   year: string;
   /** No approved photo yet. An "active" card then shows as "active-unverified". */
   photoPending: boolean;
+  /** There is an approved photo, but it could not be downloaded. */
+  photoFailed?: boolean;
   qrValue: string;
   /** Server-minus-device clock offset in ms, for the live clock. */
   offsetMs: number;
   /** Set when the card comes from the offline copy: when that copy was last confirmed. Adds a line saying so. */
   offlineSince?: Date | null;
+  /** The card is a saved copy and the server is being asked right now. Wins over `offlineSince`. */
+  checking?: boolean;
 };
 
 type Look = {
@@ -71,7 +75,7 @@ const LOOKS: Record<CardState, Look> = {
   pending: {
     word: 'Not paid yet',
     sub: 'Not active',
-    note: 'Pay an exec to activate your card.',
+    note: 'Show this to an exec to pay.',
     icon: 'clock',
     card: { backgroundColor: color.surface, borderColor: color.lineStrong },
     block: outlined,
@@ -80,7 +84,7 @@ const LOOKS: Record<CardState, Look> = {
   expired: {
     word: 'Expired',
     sub: 'Not active',
-    note: 'Pay an exec to renew.',
+    note: 'Show this to an exec to renew.',
     icon: 'ban',
     card: { backgroundColor: color.sunken, borderColor: color.lineStrong },
     block: { backgroundColor: color.neutral, borderColor: color.neutral },
@@ -117,13 +121,14 @@ const nameStyle = (name: string) => {
 };
 
 /** The card is the product. At 375px wide every state is at most 560px tall, QR included. */
-export function MembershipCard({ name, photoUri, status, year, photoPending, qrValue, offsetMs, offlineSince }: MembershipCardProps) {
+export function MembershipCard({ name, photoUri, status, year, photoPending, qrValue, offsetMs, photoFailed = false, offlineSince, checking = false }: MembershipCardProps) {
   const state: CardState = status === 'active' && photoPending ? 'active-unverified' : status;
   const look = LOOKS[state];
   const active = state === 'active';
   const ink = active ? color.onDark : color.ink;
   const quiet = active ? color.mintText : color.muted;
   const sheen = useSheen(active);
+  const freshness = checking ? 'Checking…' : offlineSince ? `Offline. Last checked ${checkedAt.format(offlineSince)}` : null;
   return (
     <View style={[styles.card, look.card]}>
       {active ? (
@@ -148,7 +153,7 @@ export function MembershipCard({ name, photoUri, status, year, photoPending, qrV
       </View>
 
       <View style={styles.identity}>
-        <Photo key={photoUri} name={name} uri={photoPending ? null : photoUri} missing={photoPending} grey={state !== 'active' && state !== 'active-unverified'} />
+        <Photo key={photoUri} name={name} uri={photoPending ? null : photoUri} missing={photoPending} unloaded={photoFailed} grey={state !== 'active' && state !== 'active-unverified'} />
         <View style={styles.details}>
           <View>
             <Text accessibilityRole="header" numberOfLines={3} style={[nameStyle(name), { color: ink }]}>
@@ -166,10 +171,10 @@ export function MembershipCard({ name, photoUri, status, year, photoPending, qrV
         </View>
       </View>
 
-      {look.note || offlineSince ? (
+      {look.note || freshness ? (
         <View style={styles.notes}>
           {look.note ? <Text style={[styles.note, { color: ink }]}>{look.note}</Text> : null}
-          {offlineSince ? <Text style={[styles.small, { color: quiet }]}>Offline. Last checked {checkedAt.format(offlineSince)}</Text> : null}
+          {freshness ? <Text style={[styles.small, { color: quiet }]}>{freshness}</Text> : null}
         </View>
       ) : null}
 
@@ -186,12 +191,12 @@ export function MembershipCard({ name, photoUri, status, year, photoPending, qrV
 }
 
 /** The approved photo, or initials when there is none or it can't be shown. Keyed by its address by the caller. */
-function Photo({ name, uri, missing, grey }: { name: string; uri: string | null; missing: boolean; grey: boolean }) {
+function Photo({ name, uri, missing, unloaded, grey }: { name: string; uri: string | null; missing: boolean; unloaded: boolean; grey: boolean }) {
   const [failed, setFailed] = useState(false);
   if (uri && !failed) {
     return <Image source={{ uri }} style={[styles.photo, grey && styles.grey]} resizeMode="cover" accessibilityLabel="Member photo" onError={() => setFailed(true)} />;
   }
-  const caption = missing ? 'No approved photo' : failed ? "Photo didn't load" : null;
+  const caption = missing ? 'No approved photo' : failed || unloaded ? "Photo didn't load" : null;
   return (
     <View style={[styles.photo, styles.photoEmpty]}>
       <Text aria-hidden style={styles.initials}>

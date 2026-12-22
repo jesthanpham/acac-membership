@@ -177,15 +177,12 @@ Offline and updates:
 ## 9. Fixing a payment mistake
 
 An exec opens the person in Members and taps **Undo payment**, then marks the right person paid, or picks the right
-method. The undone payment stays in the export, marked as voided, unless the same person is
-marked paid again for that year. Then the new payment replaces it, so tell the treasurer.
+method. The undone payment stays in the export, marked as voided, even if the same person is marked paid again for
+that year.
 
-One case needs the console: an exec matched the **wrong person** to a name on the paid list. After Undo payment, that
-name is still taken. An owner of the Firebase project fixes it:
-
-1. Firestore > `importedMembers` > the document named with the email from the list.
-2. Change `claimedBy` to **null** (pick the type `null`). Leave the other fields alone.
-3. Match the right person in the app. If the entry has their own confirmed email, opening the app is enough.
+If an exec matched the **wrong person** to a name on the paid list, Undo payment also frees that name, so the right
+person can be matched straight away. An undone payment never comes back on its own: an exec has to mark the person
+paid or match them again.
 
 ## 10. At the door
 
@@ -199,8 +196,8 @@ name is still taken. An owner of the Firebase project fixes it:
 
 - The membership year changes on September 1, Toronto time. Everyone's card then says **Expired** until they renew.
 - Import the 2027–28 list with **Next year** picked before September 1, or **This year** after it. Loading it early
-  moves returning people to the new year, so anyone who paid for 2026–27 but never signed up can't activate that year
-  any more.
+  leaves two groups on the 2026–27 list: people who paid for 2026–27 but haven't signed up yet, and people an exec
+  matched by hand. The import summary lists them. Import the list again after September 1 to move them over.
 - Returning members turn active when they open the app after September 1. People matched by hand last year are matched
   again by the import.
 - Old payments and last year's list details are kept.

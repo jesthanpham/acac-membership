@@ -2,8 +2,8 @@ import { usePathname, useRouter, type Href } from 'expo-router';
 import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { UpdateBar } from '@/pwa/UpdateBar';
 import { useAutoUpdate } from '@/pwa/useAutoUpdate';
-import { color, radius, space, type } from '@/ui/theme';
-import { TabIcon } from './icons';
+import { Icon } from '@/ui/Icon';
+import { color, hairline, radius, space, touch, type } from '@/ui/theme';
 import { TABS, tabFor, type TabItem } from './tabs';
 
 type Insets = { top: number; bottom: number; left: number };
@@ -25,7 +25,7 @@ export function NavBar({ tabs, wide, insets }: { tabs: boolean; wide: boolean; i
   if (!tabs) {
     if (!showUpdate) return null;
     return (
-      <View style={{ backgroundColor: color.forest, paddingBottom: inset(0, 'bottom', insets) }}>
+      <View style={{ backgroundColor: color.ink, paddingBottom: inset(0, 'bottom', insets) }}>
         <UpdateBar />
       </View>
     );
@@ -54,7 +54,7 @@ export function NavBar({ tabs, wide, insets }: { tabs: boolean; wide: boolean; i
           wide && (selected || pressed || hovered) && styles.railItemActive,
         ]}
       >
-        <TabIcon name={item.key} tint={tint} />
+        <Icon name={item.icon} tint={tint} />
         <Text numberOfLines={1} style={[wide ? styles.railLabel : styles.barLabel, { color: tint }]}>
           {item.label}
         </Text>
@@ -88,13 +88,13 @@ export function NavBar({ tabs, wide, insets }: { tabs: boolean; wide: boolean; i
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', backgroundColor: color.surface, borderTopWidth: 1, borderTopColor: color.line, paddingHorizontal: space.sm },
-  barItem: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  barLabel: { ...type.smallStrong, lineHeight: 18 },
+  bar: { flexDirection: 'row', backgroundColor: color.surface, borderTopWidth: hairline, borderTopColor: color.line, paddingHorizontal: space.sm },
+  barItem: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: space.xxs },
+  barLabel: { ...type.smallStrong },
 
-  rail: { width: 220, backgroundColor: color.surface, borderRightWidth: 1, borderRightColor: color.line, paddingRight: space.md, paddingBottom: space.md, justifyContent: 'space-between' },
+  rail: { width: 220, backgroundColor: color.surface, borderRightWidth: hairline, borderRightColor: color.line, paddingRight: space.md, paddingBottom: space.md, justifyContent: 'space-between' },
   railItems: { gap: space.xs },
-  railItem: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, borderRadius: radius.md },
+  railItem: { minHeight: touch, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, borderRadius: radius.md },
   railItemActive: { backgroundColor: color.hover },
   railLabel: { ...type.bodyStrong },
   railUpdate: { borderRadius: radius.md, overflow: 'hidden' },

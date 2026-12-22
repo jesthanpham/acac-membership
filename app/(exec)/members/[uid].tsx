@@ -10,7 +10,7 @@ import { MemberRole } from '@/exec/MemberRole';
 import { useMember, type Note, type SectionProps } from '@/exec/useMember';
 import type { MembershipDoc } from '@/types';
 import { goBack } from '@/ui/goBack';
-import { Banner, EmptyState, Notice, ScreenHeader, ScrollPage, SkeletonRows, StatusBadge, TwoColumn, useWide } from '@/ui/kit';
+import { Banner, EmptyState, LiveRegion, Notice, ScreenHeader, ScrollPage, SkeletonRows, StatusBadge, TwoColumn, useWide } from '@/ui/kit';
 import { space, width } from '@/ui/theme';
 
 type Back = { label: string; onPress: () => void };
@@ -96,11 +96,7 @@ function Body({ back, membership, year, outdated, onReload, onRetryPhoto, ...sha
         }
       />
       {outdated ? <Banner icon="offline" text="Couldn't refresh. This page may be out of date." actionLabel="Retry" onAction={onReload} /> : null}
-      {note ? (
-        <View accessibilityLiveRegion="polite">
-          <Notice tone={note.tone}>{note.text}</Notice>
-        </View>
-      ) : null}
+      <LiveRegion>{note ? <Notice tone={note.tone}>{note.text}</Notice> : null}</LiveRegion>
       <TwoColumn
         sideWidth={380}
         side={<MemberPhotos {...section} current={current} waiting={waiting} onRetry={onRetryPhoto} />}

@@ -1,14 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { photoObjectUrl } from '@/data/photos';
 import { MemberPhoto } from '../MemberPhoto';
+import { resetPhotos } from '../usePhotoUrl';
 
 jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn() }));
 const load = photoObjectUrl as jest.Mock;
-const revoke = jest.fn();
 
 beforeEach(() => {
-  revoke.mockClear();
-  URL.revokeObjectURL = revoke;
+  resetPhotos();
+  URL.revokeObjectURL = jest.fn();
 });
 
 test('no photo, loading and failed to load each say something different', async () => {
@@ -26,17 +26,16 @@ test('no photo, loading and failed to load each say something different', async 
   expect(screen.queryByText('No photo')).toBeNull();
 });
 
-test('settles once, when the image is on screen, and frees it when the photo changes', async () => {
+test('settles once, when the image is on screen', async () => {
   load.mockImplementation(async (p: string) => `blob:${p}`);
   const onSettled = jest.fn();
   const view = await render(<MemberPhoto name="Mai Tran" photoPath="a.jpg" onSettled={onSettled} />);
   await act(async () => {});
   expect(onSettled).not.toHaveBeenCalled();
   await fireEvent(screen.getByLabelText('Photo of Mai Tran'), 'load');
-  expect(onSettled).toHaveBeenCalledTimes(1);
+  expect(onSettled.mock.calls).toEqual([['loaded']]);
   expect(screen.queryByText('Loading photo…')).toBeNull();
   await view.rerender(<MemberPhoto name="Mai Tran" photoPath="b.jpg" onSettled={onSettled} />);
-  expect(revoke).toHaveBeenCalledWith('blob:a.jpg');
-  await view.unmount();
-  expect(revoke).toHaveBeenCalledWith('blob:b.jpg');
+  await fireEvent(screen.getByLabelText('Photo of Mai Tran'), 'error');
+  expect(onSettled.mock.calls).toEqual([['loaded'], ['failed']]);
 });

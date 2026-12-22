@@ -9,6 +9,7 @@ import { useSession } from '@/auth/useSession';
 import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import { claimedFor, claiming } from '@/card/claimState';
 import { fetchServerTime } from '@/data/memberships';
+import { resetServerOffset } from '@/domain/serverClock';
 import { fakeMemberships } from '@/member/__tests__/fakeMemberships';
 import MemberHome from '../../../app/(member)/index';
 
@@ -40,6 +41,7 @@ const advance = (ms: number) => act(async () => void jest.advanceTimersByTime(ms
 beforeEach(() => {
   jest.useFakeTimers();
   installFakeStorage();
+  resetServerOffset();
   claimedFor.clear();
   claiming.clear();
   appStateCbs = [];

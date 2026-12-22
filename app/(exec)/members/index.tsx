@@ -7,13 +7,13 @@ import { ExportPayments, type ExportNote } from '@/exec/ExportPayments';
 import { useMemberList } from '@/exec/useMemberList';
 import { Avatar } from '@/ui/Avatar';
 import { Button, Field } from '@/ui/form';
-import { Banner, Chip, EmptyState, Flag, ListRow, Notice, Page, ScreenHeader, SkeletonRows, StatusBadge, TwoColumn, useWide } from '@/ui/kit';
+import { Banner, Chip, EmptyState, Flag, ListRow, LiveRegion, Notice, Page, ScreenHeader, SkeletonRows, StatusBadge, TwoColumn, useWide } from '@/ui/kit';
 import { color, space, type, width } from '@/ui/theme';
 
 type Filter = 'all' | 'unpaid' | 'photos';
 const FILTERS: Record<Filter, { label: string; keep: (m: MemberListRow) => boolean }> = {
   all: { label: 'All', keep: () => true },
-  unpaid: { label: 'Not paid', keep: (m) => !m.paid },
+  unpaid: { label: 'Not paid yet', keep: (m) => !m.paid },
   photos: { label: 'Photos waiting', keep: (m) => !!m.pendingPhotoPath },
 };
 const KEYS = Object.keys(FILTERS) as Filter[];
@@ -31,7 +31,7 @@ export default function Members() {
 
   const tools = (
     <>
-      <Field label="Search" accessibilityLabel="Search" icon="search" value={q} onChangeText={setQ} placeholder="Name or email" autoCapitalize="none" autoCorrect={false} />
+      <Field label="Search" icon="search" value={q} onChangeText={setQ} placeholder="Name or email" autoCapitalize="none" autoCorrect={false} />
       <View style={styles.chips}>
         {KEYS.map((k) => (
           <Chip key={k} label={FILTERS[k].label} count={rows?.filter(FILTERS[k].keep).length} selected={filter === k} onPress={() => setFilter(k)} />
@@ -46,11 +46,7 @@ export default function Members() {
         <Text style={styles.count}>{rows ? `${shown.length} ${shown.length === 1 ? 'person' : 'people'}` : ''}</Text>
         <ExportPayments onNote={setNote} />
       </View>
-      {note ? (
-        <View accessibilityLiveRegion="polite">
-          <Notice tone={note.tone}>{note.text}</Notice>
-        </View>
-      ) : null}
+      <LiveRegion gap={0}>{note ? <Notice tone={note.tone}>{note.text}</Notice> : null}</LiveRegion>
       {rows && failed ? <Banner icon="offline" text="Couldn't refresh. This list may be out of date." actionLabel="Retry" onAction={retry} /> : null}
     </View>
   );

@@ -15,7 +15,7 @@ jest.mock('@/data/partners', () => ({
 const p = (id: string, o: object = {}) => ({
   id, name: id, discount: '10% off', category: 'Food', address: null, url: null, hidden: false, sortOrder: 2, ...o,
 });
-const state = (o: object = {}) => (usePartnersState as jest.Mock).mockReturnValue({ partners: [p('Cafe'), p('Gym', { hidden: true })], loading: false, error: false, ...o });
+const state = (o: object = {}) => (usePartnersState as jest.Mock).mockReturnValue({ partners: [p('Cafe'), p('Gym', { hidden: true })], loading: false, error: false, offline: false, ...o });
 const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
 const type = (label: string, text: string) => fireEvent.changeText(screen.getByLabelText(label), text);
 beforeEach(() => {
@@ -111,9 +111,26 @@ test('loading, offline and empty lists read differently', async () => {
   state({ partners: [], error: true });
   await view.rerender(<ManagePartners />);
   expect(screen.getByText("Couldn't load partners")).toBeTruthy();
+  state({ partners: [], offline: true });
+  await view.rerender(<ManagePartners />);
+  expect(screen.getByText('No connection')).toBeTruthy();
   state({ partners: [] });
   await view.rerender(<ManagePartners />);
   expect(screen.getByText('No partners yet')).toBeTruthy();
+});
+
+test('offline keeps the list and says it may be old', async () => {
+  state({ offline: true });
+  await render(<ManagePartners />);
+  expect(screen.getByText('Cafe')).toBeTruthy();
+  expect(screen.getByText('No connection. This may be out of date.')).toBeTruthy();
+});
+
+test('Enter in a field saves', async () => {
+  await render(<ManagePartners />);
+  await press('Edit Cafe');
+  await fireEvent(screen.getByLabelText('Discount'), 'submitEditing');
+  expect(savePartner).toHaveBeenCalledTimes(1);
 });
 
 test('goes back to More', async () => {

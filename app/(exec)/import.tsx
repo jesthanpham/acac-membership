@@ -6,12 +6,12 @@ import { useSession } from '@/auth/useSession';
 import { importMemberList, type ImportReport, type MemberToImport } from '@/data/imports';
 import { parseMemberCsv } from '@/domain/csv';
 import { formatYear, membershipYear, shiftYear } from '@/domain/membershipYear';
-import { serverDate } from '@/domain/serverClock';
+import { NO_SERVER_TIME, serverDate } from '@/domain/serverClock';
 import { ImportPreview } from '@/exec/ImportPreview';
-import { ImportSummary, mergeReports } from '@/exec/ImportSummary';
+import { ImportOutcome, ImportSummary, mergeReports } from '@/exec/ImportSummary';
 import { useSaving } from '@/exec/useSaving';
 import { Button, Field } from '@/ui/form';
-import { Chip, ConfirmSheet, Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
+import { Chip, ConfirmSheet, LiveRegion, Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
 import { color, space, type } from '@/ui/theme';
 
 const NOTHING = { rows: [], errors: [] };
@@ -61,8 +61,9 @@ export default function ImportScreen() {
           onChunk: (c) => setDone((d) => d + c.imported + c.renewed),
         });
         setReport(before ? mergeReports(before, result) : result);
-      } catch {
-        setError("Couldn't start the import, so nothing was saved. Check your connection and try again.");
+      } catch (e) {
+        const noTime = e instanceof Error && e.message === NO_SERVER_TIME;
+        setError(noTime ? NO_SERVER_TIME : "Couldn't start the import, so nothing was saved. Check your connection and try again.");
       }
     });
 
@@ -74,18 +75,19 @@ export default function ImportScreen() {
   };
 
   const header = <ScreenHeader title="Import list" back={{ label: 'Back to More', onPress: () => router.dismissTo('/more') }} />;
-  const progress = busy ? (
-    <View accessibilityLiveRegion="polite">
-      <Notice>{`Importing. ${done} saved so far. Keep this page open.`}</Notice>
-    </View>
-  ) : null;
+  // Keyed, so it is the same region before and after the import and the result is announced.
+  const live = (
+    <LiveRegion key="live">
+      {busy ? <Notice>{`Importing. ${done} saved so far. Keep this page open.`}</Notice> : report ? <ImportOutcome report={report} /> : null}
+    </LiveRegion>
+  );
   const problem = error ? <Notice tone="error">{error}</Notice> : null;
 
   if (report) {
     return (
       <ScrollPage>
         {header}
-        {progress}
+        {live}
         {problem}
         <ImportSummary report={report} busy={busy !== null} onRetry={() => void save(report.failed, report.year, report)} onAgain={startOver} />
       </ScrollPage>
@@ -109,7 +111,6 @@ export default function ImportScreen() {
       </View>
       <Field
         label="Or paste the list"
-        accessibilityLabel="Or paste the list"
         value={text}
         onChangeText={(t) => {
           setText(t);
@@ -126,12 +127,12 @@ export default function ImportScreen() {
       />
       {text.trim() ? <ImportPreview rows={parsed.rows} errors={parsed.errors} /> : null}
       {problem}
-      {progress}
+      {live}
       <Button label={n ? `Import ${people}` : 'Import'} busy={busy !== null} disabled={n === 0} onPress={() => setAsking(true)} />
       <ConfirmSheet
         visible={asking}
         title={`Import ${people} for ${formatYear(year)}?`}
-        body="They count as paid once they join with the email on this list. Anyone already on that year's list is left as they are. You can't undo an import in the app."
+        body={`They count as paid once they join with the email on this list. Anyone already on that year's list is left as they are.${next ? " People who haven't signed up yet this year stay on this year's list, so import them again later." : ''} You can't undo an import in the app.`}
         confirmLabel="Import"
         onConfirm={() => void save(parsed.rows, year, null)}
         onCancel={() => setAsking(false)}

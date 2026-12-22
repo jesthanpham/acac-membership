@@ -2,18 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Icon } from './Icon';
 import { initials } from './initials';
-import { color, radius, type } from './theme';
-import { usePhotoUrl } from './usePhotoUrl';
+import { color, radius, space, type } from './theme';
+import { forgetPhoto, usePhotoUrl } from './usePhotoUrl';
 
-type Phase = 'none' | 'loading' | 'loaded' | 'failed';
+export type SettledPhoto = 'none' | 'loaded' | 'failed';
+type Phase = SettledPhoto | 'loading';
 
 /**
  * Large approved photo for the door check. Three different looks when there is no picture to compare:
  *   loading  plain tile, "Loading photo…"
  *   none     initials and "No photo": this person has no approved photo
  *   failed   warning icon and "Photo didn't load": they have one, but it could not be fetched
- * `onSettled` fires once per photo when it has loaded or failed (straight away when there is no photo), so the
- * door screen can start its hold then.
+ * `onSettled` says once per photo how it ended (straight away when there is no photo), so the door screen can
+ * start its hold then.
  */
 export function MemberPhoto({
   name,
@@ -24,7 +25,7 @@ export function MemberPhoto({
   name: string;
   photoPath: string | null;
   size?: number;
-  onSettled?: () => void;
+  onSettled?: (how: SettledPhoto) => void;
 }) {
   const found = usePhotoUrl(photoPath);
   // Keyed by address so a new photo starts over at "loading".
@@ -40,7 +41,7 @@ export function MemberPhoto({
   useEffect(() => {
     if (phase === 'loading' || settledFor.current === photoPath) return;
     settledFor.current = photoPath;
-    latestOnSettled.current?.();
+    latestOnSettled.current?.(phase);
   }, [phase, photoPath]);
 
   const box = { width: size, height: size, borderRadius: radius.lg };
@@ -53,7 +54,10 @@ export function MemberPhoto({
           style={[box, phase === 'loading' ? styles.hidden : null]}
           resizeMode="cover"
           onLoad={() => setImage({ url, phase: 'loaded' })}
-          onError={() => setImage({ url, phase: 'failed' })}
+          onError={() => {
+            if (photoPath) forgetPhoto(photoPath);
+            setImage({ url, phase: 'failed' });
+          }}
         />
       ) : null}
       {phase !== 'loaded' ? (
@@ -76,7 +80,7 @@ export function MemberPhoto({
 const styles = StyleSheet.create({
   frame: { backgroundColor: color.photoTint, overflow: 'hidden' },
   failed: { backgroundColor: color.warningBg },
-  center: { alignItems: 'center', justifyContent: 'center', gap: 8 },
+  center: { alignItems: 'center', justifyContent: 'center', gap: space.sm },
   hidden: { opacity: 0 },
   initials: { ...type.display, color: color.forest },
   text: { ...type.lead, color: color.ink },

@@ -17,6 +17,11 @@ import { useOnline } from './useOnline';
 
 /** With no answer at all after this long, say so. The card still appears if the answer comes later. */
 export const NO_ANSWER_MS = 20_000;
+/** With a connection, the server gets this long to answer before the saved copy is called offline or out of date. */
+export const CHECKING_MS = 5000;
+/** A photo that did not download is tried again after this long, then twice that, and so on. */
+export const PHOTO_RETRY_MS = 3000;
+const PHOTO_RETRY_MAX_MS = 60_000;
 
 export type CardData = {
   /** What to draw. Null until something is known about this member. */
@@ -52,8 +57,8 @@ export function useCardData({ status: sessionStatus, user, uid }: Session): Card
   const year = membershipYear(now);
   const photoPath = user?.photoPath ?? null;
   const savedBytes = snapshot && snapshot.photoPath === photoPath ? snapshot.photoDataUrl : null;
-  const fetchedBytes = usePhotoBytes(savedBytes ? null : photoPath);
-  const photoBytes = photoPath ? (savedBytes ?? fetchedBytes) : null;
+  const fetched = usePhotoBytes(savedBytes ? null : photoPath);
+  const photoBytes = photoPath ? (savedBytes ?? fetched.data) : null;
 
   // When the server last vouched for the live records, by this device's clock.
   const deviceMs = now.getTime() - offsetMs;
@@ -73,11 +78,19 @@ export function useCardData({ status: sessionStatus, user, uid }: Session): Card
   useRenderWhenStale(oldSince);
   const stale = oldSince !== null && snapshotState({ savedAt: oldSince }, deviceMs) === 'stale';
 
+  const online = useOnline();
+  const checkedLong = usePassed(CHECKING_MS);
+  const waitedLong = usePassed(NO_ANSWER_MS);
+  const broken = listStatus === 'error' || sessionStatus === 'error';
+  /** Just opened, so nothing is known yet about whether the saved copy still holds. */
+  const checking = checkedAt === null && online && !checkedLong && !broken;
+
   const card = useMemo((): MembershipCardProps | null => {
     if (!qrValue) return null;
+    if (checking && stale) return null;
     const offlineSince = oldSince ? new Date(oldSince + offsetMs) : null;
     if (liveStatus && name) {
-      return { name, status: stale ? 'stale' : liveStatus, year, photoUri: photoBytes, photoPending: !photoPath, qrValue, offsetMs, offlineSince };
+      return { name, status: stale ? 'stale' : liveStatus, year, photoUri: photoBytes, photoPending: !photoPath, photoFailed: fetched.failed, qrValue, offsetMs, offlineSince, checking };
     }
     if (!snapshot) return null;
     // A saved "active" from a past year is not active any more.
@@ -88,28 +101,36 @@ export function useCardData({ status: sessionStatus, user, uid }: Session): Card
       year: snapshot.year,
       photoUri: snapshot.photoDataUrl,
       photoPending: !snapshot.photoPath,
+      photoFailed: !checking && !!snapshot.photoPath && !snapshot.photoDataUrl,
       qrValue,
       offsetMs,
       offlineSince,
+      checking,
     };
-  }, [qrValue, oldSince, offsetMs, liveStatus, name, stale, year, photoBytes, photoPath, snapshot]);
+  }, [qrValue, oldSince, offsetMs, liveStatus, name, stale, year, photoBytes, photoPath, fetched.failed, snapshot, checking]);
 
-  const online = useOnline();
-  const [waitedLong, setWaitedLong] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setWaitedLong(true), NO_ANSWER_MS);
-    return () => clearTimeout(t);
-  }, []);
-  const failed = !card && (listStatus === 'error' || sessionStatus === 'error' || !online || waitedLong);
+  const failed = !card && (broken || !online || waitedLong);
 
   return { card, liveStatus, confirmed, failed };
 }
 
-/** The approved photo's bytes. A failed read is tried again each time the app comes back. */
-function usePhotoBytes(path: string | null): string | null {
+/** True once `ms` have gone by since the screen opened. */
+function usePassed(ms: number): boolean {
+  const [passed, setPassed] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setPassed(true), ms);
+    return () => clearTimeout(t);
+  }, [ms]);
+  return passed;
+}
+
+/** The approved photo's bytes. A failed read is tried again, less and less often, and each time the app comes back. */
+function usePhotoBytes(path: string | null): { data: string | null; failed: boolean } {
   const [got, setGot] = useState<{ path: string; data: string } | null>(null);
+  const [failure, setFailure] = useState<{ path: string; count: number } | null>(null);
   const [tries, setTries] = useState(0);
   const have = !!path && got?.path === path;
+  const failures = path && failure?.path === path ? failure.count : 0;
   useOnResume(() => {
     if (path && !have) setTries((n) => n + 1);
   });
@@ -118,13 +139,21 @@ function usePhotoBytes(path: string | null): string | null {
     let wanted = true;
     photoDataUrl(path).then(
       (data) => wanted && setGot({ path, data }),
-      (e) => console.warn('could not load the card photo', e),
+      (e) => {
+        console.warn('could not load the card photo', e);
+        if (wanted) setFailure((f) => ({ path, count: f?.path === path ? f.count + 1 : 1 }));
+      },
     );
     return () => {
       wanted = false;
     };
   }, [path, have, tries]);
-  return have ? got.data : null;
+  useEffect(() => {
+    if (!failures || have) return;
+    const t = setTimeout(() => setTries((n) => n + 1), Math.min(PHOTO_RETRY_MS * 2 ** (failures - 1), PHOTO_RETRY_MAX_MS));
+    return () => clearTimeout(t);
+  }, [failures, have]);
+  return { data: have ? got.data : null, failed: failures > 0 && !have };
 }
 
 /** Renders again when an answer from `since` (device clock) becomes too old to trust. */

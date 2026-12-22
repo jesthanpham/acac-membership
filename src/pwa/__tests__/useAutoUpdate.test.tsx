@@ -42,8 +42,8 @@ test('waits on the open page and shows the bar', async () => {
 });
 
 test('applies when moving between two quiet screens', async () => {
-  const p = await open('/members');
-  await p.go('/more');
+  const p = await open('/');
+  await p.go('/partners');
   expect(mockApplied).toBe(1);
 });
 
@@ -64,7 +64,7 @@ test('never applies by itself on the door scanner, and shows no bar there', asyn
 });
 
 // The camera and file pickers hide the page, so a reload there would throw the form away.
-test.each(['/sign-up', '/finish-setup', '/photo', '/import', '/members/u1', '/events'])('hiding or leaving %s does not reload it', async (path) => {
+test.each(['/sign-up', '/finish-setup', '/photo', '/import', '/members', '/members/u1', '/events'])('hiding or leaving %s does not reload it', async (path) => {
   const p = await open(path);
   await act(async () => browser.show('hidden'));
   await act(async () => browser.show('visible'));

@@ -76,7 +76,7 @@ export function MatchToPaidList({ uid, member, year, exec, busy, change, onNote 
   const current = found?.q === search && found.attempt === attempt ? found : null;
   return (
     <View style={styles.section}>
-      <Field label="Find them on the paid list" accessibilityLabel="Find them on the paid list" icon="search" value={q} onChangeText={setQ} placeholder="Name or email" autoCapitalize="none" autoCorrect={false} autoFocus />
+      <Field label="Find them on the paid list" icon="search" value={q} onChangeText={setQ} placeholder="Name or email" autoCapitalize="none" autoCorrect={false} autoFocus />
       {!search ? null : !current ? (
         <SkeletonRows rows={2} avatar={false} label="Searching the paid list" />
       ) : !current.rows ? (

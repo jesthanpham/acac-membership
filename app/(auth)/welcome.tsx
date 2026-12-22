@@ -21,7 +21,7 @@ export default function Welcome() {
       <Button variant="secondary" label="Sign in" onPress={() => router.push('/sign-in' as Href)} />
     </>
   );
-  // The wide form layout already shows the seal and club name beside the form.
+  // The wide form layout already shows the seal beside the form.
   if (wide) {
     return (
       <FormScreen title={TITLE} intro={INTRO}>
@@ -33,8 +33,7 @@ export default function Welcome() {
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
       <View style={[styles.hero, safe('top')]}>
         <Image source={ground} style={styles.ground} resizeMode="cover" alt="" />
-        <Image source={seal} style={styles.seal} alt="" />
-        <Text style={styles.club}>Asian Canadians Association Carleton</Text>
+        <Image source={seal} style={styles.seal} alt="Asian Canadians Association Carleton" />
       </View>
       <View style={[styles.actions, safe('bottom')]}>
         <View>
@@ -52,10 +51,9 @@ export default function Welcome() {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
   content: { flexGrow: 1 },
-  hero: { flexGrow: 1, minHeight: 320, backgroundColor: color.forest, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: space.lg, padding: space.xl },
+  hero: { flexGrow: 1, minHeight: 320, backgroundColor: color.forest, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', padding: space.xl },
   ground: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
   seal: { width: 168, height: 168 },
-  club: { ...type.heading, color: color.onDark, textAlign: 'center', maxWidth: 280 },
   actions: { width: '100%', maxWidth: width.form, alignSelf: 'center', padding: space.lg, paddingTop: space.xl, gap: space.md },
   title: { ...type.title, color: color.ink },
   intro: { ...type.body, color: color.muted, marginBottom: space.sm },

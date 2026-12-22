@@ -49,7 +49,7 @@ export default function ScanMember() {
   if (session === 'loading') return null;
   return (
     <Page>
-      <ScreenHeader title="Scan card" back={{ label: 'Back', onPress: () => goBack(router, '/more' as Href) }} />
+      <ScreenHeader title="Scan card" back={{ label: 'Back', onPress: () => goBack(router, '/members' as Href) }} />
       {execUid ? (
         <Viewfinder aim={focused && !cameraProblem} error={notCard ? 'Not an ACAC card' : null}>
           {cameraProblem ? (

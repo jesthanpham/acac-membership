@@ -7,6 +7,7 @@ import { serverDate } from '@/domain/serverClock';
 import { withTimeout } from '@/domain/timeout';
 import { Button, Field } from '@/ui/form';
 import { EmptyNote, ListRow, Notice, SkeletonRows, StatusBadge } from '@/ui/kit';
+import { badgeLabel } from '@/ui/Status';
 import { color, space, type, width } from '@/ui/theme';
 import { useReducedMotion } from '@/ui/useReducedMotion';
 
@@ -22,6 +23,16 @@ export function NameSheet({ visible, onPick, onClose }: { visible: boolean; onPi
   const [rows, setRows] = useState<MemberListRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState(false);
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    // Cleared on opening, not on closing, so the full list doesn't flash back while the sheet goes away.
+    if (visible) {
+      setSearch('');
+      setPicked(false);
+    }
+  }
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -46,24 +57,20 @@ export function NameSheet({ visible, onPick, onClose }: { visible: boolean; onPi
     if (visible) void Promise.resolve().then(load);
   }, [visible, load]);
 
-  const close = () => {
-    setSearch('');
-    onClose();
-  };
   const pick = (uid: string) => {
-    setSearch('');
+    setPicked(true); // the answer must not show up behind a fading list
     onPick(uid);
   };
 
   return (
-    <Modal {...({ 'aria-label': 'Check in by name' } as object)} visible={visible} animationType={reduced ? 'none' : 'fade'} onRequestClose={close}>
+    <Modal {...({ 'aria-label': 'Check in by name' } as object)} visible={visible} animationType={reduced || picked ? 'none' : 'fade'} onRequestClose={onClose}>
       <View style={styles.ground}>
         <View style={[styles.sheet, safeArea]}>
           <View style={styles.top}>
             <Text accessibilityRole="header" style={styles.title}>
               Check in by name
             </Text>
-            <Button label="Cancel" variant="quiet" compact onPress={close} />
+            <Button label="Cancel" variant="quiet" compact onPress={onClose} />
           </View>
           <Field label="Name or email" icon="search" value={search} onChangeText={setSearch} autoFocus autoCorrect={false} autoCapitalize="none" />
           {failed ? (
@@ -78,15 +85,18 @@ export function NameSheet({ visible, onPick, onClose }: { visible: boolean; onPi
               keyExtractor={(m) => m.uid}
               keyboardShouldPersistTaps="handled"
               ListEmptyComponent={<EmptyNote>Nobody by that name has an account.</EmptyNote>}
-              renderItem={({ item }) => (
-                <ListRow
-                  title={item.name}
-                  meta={item.email}
-                  accessibilityLabel={`Check in ${item.name}, ${item.email}`}
-                  status={<StatusBadge status={item.paid ? 'active' : 'unpaid'} />}
-                  onPress={() => pick(item.uid)}
-                />
-              )}
+              renderItem={({ item }) => {
+                const status = item.paid ? 'active' : 'unpaid';
+                return (
+                  <ListRow
+                    title={item.name}
+                    meta={item.email}
+                    accessibilityLabel={`Check in ${item.name}, ${item.email}, ${badgeLabel(status)}`}
+                    status={<StatusBadge status={status} />}
+                    onPress={() => pick(item.uid)}
+                  />
+                );
+              }}
             />
           ) : failed ? null : (
             <SkeletonRows label="Loading members" avatar={false} />

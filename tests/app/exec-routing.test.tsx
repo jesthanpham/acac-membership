@@ -66,7 +66,6 @@ test('every tab opens its own page and is the only one marked selected', async (
 test.each([
   ['Manage partners', '/manage-partners'],
   ['Import list', '/import'],
-  ['Scan card', '/scan-member'],
 ])('More links to %s', async (label, path) => {
   const r = await start('/more');
   await act(async () => fireEvent.press(screen.getByRole('button', { name: label })));
@@ -76,6 +75,7 @@ test.each([
 test.each([
   ['/events/e1/scan', 'Events', '/events'],
   ['/members/u9', 'Members', '/members'],
+  ['/scan-member', 'Members', '/members'],
   ['/import', 'More', '/more'],
   ['/partners', 'Card', '/'],
 ])('on %s the %s tab is selected and goes back to its first page', async (url, tab, home) => {

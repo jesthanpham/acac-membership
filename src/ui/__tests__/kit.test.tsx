@@ -83,16 +83,15 @@ test('ListRow keeps its trailing control apart from the row press', async () => 
 test('MenuRow, Banner and EmptyState run their actions', async () => {
   const signOut = jest.fn();
   const reload = jest.fn();
-  const later = jest.fn();
   const add = jest.fn();
   await render(
     <>
       <MenuRow label="Sign out" onPress={signOut} />
-      <Banner text="Update ready" actionLabel="Reload" onAction={reload} onDismiss={later} />
+      <Banner text="Update ready" actionLabel="Reload" onAction={reload} />
       <EmptyState icon="calendar" title="No events yet" actionLabel="New event" onAction={add} />
     </>,
   );
-  for (const [name, fn] of [['Sign out', signOut], ['Reload', reload], ['Dismiss', later], ['New event', add]] as const) {
+  for (const [name, fn] of [['Sign out', signOut], ['Reload', reload], ['New event', add]] as const) {
     await press(name);
     expect(fn).toHaveBeenCalledTimes(1);
   }

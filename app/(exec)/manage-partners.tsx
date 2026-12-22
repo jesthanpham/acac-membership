@@ -6,13 +6,13 @@ import { PartnerForm } from '@/exec/PartnerForm';
 import { saveErrorText } from '@/exec/saveError';
 import { useSaving } from '@/exec/useSaving';
 import { Button } from '@/ui/form';
-import { Banner, EmptyState, Flag, ListRow, Notice, ScreenHeader, ScrollPage, SectionTitle, SkeletonRows, TwoColumn, useWide } from '@/ui/kit';
+import { EmptyState, Flag, ListRow, LiveRegion, Notice, OfflineBanner, OfflineState, ScreenHeader, ScrollPage, SectionTitle, SkeletonRows, TwoColumn, useWide } from '@/ui/kit';
 import { color, hairline, radius, space, type, width } from '@/ui/theme';
 
 export default function ManagePartners() {
   const router = useRouter();
   const wide = useWide();
-  const { partners, loading, error } = usePartnersState(true);
+  const { partners, loading, error, offline } = usePartnersState(true);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -69,6 +69,8 @@ export default function ManagePartners() {
     </View>
   ) : error ? (
     <EmptyState icon="offline" title="Couldn't load partners" hint="Check your connection. The list shows up as soon as you're back online." />
+  ) : offline ? (
+    <OfflineState />
   ) : loading ? (
     <SkeletonRows avatar={false} label="Loading partners" />
   ) : (
@@ -77,12 +79,7 @@ export default function ManagePartners() {
 
   const main = (
     <>
-      {saved ? (
-        <View accessibilityLiveRegion="polite">
-          <Notice tone="success">{saved}</Notice>
-        </View>
-      ) : null}
-      {partners.length && error ? <Banner icon="offline" text="No connection. This list may be out of date." /> : null}
+      {partners.length && (error || offline) ? <OfflineBanner /> : null}
       {list}
     </>
   );
@@ -90,7 +87,7 @@ export default function ManagePartners() {
   return (
     <ScrollPage max={wide ? width.wide : width.list}>
       <ScreenHeader
-        title="Partners"
+        title="Manage partners"
         back={{ label: 'Back to More', onPress: () => router.dismissTo('/more') }}
         right={
           wide || adding ? null : (
@@ -106,6 +103,7 @@ export default function ManagePartners() {
           )
         }
       />
+      <LiveRegion>{saved ? <Notice tone="success">{saved}</Notice> : null}</LiveRegion>
       {addForm ? <TwoColumn sideWidth={340} side={addForm} main={main} /> : main}
     </ScrollPage>
   );

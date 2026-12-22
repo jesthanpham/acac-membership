@@ -36,8 +36,8 @@ test('an active card shows the name, year, status and QR value', async () => {
 
 test.each<[CardState, string, string]>([
   ['active-unverified', 'Paid', 'Photo not approved yet. Show photo ID.'],
-  ['pending', 'Not paid yet', 'Pay an exec to activate your card.'],
-  ['expired', 'Expired', 'Pay an exec to renew.'],
+  ['pending', 'Not paid yet', 'Show this to an exec to pay.'],
+  ['expired', 'Expired', 'Show this to an exec to renew.'],
   ['stale', 'Out of date', 'Go online to refresh your card'],
 ])('a card that is %s says "%s" and what to do, and never "Active"', async (status, word, note) => {
   await render(<MembershipCard {...base} status={status} />);
@@ -98,6 +98,18 @@ test('an approved photo that is not in hand yet shows initials, not "No approved
   await render(<MembershipCard {...base} photoUri={null} />);
   expect(screen.getByText('JP', { includeHiddenElements: true })).toBeTruthy();
   expect(screen.queryByText('No approved photo')).toBeNull();
+});
+
+test('an approved photo that could not be downloaded says so', async () => {
+  await render(<MembershipCard {...base} photoUri={null} photoFailed />);
+  expect(screen.getByText("Photo didn't load")).toBeTruthy();
+  expect(screen.queryByText('No approved photo')).toBeNull();
+});
+
+test('while the server is asked, a saved card says Checking, not Offline', async () => {
+  await render(<MembershipCard {...base} checking offlineSince={new Date('2026-12-22T20:05:00Z')} />);
+  expect(screen.getByText('Checking…')).toBeTruthy();
+  expect(screen.queryByText(/Offline/)).toBeNull();
 });
 
 test('LiveClock shows server time (device + offset) in Ottawa, ticks, and exposes the time by label', async () => {

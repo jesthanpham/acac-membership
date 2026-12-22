@@ -7,7 +7,7 @@ import { preparePhoto } from '@/data/photos';
 import { submitNewPhoto } from '@/data/users';
 import { Button } from '@/ui/form';
 import { goBack } from '@/ui/goBack';
-import { Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
+import { LiveRegion, Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
 import { width } from '@/ui/theme';
 import { useSelfie } from '@/ui/useSelfie';
 
@@ -35,11 +35,13 @@ export default function ChangePhoto() {
         sub={user?.photoPath ? 'Your card keeps the current photo until an exec approves the new one.' : 'Your photo goes on your card once an exec approves it.'}
         back={{ label: 'Back to my card', onPress: () => goBack(router, '/') }}
       />
-      {photo ? null : sent ? (
-        <Notice tone="success">Sent. Photo waiting for approval.</Notice>
-      ) : user?.pendingPhotoPath ? (
-        <Notice>Photo waiting for approval. Sending another one replaces it.</Notice>
-      ) : null}
+      <LiveRegion>
+        {photo ? null : sent ? (
+          <Notice tone="success">Sent. Photo waiting for approval.</Notice>
+        ) : user?.pendingPhotoPath ? (
+          <Notice>Photo waiting for approval. Sending another one replaces it.</Notice>
+        ) : null}
+      </LiveRegion>
       <SelfieField selfie={selfie} disabled={busy} error={tried && !photo ? 'Take a selfie or choose a photo first.' : null} />
       {error ? <Notice tone="error">{error}</Notice> : null}
       <Button label="Send for approval" busy={busy} onPress={() => void submit()} />

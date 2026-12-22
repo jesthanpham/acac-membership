@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
-import { approvePhoto, PHOTO_CHANGED } from '@/data/memberships';
+import { approvePhoto, NAME_CHANGED, PHOTO_CHANGED } from '@/data/memberships';
 import { rejectPhoto } from '@/data/photos';
 import { Button } from '@/ui/form';
 import { ConfirmSheet, Icon, Notice } from '@/ui/kit';
 import { color, radius, space, type } from '@/ui/theme';
-import { usePhotoUrl, type PhotoUrl } from '@/ui/usePhotoUrl';
+import { forgetPhoto, usePhotoUrl, type PhotoUrl } from '@/ui/usePhotoUrl';
 import type { SectionProps } from './useMember';
 
 export type ShownPhoto = PhotoUrl & { onBroken: () => void };
@@ -15,7 +15,11 @@ export function useShownPhoto(path: string | null): ShownPhoto {
   const found = usePhotoUrl(path);
   const [broken, setBroken] = useState<string | null>(null);
   const failed = found.url !== null && found.url === broken;
-  return { phase: failed ? 'failed' : found.phase, url: failed ? null : found.url, onBroken: () => setBroken(found.url) };
+  const onBroken = () => {
+    if (path) forgetPhoto(path);
+    setBroken(found.url);
+  };
+  return { phase: failed ? 'failed' : found.phase, url: failed ? null : found.url, onBroken };
 }
 
 const PHASE_TEXT = { loading: 'Loading photo…', none: 'No photo yet', failed: "Photo didn't load", ready: '' } as const;
@@ -46,7 +50,10 @@ export function MemberPhotos({
   const [error, setError] = useState<string | null>(null);
   const pending = member.pendingPhotoPath ?? null;
   const first = member.name.split(' ')[0];
-  const known = { [PHOTO_CHANGED]: `${first} just sent a different photo. Check this one instead.` };
+  const known = {
+    [PHOTO_CHANGED]: `${first} just sent a different photo. Check this one instead.`,
+    [NAME_CHANGED]: 'Nothing was saved: they just changed their name. Check that this is them, then approve the photo again.',
+  };
 
   if (!pending) {
     return (
@@ -61,7 +68,7 @@ export function MemberPhotos({
     onNote(null);
     const res = await change({
       key: 'approve',
-      write: () => approvePhoto(uid, pending),
+      write: () => approvePhoto(uid, pending, member.name),
       done: (now) => now.member?.photoPath === pending && !now.member.pendingPhotoPath,
       failed: "Couldn't approve the photo.",
       known,

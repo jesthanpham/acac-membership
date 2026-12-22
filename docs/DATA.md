@@ -39,7 +39,7 @@ The rules check the shape of every write, not only who sends it.
   their own role or make an owner.
 - `memberships`: execs only, under their own uid and the server's time, for a year that starts this calendar year or
   last. A payment can't be edited, only undone (`voidedAt`, `voidedBy`). An undone one can be replaced by a new payment
-  on the same record, which clears the undone details. The `claimImportedMembership` function also writes here, for
+  on the same record, which keeps the undone one in a `previous` list so the export still shows it. The `claimImportedMembership` function also writes here, for
   people on the paid list.
 - `importedMembers`: execs, and every write records who made it in `importedBy`. An entry can't go straight from one
   member to another.
@@ -76,8 +76,8 @@ It keeps, and lists where it can:
 - Payments in `memberships`, unless you add `--delete-memberships`. They hold the member's uid, not their name. The export
   shows them as `(no user record)`.
 - Paid-list entries under a different email that were matched to them, now or in an earlier year.
-- Their uid on things they did as an exec. Payments they recorded also keep their **name** (`markedByName`), and the
-  script doesn't list that.
+- Their uid on things they did as an exec (`markedBy`, `voidedBy`, `importedBy`). The script clears their **name**
+  from payments they recorded (`markedByName`) and prints how many it cleared.
 
 It can't reach backups, Google's logs, or copies on phones. A sign-in token already on a phone can keep working for up to
 an hour, so run the script again by uid an hour later to catch anything written in that time.

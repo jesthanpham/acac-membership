@@ -7,7 +7,7 @@ import { claimImport } from '@/data/memberships';
 import { photoDataUrl } from '@/data/photos';
 import { membershipYear, shiftYear } from '@/domain/membershipYear';
 import { fakeMemberships } from '@/member/__tests__/fakeMemberships';
-import { NO_ANSWER_MS } from '@/member/useCardData';
+import { CHECKING_MS, NO_ANSWER_MS, PHOTO_RETRY_MS } from '@/member/useCardData';
 import MemberHome from '../../../app/(member)/index';
 
 jest.mock('@/auth/useSession', () => ({ useSession: jest.fn(), signOutNow: jest.fn(async () => {}) }));
@@ -110,13 +110,29 @@ describe('with nothing saved', () => {
 });
 
 describe('the saved card', () => {
-  test('shows at once with a line saying it is offline and when it was checked', async () => {
+  test('shows at once, first as being checked, then as offline with when it was checked', async () => {
     (useSession as jest.Mock).mockReturnValue({ status: 'loading', uid: 'u1', user: null });
     saveCard();
     await render(<MemberHome />);
     expect(screen.getByText('Ann')).toBeTruthy();
     expect(screen.getByText('Active')).toBeTruthy();
+    expect(screen.getByText('Checking…')).toBeTruthy();
+    expect(screen.queryByText(/^Offline/)).toBeNull();
+    await advance(CHECKING_MS);
+    expect(screen.queryByText('Checking…')).toBeNull();
     expect(screen.getByText(/^Offline\. Last checked /)).toBeTruthy();
+  });
+
+  test('is called offline straight away when the phone has no connection', async () => {
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+    try {
+      saveCard();
+      await render(<MemberHome />);
+      expect(screen.getByText(/^Offline\. Last checked /)).toBeTruthy();
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', real);
+    }
   });
 
   test('the offline line goes away once the server answers', async () => {
@@ -134,6 +150,10 @@ describe('the saved card', () => {
     saveCard({ savedAt: Date.now() + age });
     await render(<MemberHome />);
     expect(screen.queryByText('Active')).toBeNull();
+    expect(screen.queryByText('Out of date')).toBeNull();
+    expect(screen.getByLabelText('Loading your card')).toBeTruthy();
+    await advance(CHECKING_MS);
+    expect(screen.queryByText('Active')).toBeNull();
     expect(screen.getByText('Go online to refresh your card')).toBeTruthy();
   });
 
@@ -150,7 +170,7 @@ describe('the saved card', () => {
     saveCard({ year: shiftYear(thisYear, -1) });
     await render(<MemberHome />);
     expect(screen.queryByText('Active')).toBeNull();
-    expect(screen.getByText('Expired. Renew with an exec.')).toBeTruthy();
+    expect(screen.getByText('Show this to an exec to renew.')).toBeTruthy();
   });
 
   test('without an approved photo it asks for ID instead of saying Active', async () => {
@@ -207,11 +227,27 @@ describe('the photo', () => {
     expect(shown()).toBe('data:image/jpeg;base64,NEW');
   });
 
+  test('that did not download says so, keeps trying by itself, and is not saved over the one in hand', async () => {
+    (photoDataUrl as jest.Mock).mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+    await render(<MemberHome />);
+    await push(PAID);
+    expect(screen.getByText('Active')).toBeTruthy();
+    expect(screen.getByText("Photo didn't load")).toBeTruthy();
+    await advance(PHOTO_RETRY_MS);
+    expect(photoDataUrl).toHaveBeenCalledTimes(2);
+    await advance(PHOTO_RETRY_MS);
+    expect(photoDataUrl).toHaveBeenCalledTimes(2); // the wait doubles
+    await advance(PHOTO_RETRY_MS);
+    expect(shown()).toBe('data:image/jpeg;base64,NEW');
+    expect(screen.queryByText("Photo didn't load")).toBeNull();
+    expect(savedCard().photoDataUrl).toBe('data:image/jpeg;base64,NEW');
+  });
+
   test('waiting for approval is said under the card', async () => {
     signedIn({ pendingPhotoPath: 'photos/u1/2.jpg' });
     await render(<MemberHome />);
     await push(PAID);
-    expect(screen.getByText('Your new photo is waiting for approval.')).toBeTruthy();
+    expect(screen.getByText('Photo waiting for approval.')).toBeTruthy();
   });
 
   test('paid with no approved photo is not Active', async () => {
@@ -224,7 +260,7 @@ describe('the photo', () => {
 });
 
 describe('what to do next', () => {
-  const PAY = 'Show this to an exec to pay (cash or e-transfer).';
+  const PAY = 'Cash or e\u2011transfer.';
   const CONFIRM = 'Already paid this year? Confirm your email and your card turns on by itself.';
 
   test('not paid: how to pay', async () => {

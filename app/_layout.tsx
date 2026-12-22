@@ -38,7 +38,14 @@ function RootNavigator() {
   useBrandFonts(); // never blocks: text uses the system font until the bundled one is ready
   // Re-read when the session changes: sign-out clears the snapshot, a live card saves a new one.
   const savedCard = useMemo(() => loadSnapshot(), [session.uid, session.status]); // eslint-disable-line react-hooks/exhaustive-deps
-  const gate = gateFor(session, isSigningUp(), savedCard);
+  const now = gateFor(session, isSigningUp(), savedCard);
+  // The profile listener can drop out for a moment. Keep the screens under the overlay, with whatever was typed there.
+  const [lastSession, setLastSession] = useState(session);
+  const changed = session.status !== lastSession.status || session.uid !== lastSession.uid || session.user?.role !== lastSession.user?.role;
+  if (session.status !== 'error' && changed) setLastSession(session);
+  const last = gateFor(lastSession, false, savedCard);
+  const hold = now.serverError && lastSession.uid === session.uid && !last.auth;
+  const gate = hold ? { ...last, spinner: now.spinner, serverError: now.serverError } : now;
 
   // On a cold start, mount the navigator only once we know who this is. Mounting it earlier lets a guard
   // that is still false (exec, while the profile loads) redirect away from the reloaded URL for good.

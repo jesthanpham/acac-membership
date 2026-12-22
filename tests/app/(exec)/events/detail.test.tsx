@@ -22,7 +22,7 @@ const ready = {
     { uid: 'a', name: 'Alice', scannedAt: { toDate: () => new Date('2026-09-11T00:30:00Z') }, scannedBy: 'x' },
     { uid: 'b', name: 'Bob', scannedAt: { toDate: () => new Date('2026-09-10T23:05:00Z') }, scannedBy: 'x' },
   ],
-  nonMemberCount: 2, loading: false, error: false, missing: false,
+  nonMemberCount: 2, loading: false, error: false, offline: false, missing: false,
 };
 const none = { ...ready, event: null, members: [], nonMemberCount: 0 };
 const set = (s: object) => (useAttendance as jest.Mock).mockReturnValue(s);
@@ -77,11 +77,26 @@ test('an event that cannot be read is an error, not a missing one', async () => 
   expect(canScan()).toBe(false);
 });
 
-test('warns when the connection drops but keeps the last numbers', async () => {
-  set({ ...ready, error: true });
+test.each([{ error: true }, { offline: true }])('warns when the connection drops but keeps the last numbers (%p)', async (state) => {
+  set({ ...ready, ...state });
   await render(<EventDetail />);
-  expect(screen.getByText('No connection. These numbers may be out of date.')).toBeTruthy();
+  expect(screen.getByText('No connection. This may be out of date.')).toBeTruthy();
   expect(screen.getByLabelText('Total: 4')).toBeTruthy();
+});
+
+test('offline with nothing to show says so', async () => {
+  set({ ...none, offline: true });
+  await render(<EventDetail />);
+  expect(screen.getByText('No connection')).toBeTruthy();
+  expect(canScan()).toBe(false);
+});
+
+test('offline before the check-ins came, it does not claim there are none', async () => {
+  set({ ...ready, members: [], offline: true });
+  await render(<EventDetail />);
+  expect(screen.getByLabelText('Members: –')).toBeTruthy();
+  expect(screen.getByLabelText('Non-members: 2')).toBeTruthy();
+  expect(screen.queryByText('No members checked in yet.')).toBeNull();
 });
 
 test('renames an event', async () => {

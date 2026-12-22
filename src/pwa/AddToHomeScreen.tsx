@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/ui/form';
 import { TextButton } from '@/ui/kit';
-import { color, radius, space, type } from '@/ui/theme';
+import { color, hairline, radius, space, type, width } from '@/ui/theme';
 import { getInstallEvent, setInstallEvent, startCapturingInstallPrompt, subscribeInstallEvent } from './installPrompt';
 
 export const DISMISS_KEY = 'acac.a2hs.dismissedAt';
@@ -86,13 +86,13 @@ export function AddToHomeScreen() {
 const styles = StyleSheet.create({
   box: {
     gap: space.sm,
-    maxWidth: 380,
+    maxWidth: width.card,
     width: '100%',
     alignSelf: 'center',
-    borderWidth: 1,
+    borderWidth: hairline,
     borderColor: color.line,
     borderRadius: radius.md,
-    padding: space.md + 2,
+    padding: space.md,
     backgroundColor: color.surface,
   },
   text: { ...type.body, color: color.ink },

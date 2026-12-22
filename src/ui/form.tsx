@@ -1,6 +1,7 @@
-import { useId, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { useId, useState, type Ref } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputInstance, type TextInputProps, type ViewStyle } from 'react-native';
 import { Icon, type IconName } from './Icon';
+import { LiveRegion } from './LiveRegion';
 import { color, hairline, radius, space, touch, type } from './theme';
 
 /** What Pressable tells a style function. `hovered` only exists on the web. */
@@ -11,8 +12,8 @@ export const ease = Platform.OS === 'web' ? ({ transitionProperty: 'background-c
 
 /**
  * A text input with a visible label above it. The label is `label`, else the accessibilityLabel, else the
- * placeholder. The placeholder stays on the input, but is hidden when it would only repeat the label, so a
- * field never shows the same word twice. Screen readers get the label as the input's name.
+ * placeholder, and it is also the input's name for screen readers (accessibilityLabel wins there). The placeholder
+ * stays on the input, but is hidden when it would only repeat the label, so a field never shows the same word twice.
  * - `error`: message under the input; also turns the border red and is announced
  * - `hint`: quiet help under the input, replaced by `error` when there is one
  * - `icon`: a leading icon, e.g. "search"
@@ -24,11 +25,10 @@ export function Field({
   icon,
   style,
   ...props
-}: TextInputProps & { label?: string; error?: string | null; hint?: string; icon?: IconName }) {
+}: TextInputProps & { ref?: Ref<TextInputInstance>; label?: string; error?: string | null; hint?: string; icon?: IconName }) {
   const [focused, setFocused] = useState(false);
   const noteId = useId();
-  const name = props.accessibilityLabel ?? props.placeholder;
-  const shown = label ?? name;
+  const shown = label ?? props.accessibilityLabel ?? props.placeholder;
   const repeats = !!props.placeholder && props.placeholder.trim().toLowerCase() === shown?.trim().toLowerCase();
   const note = error || hint;
   // Not in React Native's types, but react-native-web passes them to the input.
@@ -45,7 +45,7 @@ export function Field({
           placeholderTextColor={repeats ? 'transparent' : color.muted}
           {...aria}
           {...props}
-          accessibilityLabel={name ?? shown}
+          accessibilityLabel={props.accessibilityLabel ?? shown}
           onFocus={(e) => {
             setFocused(true);
             props.onFocus?.(e);
@@ -62,11 +62,13 @@ export function Field({
           </View>
         ) : null}
       </View>
-      {note ? (
-        <Text nativeID={noteId} accessibilityLiveRegion={error ? 'polite' : undefined} style={[styles.note, !!error && styles.noteError]}>
-          {note}
-        </Text>
-      ) : null}
+      <LiveRegion gap={space.xs}>
+        {note ? (
+          <Text nativeID={noteId} style={[styles.note, !!error && styles.noteError]}>
+            {note}
+          </Text>
+        ) : null}
+      </LiveRegion>
     </View>
   );
 }
@@ -82,7 +84,6 @@ const LABEL = {
 
 /**
  * - `variant`: "primary" (default), "secondary" (outlined), "quiet" (text only) or "destructive" (red)
- * - `secondary`: old way to write `variant="secondary"`
  * - `busy`: shows a spinner and ignores presses, but keeps its colour so it does not look unavailable
  * - `icon`: a leading icon
  * - `compact`: fits its label instead of filling the row. Still 48px tall.
@@ -91,8 +92,7 @@ export function Button({
   label,
   onPress,
   disabled,
-  secondary,
-  variant = secondary ? 'secondary' : 'primary',
+  variant = 'primary',
   busy = false,
   icon,
   compact,
@@ -102,7 +102,6 @@ export function Button({
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  secondary?: boolean;
   variant?: ButtonVariant;
   busy?: boolean;
   icon?: IconName;

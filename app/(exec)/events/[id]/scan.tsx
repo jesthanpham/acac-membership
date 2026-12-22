@@ -2,9 +2,10 @@ import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-r
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
-import { addNonMember, checkInAtDoor, EVENT_MISSING, useEvent, type EventRow, type EventStatus } from '@/data/events';
+import { addNonMember, checkInAtDoor, EVENT_MISSING, useEvent, type EventRow } from '@/data/events';
 import { UNKNOWN_MEMBER } from '@/data/memberships';
 import { decodeMemberQr } from '@/domain/qr';
+import { serverDate } from '@/domain/serverClock';
 import { withTimeout } from '@/domain/timeout';
 import { useWakeLock } from '@/pwa/useWakeLock';
 import { CameraError, type CameraProblem } from '@/scan/CameraError';
@@ -18,12 +19,15 @@ import { useCheckInCount } from '@/scan/useCheckInCount';
 import { Viewfinder } from '@/scan/Viewfinder';
 import { Button } from '@/ui/form';
 import { goBack } from '@/ui/goBack';
-import { Chevron, Notice, Page, ScreenHeader, useWide } from '@/ui/kit';
+import { Chevron, LiveRegion, Notice, Page, ScreenHeader, useWide } from '@/ui/kit';
+import type { SettledPhoto } from '@/ui/MemberPhoto';
 import { color, radius, space, touch, type, width } from '@/ui/theme';
 
-/** A plain member result clears itself; everything else waits for a tap. */
+/** A plain member result clears itself this long after their photo shows; everything else waits for a tap. */
 const MEMBER_HOLD_MS = 1500;
-/** The same code still in front of the camera after its result is not read again for this long. */
+/** A slow photo holds up the line for this long at most. */
+const MEMBER_MAX_MS = 4000;
+/** The same code is not read again until it has been out of view for this long. */
 const REPEAT_IGNORE_MS = 8000;
 /** A check-in on bad Wi-Fi may never settle; after this long the exec can move on. */
 const CHECK_IN_TIMEOUT_MS = 6000;
@@ -42,7 +46,7 @@ export default function EventScan() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { uid: execUid, status: session } = useSession();
-  const { event, status } = useEvent(id);
+  const { event, status, offline } = useEvent(id);
 
   if (session === 'loading') return null;
   if (!execUid || status === 'missing') {
@@ -53,10 +57,10 @@ export default function EventScan() {
       </Page>
     );
   }
-  return <DoorScanner key={id} id={id} execUid={execUid} event={event} status={status} />;
+  return <DoorScanner key={id} id={id} execUid={execUid} event={event} offline={offline || status === 'error'} />;
 }
 
-function DoorScanner({ id, execUid, event, status }: { id: string; execUid: string; event: EventRow | null; status: EventStatus }) {
+function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: string; event: EventRow | null; offline: boolean }) {
   const router = useRouter();
   const focused = useIsFocused();
   const wide = useWide();
@@ -72,6 +76,9 @@ function DoorScanner({ id, execUid, event, status }: { id: string; execUid: stri
   /** A check-in is running or its result is showing. A ref, as two reads can arrive before a render. */
   const busy = useRef(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shownAt = useRef(0);
+  /** What had the keyboard focus before the answer or the name list covered it. */
+  const returnFocus = useRef<{ focus: () => void } | null>(null);
   /** The code to ignore once the result on screen is dismissed, then the one dismissed last. */
   const shownCode = useRef<string | null>(null);
   const lastCode = useRef<{ code: string; at: number } | null>(null);
@@ -85,6 +92,18 @@ function DoorScanner({ id, execUid, event, status }: { id: string; execUid: stri
     };
   }, []);
 
+  const covered = checking || naming || !!message;
+  useEffect(() => {
+    if (covered) return;
+    returnFocus.current?.focus();
+    returnFocus.current = null;
+  }, [covered]);
+  const keepFocus = () => {
+    if (returnFocus.current || typeof document === 'undefined') return;
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el !== document.body) returnFocus.current = el;
+  };
+
   const dismiss = () => {
     if (holdTimer.current) clearTimeout(holdTimer.current);
     holdTimer.current = null;
@@ -96,17 +115,29 @@ function DoorScanner({ id, execUid, event, status }: { id: string; execUid: stri
 
   /** `code` is left out when scanning the same card again straight away makes sense. */
   const show = (next: DoorMessage, code: string | null) => {
+    keepFocus();
     shownCode.current = code;
     setChecking(false);
     setMessage(next);
     if (!muted) signal(next.look);
-    if (next.look === 'member') holdTimer.current = setTimeout(dismiss, MEMBER_HOLD_MS);
+    shownAt.current = Date.now();
+    if (next.look === 'member') holdTimer.current = setTimeout(dismiss, next.person?.photoPath ? MEMBER_MAX_MS : MEMBER_HOLD_MS);
+  };
+
+  const onPhotoSettled = (how: SettledPhoto) => {
+    if (message?.look !== 'member') return;
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+    // Without the photo there is nothing to compare, so the exec decides when to move on.
+    if (how === 'failed') return;
+    const left = MEMBER_MAX_MS - (Date.now() - shownAt.current);
+    holdTimer.current = setTimeout(dismiss, Math.max(0, Math.min(MEMBER_HOLD_MS, left)));
   };
 
   const checkInMember = async (uid: string) => {
     busy.current = true;
     setChecking(true);
-    const startedAt = Date.now();
+    const startedAt = serverDate().getTime();
     try {
       // withTimeout drops a result that arrives after the timeout, so it can't replace the next person's.
       const res = await withTimeout(checkInOnceMore(id, uid, execUid), CHECK_IN_TIMEOUT_MS, () => new Error('timed out'));
@@ -138,7 +169,10 @@ function DoorScanner({ id, execUid, event, status }: { id: string; execUid: stri
     const uid = decodeMemberQr(text);
     const code = uid ?? text;
     const last = lastCode.current;
-    if (last && last.code === code && Date.now() - last.at < REPEAT_IGNORE_MS) return;
+    if (last && last.code === code && Date.now() - last.at < REPEAT_IGNORE_MS) {
+      last.at = Date.now();
+      return;
+    }
     if (uid) {
       void checkInMember(uid);
       return;
@@ -148,6 +182,7 @@ function DoorScanner({ id, execUid, event, status }: { id: string; execUid: stri
   };
 
   const openNames = () => {
+    keepFocus();
     dismiss();
     setNaming(true);
   };
@@ -194,7 +229,7 @@ function DoorScanner({ id, execUid, event, status }: { id: string; execUid: stri
 
   return (
     <View style={styles.screen}>
-      <View aria-hidden={!!message} style={styles.screen}>
+      <View {...({ inert: !!message } as object)} aria-hidden={!!message} style={styles.screen}>
         <Page max={wide ? width.wide : width.list}>
           <View style={styles.header}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back to event" onPress={() => goBack(router, `/events/${id}` as Href)} style={styles.back}>
@@ -212,21 +247,17 @@ function DoorScanner({ id, execUid, event, status }: { id: string; execUid: stri
               ) : focused ? (
                 <QrScanner onScan={onScan} onError={setCameraProblem} />
               ) : null}
-              {checking ? (
-                <View style={[StyleSheet.absoluteFill, styles.checking]}>
-                  <Text accessibilityLiveRegion="polite" style={styles.checkingText}>
-                    Checking…
-                  </Text>
-                </View>
-              ) : null}
+              <View accessibilityLiveRegion="polite" style={[StyleSheet.absoluteFill, styles.overlay, checking && styles.checking]}>
+                {checking ? <Text style={styles.checkingText}>Checking…</Text> : null}
+              </View>
             </Viewfinder>
             <View style={[styles.controls, wide && styles.controlsWide]}>
               <View style={styles.counts}>
                 <Text style={styles.count}>Members: {memberCount ?? '–'}</Text>
                 <Text style={styles.count}>Non-members: {nonMembers ?? '–'}</Text>
               </View>
-              {status === 'error' ? <Text style={styles.stale}>No connection. The counts may be out of date.</Text> : null}
-              {countError ? <Notice tone="error">{countError}</Notice> : null}
+              {offline ? <Text style={styles.stale}>No connection. The counts may be out of date.</Text> : null}
+              <LiveRegion gap={space.sm}>{countError ? <Notice tone="error">{countError}</Notice> : null}</LiveRegion>
               <View style={styles.stepper}>
                 <Button
                   label="−1"
@@ -244,7 +275,7 @@ function DoorScanner({ id, execUid, event, status }: { id: string; execUid: stri
           </View>
         </Page>
       </View>
-      {message ? <DoorResultPanel message={message} onDismiss={dismiss} action={action} /> : null}
+      {message ? <DoorResultPanel message={message} onDismiss={dismiss} onPhotoSettled={onPhotoSettled} action={action} /> : null}
       <NameSheet visible={naming} onPick={pickName} onClose={() => setNaming(false)} />
     </View>
   );
@@ -265,6 +296,7 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', gap: space.sm },
   minus: { width: 72 },
   plus: { flex: 1 },
-  checking: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.scrim },
+  overlay: { alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' },
+  checking: { backgroundColor: color.scrim, pointerEvents: 'auto' },
   checkingText: { ...type.scan, color: color.onDark },
 });

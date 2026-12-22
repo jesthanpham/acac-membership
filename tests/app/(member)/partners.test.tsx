@@ -15,7 +15,7 @@ const p = (id: string, o: object = {}) => ({
   id, name: id, discount: '10% off', category: 'Food', address: null, url: null, hidden: false, sortOrder: 0, ...o,
 });
 const set = (partners: object[], extra = {}) =>
-  (usePartnersState as jest.Mock).mockReturnValue({ partners, loading: false, error: false, ...extra });
+  (usePartnersState as jest.Mock).mockReturnValue({ partners, loading: false, error: false, offline: false, ...extra });
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -71,6 +71,17 @@ test('a failed load says so', async () => {
   await render(<Partners />);
   expect(screen.getByText("Couldn't load the partners")).toBeTruthy();
   expect(screen.queryByText('No partners yet')).toBeNull();
+});
+
+test('offline, with and without a list', async () => {
+  set([], { offline: true });
+  const view = await render(<Partners />);
+  expect(screen.getByText('No connection')).toBeTruthy();
+  expect(screen.queryByText('No partners yet')).toBeNull();
+  set([p('Cafe')], { offline: true });
+  await view.rerender(<Partners />);
+  expect(screen.getByText('Cafe')).toBeTruthy();
+  expect(screen.getByText('No connection. This may be out of date.')).toBeTruthy();
 });
 
 test('no empty state while loading', async () => {

@@ -9,14 +9,14 @@ import { EventForm } from '@/exec/EventForm';
 import { formatDay } from '@/exec/formatDay';
 import { saveErrorText } from '@/exec/saveError';
 import { Button } from '@/ui/form';
-import { Banner, EmptyState, ListRow, ScreenHeader, ScrollPage, SectionTitle, SkeletonRows, TwoColumn, useWide } from '@/ui/kit';
+import { EmptyState, ListRow, OfflineBanner, OfflineState, ScreenHeader, ScrollPage, SectionTitle, SkeletonRows, TwoColumn, useWide } from '@/ui/kit';
 import { width } from '@/ui/theme';
 
 export default function Events() {
   const router = useRouter();
   const wide = useWide();
   const { uid } = useSession();
-  const { events, loaded, error } = useEvents();
+  const { events, loaded, error, offline } = useEvents();
   const [adding, setAdding] = useState(false);
   /** Counts created events, to empty the form after each one. */
   const [created, setCreated] = useState(0);
@@ -46,13 +46,15 @@ export default function Events() {
 
   const list = events.length ? (
     <View>
-      {error ? <Banner icon="offline" text="No connection. This list may be out of date." /> : null}
+      {error || offline ? <OfflineBanner /> : null}
       {events.map((e) => (
         <ListRow key={e.id} title={e.name} meta={e.date === today ? `Today · ${formatDay(e.date)}` : formatDay(e.date)} chevron onPress={() => router.push(`/events/${e.id}`)} />
       ))}
     </View>
   ) : error ? (
     <EmptyState icon="offline" title="Couldn't load events" hint="Check your connection. The list shows up as soon as you're back online." />
+  ) : offline ? (
+    <OfflineState />
   ) : !loaded ? (
     <SkeletonRows avatar={false} label="Loading events" />
   ) : (

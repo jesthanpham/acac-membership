@@ -7,7 +7,7 @@ import { serverDate } from '@/domain/serverClock';
 import { Button } from '@/ui/form';
 import { Chip, ConfirmSheet } from '@/ui/kit';
 import { saveTextFile } from '@/ui/saveTextFile';
-import { color, space, type } from '@/ui/theme';
+import { color, space, touch, type } from '@/ui/theme';
 import { useSaving } from './useSaving';
 
 export type ExportNote = { tone: 'success' | 'warn'; text: string };
@@ -97,6 +97,6 @@ export function ExportPayments({ onNote }: { onNote: (note: ExportNote | null) =
 }
 
 const styles = StyleSheet.create({
-  years: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, minHeight: 40, alignItems: 'center', marginTop: space.sm },
+  years: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, minHeight: touch, alignItems: 'center', marginTop: space.sm },
   note: { ...type.small, color: color.muted },
 });

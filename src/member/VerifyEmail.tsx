@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/ui/form';
+import { LiveRegion } from '@/ui/LiveRegion';
 import { color, hairline, radius, space, type } from '@/ui/theme';
 import type { useEmailVerification } from './useEmailVerification';
 
@@ -11,11 +12,7 @@ export function VerifyEmail({ address, verification }: { address?: string; verif
       <Text style={styles.text}>Already paid this year? Confirm your email and your card turns on by itself.</Text>
       {address ? <Text style={styles.quiet}>Signed in as {address}</Text> : null}
       <Button variant="quiet" compact label="Resend email" disabled={waiting} onPress={() => void resend()} style={styles.button} />
-      {sent ? (
-        <Text accessibilityLiveRegion="polite" style={styles.quiet}>
-          Sent. Check your inbox and your spam folder.
-        </Text>
-      ) : null}
+      <LiveRegion gap={space.xs}>{sent ? <Text style={styles.quiet}>Sent. Check your inbox and your spam folder.</Text> : null}</LiveRegion>
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}

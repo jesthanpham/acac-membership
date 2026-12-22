@@ -82,6 +82,23 @@ test('error state shows retry message and Sign out, keeps nothing authed', async
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
 });
 
+test('an error later on keeps the screens under the message, so nothing typed is lost', async () => {
+  mockSession('signed-in', 'exec');
+  const r = await render(<RootLayout />);
+  mockSession('error');
+  await r.rerender(<RootLayout />);
+  expect(screens()).toEqual(['screen:(member)', 'screen:(exec)']);
+  expect(screen.getByText("Can't reach the server. Retrying…")).toBeTruthy();
+});
+
+test('an error before the profile was ever read opens no screens', async () => {
+  mockSession('loading');
+  const r = await render(<RootLayout />);
+  mockSession('error');
+  await r.rerender(<RootLayout />);
+  expect(screens()).toEqual([]);
+});
+
 test('loading after sign-out keeps (auth) mounted and shows a spinner (sign-up survives createAccount)', async () => {
   mockSession('signed-out');
   const r = await render(<RootLayout />);

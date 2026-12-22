@@ -10,7 +10,7 @@ import { useSaving } from '@/exec/useSaving';
 import { doorTime } from '@/scan/doorResult';
 import { unlockSound } from '@/scan/feedback';
 import { Button } from '@/ui/form';
-import { Banner, ConfirmSheet, EmptyNote, EmptyState, ListRow, ScreenHeader, ScrollPage, SectionTitle, Skeleton, SkeletonGroup, SkeletonRows, Stat, TwoColumn, useWide } from '@/ui/kit';
+import { ConfirmSheet, EmptyNote, EmptyState, ListRow, OfflineBanner, OfflineState, ScreenHeader, ScrollPage, SectionTitle, Skeleton, SkeletonGroup, SkeletonRows, Stat, TwoColumn, useWide } from '@/ui/kit';
 import { color, radius, space, type, width } from '@/ui/theme';
 
 export default function EventDetail() {
@@ -18,7 +18,7 @@ export default function EventDetail() {
   const router = useRouter();
   const wide = useWide();
   const { user } = useSession();
-  const { event, members, nonMemberCount, loading, error, missing } = useAttendance(id);
+  const { event, members, nonMemberCount, loading, error, offline, missing } = useAttendance(id);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -42,6 +42,8 @@ export default function EventDetail() {
         <ScreenHeader title="Event" back={back} />
         {error ? (
           <EmptyState icon="offline" title="Couldn't load this event" hint="Check your connection. It shows up as soon as you're back online." />
+        ) : offline ? (
+          <OfflineState />
         ) : (
           <>
             <SkeletonGroup label="Loading event" style={styles.stats}>
@@ -78,7 +80,10 @@ export default function EventDetail() {
       }
     });
 
-  const count = (n: number) => (loading ? '–' : n);
+  /** An empty list may just not have arrived. */
+  const unknown = loading || (offline && members.length === 0);
+  const count = (n: number) => (unknown ? '–' : n);
+  const checkIns = unknown ? 'check-ins' : members.length === 1 ? '1 check-in' : `${members.length} check-ins`;
   const side = editing ? (
     <>
       <SectionTitle>Edit event</SectionTitle>
@@ -88,7 +93,7 @@ export default function EventDetail() {
     <>
       <View style={styles.stats}>
         <Stat label="Members" value={count(members.length)} />
-        <Stat label="Non-members" value={count(nonMemberCount)} />
+        <Stat label="Non-members" value={loading ? '–' : nonMemberCount} />
         <Stat label="Total" value={count(members.length + nonMemberCount)} />
       </View>
       <Button
@@ -114,7 +119,7 @@ export default function EventDetail() {
       {loading ? (
         <SkeletonRows avatar={false} label="Loading check-ins" />
       ) : members.length === 0 ? (
-        <EmptyNote>{error ? "Couldn't load the check-ins." : 'No members checked in yet.'}</EmptyNote>
+        <EmptyNote>{error ? "Couldn't load the check-ins." : offline ? "No connection. Check-ins show up when you're back online." : 'No members checked in yet.'}</EmptyNote>
       ) : (
         members.map((m) => (
           <ListRow key={m.uid} title={m.name} status={<Text style={styles.time}>{m.scannedAt ? doorTime(m.scannedAt.toDate()) : ''}</Text>} />
@@ -126,12 +131,12 @@ export default function EventDetail() {
   return (
     <ScrollPage max={wide ? width.wide : width.list}>
       <ScreenHeader title={event.name} sub={formatDay(event.date)} back={back} />
-      {error ? <Banner icon="offline" text="No connection. These numbers may be out of date." /> : null}
+      {error || offline ? <OfflineBanner /> : null}
       <TwoColumn side={side} main={main} sideWidth={360} />
       <ConfirmSheet
         visible={deleting}
         title={`Delete ${event.name}?`}
-        body={`This deletes the event and its ${members.length === 1 ? '1 check-in' : `${members.length} check-ins`} for good. You can't undo it.`}
+        body={`This deletes the event and its ${checkIns} for good. You can't undo it.`}
         confirmLabel="Delete event"
         cancelLabel="Keep event"
         destructive

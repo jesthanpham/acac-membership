@@ -10,7 +10,7 @@ export const SETTLE_MS = 500;
  * Screens that hold no typed text, photo, camera or unsaved write, so a reload there loses nothing.
  * Forms are left out because a photo or file picker hides the page too.
  */
-const QUIET = new Set(['/', '/partners', '/welcome', '/members', '/more']);
+const QUIET = new Set(['/', '/partners', '/welcome', '/more']);
 
 export const isQuiet = (pathname: string) => QUIET.has(pathname);
 export const isDoorScanner = (pathname: string) => /^\/events\/[^/]+\/scan$/.test(pathname);

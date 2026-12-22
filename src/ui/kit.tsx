@@ -8,6 +8,7 @@ import { breakpoint, color, hairline, radius, shadow, space, touch, type, width 
 // Avatar is not re-exported: it loads photos, and importing Firebase from here would pull it into every screen.
 export { ConfirmSheet } from './ConfirmSheet';
 export { Icon, type IconName } from './Icon';
+export { LiveRegion } from './LiveRegion';
 export { CardSkeleton, Skeleton, SkeletonGroup, SkeletonRows } from './Skeleton';
 export { Chip, Stat, StatusBadge, type BadgeStatus } from './Status';
 
@@ -23,7 +24,7 @@ const safeTopBand = Platform.OS === 'web' ? ({ paddingTop: 'calc(16px + env(safe
 /** A scrolling screen: paper ground, content in one centred column. `max` is one of the `width` tokens. */
 export function ScrollPage({ children, max = width.list, gap = space.lg, center }: { children: ReactNode; max?: number; gap?: number; center?: boolean }) {
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={[styles.pageContent, safeTop, { maxWidth: max, gap }, center && styles.centered]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={styles.fill} contentContainerStyle={[styles.pageContent, styles.scrollEnd, safeTop, { maxWidth: max, gap }, center && styles.centered]} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );
@@ -78,9 +79,8 @@ export function FormScreen({ title, children, intro }: { title: string; children
       <View style={styles.splitRow}>
         <View style={styles.brandPanel}>
           <Image source={ground} style={styles.cover} resizeMode="cover" alt="" />
-          <Image source={seal} style={styles.sealLarge} alt="" />
-          <Text style={styles.brandName}>Asian Canadians Association Carleton</Text>
-          <Text style={styles.brandSub}>Membership card</Text>
+          <Image source={seal} style={styles.sealLarge} alt="Asian Canadians Association Carleton" />
+          <Text style={styles.brandSub}>ACAC membership card</Text>
         </View>
         <ScrollView style={styles.fill} contentContainerStyle={styles.splitForm} keyboardShouldPersistTaps="handled">
           {form}
@@ -174,21 +174,18 @@ export function Notice({ tone = 'info', children, style }: { tone?: keyof typeof
  * A slim bar about the app itself, e.g. "Update ready".
  * - `text`
  * - `actionLabel`, `onAction`: the button on the right
- * - `onDismiss`: adds a close button
  * - `icon`: default "info"
  */
 export function Banner({
   text,
   actionLabel,
   onAction,
-  onDismiss,
   icon = 'info',
   style,
 }: {
   text: string;
   actionLabel?: string;
   onAction?: () => void;
-  onDismiss?: () => void;
   icon?: IconName;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -201,34 +198,29 @@ export function Banner({
           <Text style={styles.bannerAction}>{actionLabel}</Text>
         </Pressable>
       ) : null}
-      {onDismiss ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onDismiss} style={({ pressed, hovered }: PressState) => [styles.bannerButton, ease, (pressed || hovered) && styles.bannerButtonOn]}>
-          <Icon name="cross" size={20} tint={color.onDark} />
-        </Pressable>
-      ) : null}
     </View>
   );
 }
 
-/** A navigation link: underlined, brand colour, 48px tall. `row` makes it a full-width line; prefer `MenuRow` for those. */
-export function TextLink({ href, children, align = 'center', row }: { href: Href; children: string; align?: 'center' | 'flex-start'; row?: boolean }) {
+/** A navigation link: underlined, brand colour, 48px tall. For a full-width line use `MenuRow`. */
+export function TextLink({ href, children, align = 'center' }: { href: Href; children: string; align?: 'center' | 'flex-start' }) {
   return (
-    <Link href={href} style={[styles.link, row && styles.linkRow, { textAlign: align === 'center' ? 'center' : 'left' }]}>
+    <Link href={href} style={[styles.link, { textAlign: align === 'center' ? 'center' : 'left' }]}>
       {children}
     </Link>
   );
 }
 
-/** A text-only action that is not navigation (Not now, Sign out). Same as `<Button variant="quiet">`, plus a muted tone and `row`. */
-export function TextButton({ label, onPress, tone = 'brand', row }: { label: string; onPress: () => void; tone?: 'brand' | 'muted'; row?: boolean }) {
+/** A text-only action that is not navigation (Not now, Sign out). Same as `<Button variant="quiet">`, plus a muted tone. */
+export function TextButton({ label, onPress, tone = 'brand' }: { label: string; onPress: () => void; tone?: 'brand' | 'muted' }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed, hovered }: PressState) => [styles.textButton, ease, row && styles.buttonRow, (pressed || hovered) && styles.active]}
+      style={({ pressed, hovered }: PressState) => [styles.textButton, ease, (pressed || hovered) && styles.active]}
     >
-      <Text style={[styles.textButtonText, tone === 'muted' && { color: color.muted }, row && styles.buttonRowText]}>{label}</Text>
+      <Text style={[styles.textButtonText, tone === 'muted' && { color: color.muted }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -353,9 +345,6 @@ export function Flag({ children }: { children: string }) {
   return <Text style={styles.flag}>{children}</Text>;
 }
 
-/** Style for the selfie preview on sign-up, finish-setup and new-photo. */
-export const selfiePreview = { width: 168, height: 168, borderRadius: radius.lg, backgroundColor: color.sunken } as const;
-
 /** One quiet line where a list would be. For a whole empty screen use `EmptyState`. */
 export function EmptyNote({ children }: { children: string }) {
   return <Text style={styles.empty}>{children}</Text>;
@@ -380,10 +369,21 @@ export function EmptyState({ icon, title, hint, actionLabel, onAction }: { icon:
   );
 }
 
+/** Nothing to show because there is no connection. The live lists fill in by themselves later, so there is no Retry. */
+export function OfflineState() {
+  return <EmptyState icon="offline" title="No connection" hint="This loads by itself when you're back online." />;
+}
+
+/** Above data that was read before the connection went. */
+export function OfflineBanner() {
+  return <Banner icon="offline" text="No connection. This may be out of date." />;
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: color.paper },
   centered: { justifyContent: 'center' },
   pageContent: { flexGrow: 1, width: '100%', alignSelf: 'center', paddingHorizontal: space.lg, paddingVertical: space.xl },
+  scrollEnd: { paddingBottom: space.xxl }, // so the last control clears the tab bar
   active: { backgroundColor: color.hover },
 
   stack: { gap: space.lg },
@@ -406,8 +406,7 @@ const styles = StyleSheet.create({
   splitRow: { flex: 1, flexDirection: 'row', backgroundColor: color.paper },
   brandPanel: { flex: 1, backgroundColor: color.forest, overflow: 'hidden', alignItems: 'flex-start', justifyContent: 'center', padding: space.xxxl, gap: space.md },
   sealLarge: { width: 240, height: 240, marginBottom: space.lg },
-  brandName: { ...type.scan, color: color.onDark, maxWidth: 440 },
-  brandSub: { ...type.lead, color: color.mintText },
+  brandSub: { ...type.title, color: color.onDark },
   splitForm: { flexGrow: 1, justifyContent: 'center', padding: space.xxxl },
 
   back: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: touch, alignSelf: 'flex-start', marginLeft: -space.sm, paddingHorizontal: space.sm, borderRadius: radius.sm },
@@ -429,11 +428,8 @@ const styles = StyleSheet.create({
   bannerAction: { ...type.bodyStrong, color: color.mint },
 
   link: { ...type.bodyStrong, color: color.brand, textDecorationLine: 'underline', paddingVertical: space.md },
-  linkRow: { ...type.body, color: color.ink, textDecorationLine: 'none', borderBottomWidth: hairline, borderBottomColor: color.line, width: '100%' },
   textButton: { minHeight: touch, justifyContent: 'center', paddingHorizontal: space.sm, alignSelf: 'center', borderRadius: radius.sm },
   textButtonText: { ...type.bodyStrong, color: color.brand },
-  buttonRow: { alignSelf: 'stretch', paddingHorizontal: 0, borderRadius: 0, borderBottomWidth: hairline, borderBottomColor: color.line },
-  buttonRowText: { ...type.body, color: color.ink },
 
   menuRow: { minHeight: 56 },
   menuLabel: { ...type.body },

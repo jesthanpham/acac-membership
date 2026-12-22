@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Modal, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Button } from './form';
-import { breakpoint, color, radius, shadow, space, type } from './theme';
+import { breakpoint, color, radius, shadow, space, type, width } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
 const safeBottom = Platform.OS === 'web' ? ({ paddingBottom: 'calc(16px + env(safe-area-inset-bottom))' } as object) : null;
@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
   frameWide: { justifyContent: 'center', alignItems: 'center' },
   scrim: { backgroundColor: color.scrim },
   sheet: { ...shadow, width: '100%', backgroundColor: color.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingTop: space.xl, gap: space.sm },
-  sheetWide: { maxWidth: 440, borderRadius: radius.lg, padding: space.xl },
+  sheetWide: { maxWidth: width.form, borderRadius: radius.lg, padding: space.xl },
   title: { ...type.heading, color: color.ink },
   body: { ...type.body, color: color.muted },
   error: { ...type.bodyStrong, color: color.error },

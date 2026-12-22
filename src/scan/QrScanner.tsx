@@ -2,10 +2,10 @@ import { Camera, CameraView } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import type { CameraProblem } from './CameraError';
 
-export type QrScannerProps = { onScan: (text: string) => void; onError: (problem: CameraProblem) => void; paused?: boolean };
+export type QrScannerProps = { onScan: (text: string) => void; onError: (problem: CameraProblem) => void };
 
 /** Scanner for the native apps. Untested: it has never been run on a device. */
-export function QrScanner({ onScan, onError, paused }: QrScannerProps) {
+export function QrScanner({ onScan, onError }: QrScannerProps) {
   const [granted, setGranted] = useState(false);
   const onErrorRef = useRef(onError);
   useEffect(() => {
@@ -36,7 +36,7 @@ export function QrScanner({ onScan, onError, paused }: QrScannerProps) {
       facing="back"
       barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
       onMountError={() => onError('camera')}
-      onBarcodeScanned={paused ? undefined : (r) => onScan(r.data)}
+      onBarcodeScanned={(r) => onScan(r.data)}
     />
   );
 }

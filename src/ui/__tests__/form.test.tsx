@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { color } from '../theme';
 import { Button, Field } from '../form';
 
@@ -49,14 +49,14 @@ test('the theme text colours keep AA contrast on the grounds they are used on', 
     [color.onDark, color.forest],
     [color.forest, color.mint],
     [color.onDark, color.brand],
-    [color.warn, color.warnBg],
-    [color.bad, color.badBg],
-    [color.forest, color.goodBg],
-    [color.onDark, color.member],
+    [color.warning, color.warningBg],
+    [color.error, color.errorBg],
+    [color.forest, color.successBg],
+    [color.onDark, color.success],
     [color.onDark, color.duplicate],
-    [color.onAmber, color.notMember],
-    [color.onDark, color.bad],
-    [color.onDark, color.grey],
+    [color.onAmber, color.warningField],
+    [color.onDark, color.error],
+    [color.onDark, color.neutral],
     [color.onJade, color.jade],
     [color.disabledText, color.disabledBg],
     [color.error, color.surface],
@@ -99,4 +99,20 @@ test('a busy Button ignores presses and is announced as busy; a plain one works'
   await view.rerender(<Button label="Save" onPress={onPress} />);
   await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
   expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+test('a field is named by its label, not by its example text', async () => {
+  await render(<Field label="Discount" placeholder="10% off" />);
+  expect(screen.getByLabelText('Discount').props.placeholder).toBe('10% off');
+  expect(screen.queryByLabelText('10% off')).toBeNull();
+});
+
+test('the place where an error appears is there before the error', async () => {
+  const live = () => screen.container.queryAll((el) => el.props.accessibilityLiveRegion === 'polite');
+  const view = await render(<Field label="Name" />);
+  const [region] = live();
+  expect(region).toBeTruthy();
+  await view.rerender(<Field label="Name" error="Enter the name." />);
+  expect(live()[0]).toBe(region);
+  expect(within(region).getByText('Enter the name.')).toBeTruthy();
 });

@@ -1,13 +1,22 @@
-import { createElement, useId, type ChangeEvent, type CSSProperties } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { createElement, useId, type ChangeEvent, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
+import { Platform, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { Field } from '@/ui/form';
+import { LiveRegion } from '@/ui/LiveRegion';
 import { color, hairline, radius, space, touch, type } from '@/ui/theme';
 
 /** A day as "YYYY-MM-DD", or empty. On the web it is the browser's own date picker; elsewhere a text field. */
-export function DateField({ label, value, onChange, error }: { label: string; value: string; onChange: (date: string) => void; error?: string | null }) {
+export function DateField({ ref, label, value, onChange, onSubmit, error }: {
+  ref?: Ref<{ focus: () => void }>;
+  label: string;
+  value: string;
+  onChange: (date: string) => void;
+  /** Enter was pressed. */
+  onSubmit?: () => void;
+  error?: string | null;
+}) {
   const id = useId();
   if (Platform.OS !== 'web') {
-    return <Field label={label} value={value} onChangeText={onChange} error={error} placeholder="YYYY-MM-DD" accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} />;
+    return <Field ref={ref as Ref<TextInputInstance>} label={label} value={value} onChangeText={onChange} onSubmitEditing={onSubmit} error={error} placeholder="YYYY-MM-DD" autoCapitalize="none" autoCorrect={false} />;
   }
   return (
     <View style={styles.field}>
@@ -16,19 +25,25 @@ export function DateField({ label, value, onChange, error }: { label: string; va
       </Text>
       {/* React Native Web's TextInput drops `type`, so this is a plain input that looks like Field. */}
       {createElement('input', {
+        ref,
         type: 'date',
         value,
         'aria-label': label,
         'aria-invalid': !!error,
         'aria-describedby': error ? id : undefined,
         onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value),
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key === 'Enter') onSubmit?.();
+        },
         style: { ...inputStyle, borderColor: error ? color.error : color.lineStrong },
       })}
-      {error ? (
-        <Text nativeID={id} accessibilityLiveRegion="polite" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      <LiveRegion gap={space.xs}>
+        {error ? (
+          <Text nativeID={id} style={styles.error}>
+            {error}
+          </Text>
+        ) : null}
+      </LiveRegion>
     </View>
   );
 }

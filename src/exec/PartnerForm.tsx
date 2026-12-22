@@ -4,12 +4,16 @@ import { normalizeUrl, savePartner, type PartnerRow } from '@/data/partners';
 import { Button, Field } from '@/ui/form';
 import { Notice, SectionTitle } from '@/ui/kit';
 import { space } from '@/ui/theme';
+import { useInvalidFocus } from '@/ui/useInvalidFocus';
 import { saveErrorText } from './saveError';
 import { useSaving } from './useSaving';
 
 type Draft = { name: string; discount: string; category: string; address: string; url: string; position: string };
 /** The longest text the server takes. */
 const MAX = { name: 200, discount: 500, category: 100, address: 300, url: 2000 } as const;
+
+/** Top to bottom, as on screen. */
+const FIELDS: readonly (keyof Draft)[] = ['name', 'discount', 'category', 'address', 'url', 'position'];
 
 function problems(d: Draft): Partial<Record<keyof Draft, string>> {
   const out: Partial<Record<keyof Draft, string>> = {};
@@ -51,6 +55,7 @@ export function PartnerForm({ partner, nextPosition = 1, onDone, onCancel }: {
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useSaving();
+  const { field, focusInvalid } = useInvalidFocus<keyof Draft>();
   const full = { ...draft, position: draft.position ?? String(nextPosition) };
   const wrong = problems(full);
   const errors = checked ? wrong : {};
@@ -59,7 +64,7 @@ export function PartnerForm({ partner, nextPosition = 1, onDone, onCancel }: {
   const save = async () => {
     setChecked(true);
     setError(null);
-    if (Object.keys(wrong).length) return;
+    if (focusInvalid(Object.fromEntries(FIELDS.map((k) => [k, wrong[k]])))) return;
     await run('save', async () => {
       try {
         await savePartner({
@@ -78,20 +83,20 @@ export function PartnerForm({ partner, nextPosition = 1, onDone, onCancel }: {
     });
   };
 
+  const input = (k: keyof Draft) => ({ ref: field(k), value: full[k], onChangeText: set(k), error: errors[k], onSubmitEditing: () => void save() });
+
   return (
     <View style={styles.form}>
       <SectionTitle>{partner ? `Edit ${partner.name}` : 'Add partner'}</SectionTitle>
-      <Field label="Name" value={draft.name} onChangeText={set('name')} error={errors.name} autoFocus={!!partner} />
-      <Field label="Discount" accessibilityLabel="Discount" value={draft.discount} onChangeText={set('discount')} placeholder="10% off with your card" error={errors.discount} />
-      <Field label="Category" accessibilityLabel="Category" value={draft.category} onChangeText={set('category')} placeholder="Food" error={errors.category} />
-      <Field label="Address (optional)" value={draft.address} onChangeText={set('address')} error={errors.address} />
-      <Field label="Website (optional)" accessibilityLabel="Website (optional)" value={draft.url} onChangeText={set('url')} placeholder="example.com" error={errors.url} autoCapitalize="none" autoCorrect={false} />
+      <Field label="Name" {...input('name')} autoFocus={!!partner} />
+      <Field label="Discount" {...input('discount')} placeholder="10% off with your card" />
+      <Field label="Category" {...input('category')} placeholder="Food" />
+      <Field label="Address (optional)" {...input('address')} />
+      <Field label="Website (optional)" {...input('url')} placeholder="example.com" autoCapitalize="none" autoCorrect={false} />
       <Field
         label="Position in list (1 = first)"
-        value={full.position}
-        onChangeText={set('position')}
+        {...input('position')}
         hint="Within its category. Partners with the same number go by name."
-        error={errors.position}
         keyboardType="numeric"
       />
       {error ? <Notice tone="error">{error}</Notice> : null}

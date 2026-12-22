@@ -8,6 +8,7 @@ import { saveProfile } from '@/data/users';
 import { auth } from '@/firebase';
 import { Button } from '@/ui/form';
 import { FormScreen, Notice, TextButton } from '@/ui/kit';
+import { useInvalidFocus } from '@/ui/useInvalidFocus';
 import { useSelfie } from '@/ui/useSelfie';
 
 // Shown when someone is signed in but their profile was never saved (e.g. sign-up was interrupted).
@@ -18,9 +19,11 @@ export default function FinishSetup() {
   const [tried, setTried] = useState(false);
   const problem = nameProblem(name);
 
+  const { field, focusInvalid } = useInvalidFocus<'name'>();
+
   const { busy, error, submit } = useSubmit(async () => {
     setTried(true);
-    if (problem) return;
+    if (focusInvalid({ name: problem })) return;
     const user = auth.currentUser;
     if (!user?.email) throw { code: 'app/signed-out' };
     const file = photo ? await preparePhoto(photo.uri, photo) : null;
@@ -31,7 +34,7 @@ export default function FinishSetup() {
 
   return (
     <FormScreen title="Finish setting up" intro="Your account is ready. Your card still needs these.">
-      <NameField value={name} onChangeText={setName} error={tried ? problem : null} onSubmit={send} />
+      <NameField ref={field('name')} value={name} onChangeText={setName} error={tried ? problem : null} onSubmit={send} />
       <SelfieField selfie={selfie} disabled={busy} hint="Camera not working? Finish now and add a photo later." />
       {error ? <Notice tone="error">{error}</Notice> : null}
       <Button label="Finish" busy={busy} onPress={send} />

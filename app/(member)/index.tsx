@@ -12,17 +12,13 @@ import { AddToHomeScreen } from '@/pwa/AddToHomeScreen';
 import { useWakeLock } from '@/pwa/useWakeLock';
 import { CardSkeleton, EmptyState, MenuRow, ScrollPage, useWide } from '@/ui/kit';
 import { color, space, type, width } from '@/ui/theme';
+import { E_TRANSFER } from '@/ui/words';
 
 export default function MemberHome() {
   const [attempt, setAttempt] = useState(0);
   // A new key starts everything over, listeners included.
   return <Card key={attempt} onRetry={() => setAttempt((n) => n + 1)} />;
 }
-
-const GUIDANCE: Partial<Record<string, string>> = {
-  pending: 'Show this to an exec to pay (cash or e-transfer).',
-  expired: 'Expired. Renew with an exec.',
-};
 
 function Card({ onRetry }: { onRetry: () => void }) {
   const session = useSession();
@@ -35,12 +31,8 @@ function Card({ onRetry }: { onRetry: () => void }) {
   useWakeLock(focused && card !== null);
   const wide = useWide();
 
-  const guidance = card ? GUIDANCE[card.status] : undefined;
-  const photoLine = !user?.pendingPhotoPath
-    ? null
-    : user.photoPath
-      ? 'Your new photo is waiting for approval.'
-      : 'Your photo is waiting for approval.';
+  // The card itself says to show it to an exec.
+  const owes = card?.status === 'pending' || card?.status === 'expired';
 
   return (
     <ScrollPage center max={wide ? width.wide : width.form}>
@@ -55,9 +47,9 @@ function Card({ onRetry }: { onRetry: () => void }) {
           )}
         </View>
         <View style={[styles.side, wide && styles.sideWide]}>
-          {guidance ? <Text style={styles.guidance}>{guidance}</Text> : null}
-          {photoLine ? <Text style={styles.line}>{photoLine}</Text> : null}
-          {guidance && !verification.verified ? <VerifyEmail address={user?.email} verification={verification} /> : null}
+          {owes ? <Text style={styles.guidance}>Cash or {E_TRANSFER}.</Text> : null}
+          {user?.pendingPhotoPath ? <Text style={styles.line}>Photo waiting for approval.</Text> : null}
+          {owes && !verification.verified ? <VerifyEmail address={user?.email} verification={verification} /> : null}
           {card ? <AddToHomeScreen /> : null}
           <View>
             <MenuRow icon="search" label="Partners and discounts" href={'/partners' as Href} />

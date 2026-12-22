@@ -1,14 +1,16 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { photoObjectUrl } from '@/data/photos';
+import { Target } from '@/pwa/__tests__/fakeBrowser';
 import { resetTimedOutCheckIns } from '@/scan/timedOutCheckIns';
+import { clearFocused, focused } from '@/ui/__tests__/focused';
+import { KEEP_MS, resetPhotos } from '@/ui/usePhotoUrl';
 import EventScan from '../../../../app/(exec)/events/[id]/scan';
 
 let mockOnScan: (t: string) => void = () => {};
 let mockOnError: (p: 'permission' | 'camera') => void = () => {};
 let mockMounts = 0;
 let mockUnmounts = 0;
-let mockEverPaused = false;
 const mockBack = jest.fn();
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: mockBack, canGoBack: () => true }),
@@ -16,10 +18,9 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'ev1' }),
 }));
 jest.mock('@/scan/QrScanner', () => ({
-  QrScanner: (p: { onScan: (t: string) => void; onError: typeof mockOnError; paused?: boolean }) => {
+  QrScanner: (p: { onScan: (t: string) => void; onError: typeof mockOnError; }) => {
     mockOnScan = p.onScan;
     mockOnError = p.onError;
-    if (p.paused) mockEverPaused = true;
     jest.requireActual('react').useEffect(() => {
       mockMounts += 1;
       return () => {
@@ -31,7 +32,7 @@ jest.mock('@/scan/QrScanner', () => ({
 }));
 const mockCheckIn = jest.fn();
 const mockAddNonMember = jest.fn();
-type MockEvent = { event: { id: string; name: string; nonMemberCount: number } | null; status: string };
+type MockEvent = { event: { id: string; name: string; nonMemberCount: number } | null; status: string; offline: boolean };
 let mockEvent: MockEvent;
 jest.mock('@/data/events', () => ({
   EVENT_MISSING: 'This event no longer exists',
@@ -66,9 +67,9 @@ beforeEach(() => {
   resetTimedOutCheckIns();
   mockMounts = 0;
   mockUnmounts = 0;
-  mockEverPaused = false;
   mockUid = 'exec1';
-  mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 3 }, status: 'ready' };
+  mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 3 }, status: 'ready', offline: false };
+  resetPhotos();
   (photoObjectUrl as jest.Mock).mockReset().mockImplementation(async (p: string) => `blob:${p}`);
   URL.revokeObjectURL = jest.fn();
   mockCheckIn.mockReset();
@@ -115,6 +116,7 @@ const answer = () => {
   expect(alerts()).toHaveLength(1);
   return within(alerts()[0]);
 };
+const photoLoads = () => fireEvent(screen.getByLabelText('Photo of Alice Wu'), 'load');
 const never = () => new Promise(() => {});
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;
@@ -197,14 +199,90 @@ describe('each answer', () => {
 });
 
 describe('moving on to the next person', () => {
-  test('a member clears by itself after 1.5 s', async () => {
+  test('a member clears by itself 1.5 s after their photo shows', async () => {
     mockCheckIn.mockResolvedValue(member);
     await render(<EventScan />);
     await scan('acac:m:alice');
+    await photoLoads();
     await advance(1400);
     expect(screen.getByText('Member price')).toBeTruthy();
     await advance(200);
     expect(screen.queryByText('Member price')).toBeNull();
+  });
+
+  test('a slow photo holds the answer until it has been seen', async () => {
+    const photo = deferred<string>();
+    (photoObjectUrl as jest.Mock).mockReturnValue(photo.promise);
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(2000);
+    expect(screen.getByText('Member price')).toBeTruthy();
+    await act(async () => photo.resolve('blob:alice'));
+    await photoLoads();
+    await advance(1400);
+    expect(screen.getByText('Member price')).toBeTruthy();
+    await advance(200);
+    expect(screen.queryByText('Member price')).toBeNull();
+  });
+
+  test('a photo that never comes holds up the line for 4 s at most', async () => {
+    (photoObjectUrl as jest.Mock).mockReturnValue(never());
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(3900);
+    expect(screen.getByText('Member price')).toBeTruthy();
+    await advance(200);
+    expect(screen.queryByText('Member price')).toBeNull();
+  });
+
+  test('a photo that failed waits for a tap', async () => {
+    (photoObjectUrl as jest.Mock).mockRejectedValue(new Error('offline'));
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(60_000);
+    expect(screen.getByText('Member price')).toBeTruthy();
+    expect(screen.getByText("Photo didn't load")).toBeTruthy();
+    await next();
+    expect(alerts()).toHaveLength(0);
+  });
+
+  test('the answer takes focus, so Enter moves on, and what is behind it is out of reach', async () => {
+    const reachable = () => screen.container.queryAll((el) => el.props.inert === true).length === 0;
+    mockCheckIn.mockResolvedValue(notMember);
+    await render(<EventScan />);
+    clearFocused();
+    expect(reachable()).toBe(true);
+    await scan('acac:m:bob');
+    expect(focused()).toEqual(['Scan next']);
+    expect(reachable()).toBe(false);
+    await next();
+    expect(reachable()).toBe(true);
+  });
+
+  test('Escape moves on, and the keyboard is back where it was', async () => {
+    class MockElement {
+      focus = jest.fn();
+    }
+    const g = globalThis as Record<string, unknown>;
+    const saved = ['document', 'HTMLElement'].map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
+    const page = Object.assign(new Target(), { activeElement: new MockElement(), body: new MockElement() });
+    Object.defineProperty(g, 'document', { configurable: true, value: page });
+    Object.defineProperty(g, 'HTMLElement', { configurable: true, value: MockElement });
+    try {
+      mockCheckIn.mockResolvedValue(notMember);
+      const view = await render(<EventScan />);
+      await scan('acac:m:bob');
+      expect(page.activeElement.focus).not.toHaveBeenCalled();
+      await act(async () => page.emit('keydown', { key: 'Escape' }));
+      expect(alerts()).toHaveLength(0);
+      expect(page.activeElement.focus).toHaveBeenCalledTimes(1);
+      await view.unmount();
+    } finally {
+      saved.forEach(([k, d]) => (d ? Object.defineProperty(g, k, d) : delete g[k]));
+    }
   });
 
   test.each([
@@ -228,12 +306,13 @@ describe('moving on to the next person', () => {
     await render(<EventScan />);
     mockCheckIn.mockResolvedValue(member);
     await scan('acac:m:alice');
+    await photoLoads();
     await advance(1600);
     mockCheckIn.mockResolvedValue(notMember);
     await scan('acac:m:bob');
     await next();
     expect(mockCheckIn).toHaveBeenCalledTimes(2);
-    expect([mockMounts, mockUnmounts, mockEverPaused]).toEqual([1, 0, false]);
+    expect([mockMounts, mockUnmounts]).toEqual([1, 0]);
   });
 
   test('codes read while an answer is showing are ignored', async () => {
@@ -255,7 +334,7 @@ describe('moving on to the next person', () => {
     expect(mockCheckIn).toHaveBeenCalledTimes(1);
   });
 
-  test('a card still in view is ignored for 8 s, then checked again', async () => {
+  test('a card is ignored while it stays in view, and read again 8 s after it left', async () => {
     mockCheckIn.mockResolvedValue(member);
     await render(<EventScan />);
     await scan('acac:m:alice');
@@ -264,7 +343,10 @@ describe('moving on to the next person', () => {
     await advance(7000);
     await scan('acac:m:alice');
     expect(alerts()).toHaveLength(0);
-    await advance(1100);
+    await advance(7000);
+    await scan('acac:m:alice');
+    expect(alerts()).toHaveLength(0);
+    await advance(8100);
     await scan('acac:m:alice');
     expect(screen.getByText(/^Already checked in at/)).toBeTruthy();
   });
@@ -293,11 +375,12 @@ describe('the photo', () => {
     expect(screen.getByLabelText('Photo of Alice Wu').props.source).toEqual({ uri: 'blob:alice' });
   });
 
-  test('is freed when the answer goes away', async () => {
+  test('is freed a while after the answer goes away', async () => {
     mockCheckIn.mockResolvedValue(member);
     await render(<EventScan />);
     await scan('acac:m:alice');
     await next();
+    await advance(KEEP_MS);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:photos/alice/1.jpg');
   });
 });
@@ -416,6 +499,23 @@ describe('check in by name', () => {
     expect(screen.queryByLabelText('Name or email')).toBeNull();
   });
 
+  test('says who has paid in the row label too', async () => {
+    await render(<EventScan />);
+    await open();
+    expect(screen.getByRole('button', { name: 'Check in Alice Wu, alice@example.com, Active' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check in Bob Tran, bob@example.com, Not paid yet' })).toBeTruthy();
+  });
+
+  test('the search is empty again the next time', async () => {
+    await render(<EventScan />);
+    await open();
+    await fireEvent.changeText(screen.getByLabelText('Name or email'), 'wu');
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await open();
+    expect(screen.getByLabelText('Name or email').props.value).toBe('');
+    expect(screen.getByText('Bob Tran')).toBeTruthy();
+  });
+
   test('is offered when the check timed out', async () => {
     mockCheckIn.mockImplementationOnce(never);
     await render(<EventScan />);
@@ -451,6 +551,13 @@ describe('the counts', () => {
     expect(screen.getByText('Non-members: 3')).toBeTruthy();
   });
 
+  test('offline says the counts may be old, and scanning stays open', async () => {
+    mockEvent = { ...mockEvent, offline: true };
+    await render(<EventScan />);
+    expect(screen.getByText('No connection. The counts may be out of date.')).toBeTruthy();
+    expect(mockMounts).toBe(1);
+  });
+
   test('a new check-in updates the member count', async () => {
     mockCheckIn.mockResolvedValue(member);
     await render(<EventScan />);
@@ -472,7 +579,7 @@ describe('the counts', () => {
   });
 
   test('−1 is off at zero', async () => {
-    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 0 }, status: 'ready' };
+    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 0 }, status: 'ready', offline: false };
     await render(<EventScan />);
     await fireEvent.press(screen.getByLabelText('−1 non-member'));
     expect(mockAddNonMember).not.toHaveBeenCalled();
@@ -499,7 +606,7 @@ describe('the counts', () => {
 
 describe('when scanning is not possible', () => {
   test('an event that does not exist says so, with no scanner', async () => {
-    mockEvent = { event: null, status: 'missing' };
+    mockEvent = { event: null, status: 'missing', offline: false };
     await render(<EventScan />);
     expect(screen.getByText("This event doesn't exist")).toBeTruthy();
     expect(mockMounts).toBe(0);

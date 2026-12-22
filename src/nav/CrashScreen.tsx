@@ -34,7 +34,7 @@ export function CrashScreen({ error, retry }: ErrorBoundaryProps) {
         </Text>
         <Text style={styles.text}>Reload the app. If it keeps happening, sign out and back in.</Text>
         <Button label="Reload" onPress={reload} />
-        <Button label="Sign out" secondary onPress={() => void signOut()} />
+        <Button label="Sign out" variant="secondary" onPress={() => void signOut()} />
         {signOutFailed ? (
           <Text accessibilityRole="alert" style={styles.text}>
             Couldn&apos;t sign out. Try again.

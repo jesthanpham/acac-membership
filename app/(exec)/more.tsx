@@ -6,7 +6,6 @@ import { color } from '@/ui/theme';
 const LINKS = [
   { title: 'Manage partners', meta: 'Add, edit or hide discounts', icon: 'card', href: '/manage-partners' },
   { title: 'Import list', meta: 'Load a list of people who already paid', icon: 'upload', href: '/import' },
-  { title: 'Scan card', meta: "Open a member's page from their QR code", icon: 'scan', href: '/scan-member' },
 ] as const;
 
 export default function More() {

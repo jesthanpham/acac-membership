@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { recoverFromChunkError } from '@/pwa/chunkRecovery';
 import type { CameraProblem } from './CameraError';
 
-export type QrScannerProps = { onScan: (text: string) => void; onError: (problem: CameraProblem) => void; paused?: boolean };
+export type QrScannerProps = { onScan: (text: string) => void; onError: (problem: CameraProblem) => void };
 
 /**
  * Why the camera did not start. qr-scanner hides the browser's error behind "Camera not found.", so check the
@@ -32,15 +32,15 @@ const isLive = (video: HTMLVideoElement) =>
   (video.srcObject as MediaStream | null)?.getVideoTracks().some((t) => t.readyState === 'live') ?? false;
 
 /**
- * Rear-camera QR scanner for the web build. The camera runs for as long as this is mounted: `paused` only ignores
- * what it reads, because stopping it means a black flash and, in an iPhone home-screen app, maybe another
- * permission prompt. It stops on unmount and while the page is hidden for more than a few seconds.
+ * Rear-camera QR scanner for the web build. The camera runs for as long as this is mounted, because stopping it
+ * means a black flash and, in an iPhone home-screen app, maybe another permission prompt. To pause, ignore what
+ * `onScan` gets. It stops on unmount and while the page is hidden for more than a few seconds.
  */
-export function QrScanner({ onScan, onError, paused }: QrScannerProps) {
+export function QrScanner({ onScan, onError }: QrScannerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const latest = useRef({ onScan, onError, paused });
+  const latest = useRef({ onScan, onError });
   useEffect(() => {
-    latest.current = { onScan, onError, paused };
+    latest.current = { onScan, onError };
   });
 
   useEffect(() => {
@@ -49,9 +49,7 @@ export function QrScanner({ onScan, onError, paused }: QrScannerProps) {
     let gone = false;
     const scanner = new QrScannerLib(
       video,
-      (r) => {
-        if (!latest.current.paused) latest.current.onScan(r.data);
-      },
+      (r) => latest.current.onScan(r.data),
       { preferredCamera: 'environment', returnDetailedScanResult: true, maxScansPerSecond: 10 },
     );
     // qr-scanner's own handler stops the camera as soon as the page is hidden and drops any error on return.

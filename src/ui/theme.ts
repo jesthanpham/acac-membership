@@ -6,13 +6,6 @@ import { Platform, type TextStyle, type ViewStyle } from 'react-native';
  * Forest, jade and brass are the club's colours and never mean anything. Green, amber, red and plum below are
  * status colours and never decorate. The four status fields also differ in lightness, so they can be told apart
  * without seeing hue.
- *
- * Old names that still work but should not be used in new code:
- *   color: good/goodBg (success/successBg), warn/warnBg (warning/warningBg), bad/badBg (error/errorBg),
- *          grey (neutral), member (success), notMember (warningField), seal/onSeal (jade/onJade),
- *          photoEmpty and photoGhost (photoTint), expiredBg and expiredLine (sunken and lineStrong), shimmer (sheen)
- *   type:  name (title), clock (time), button (bodyStrong)
- *   radius: card (lg)
  */
 const status = {
   success: '#157a3c', // paid and valid; brighter and yellower than the brand forest
@@ -67,24 +60,6 @@ export const color = {
   white: '#ffffff', // QR quiet zone: always pure white so it scans
   focus: brand.forest,
   scrim: 'rgba(15,24,20,0.55)',
-
-  // Old names, see above.
-  good: status.success,
-  goodBg: status.successBg,
-  warn: status.warning,
-  warnBg: status.warningBg,
-  bad: status.error,
-  badBg: status.errorBg,
-  grey: status.neutral,
-  member: status.success,
-  notMember: status.warningField,
-  seal: brand.jade,
-  onSeal: brand.onJade,
-  photoEmpty: '#dfe5dd',
-  photoGhost: '#dfe5dd',
-  expiredBg: '#ebe7dd',
-  expiredLine: '#85867b',
-  shimmer: '#fff3d1',
 } as const;
 
 const web = Platform.OS === 'web';
@@ -103,31 +78,22 @@ const t = (fontFamily: string, fontSize: number, lineHeight: number, extra: Text
   ...extra,
 });
 
-const title = t(font.bold, 28, 32, { letterSpacing: -0.3 });
-const bodyStrong = t(font.semi, 16, 24);
-const time = t(font.semi, 22, 28, { fontVariant: ['tabular-nums'] });
-
 /** Seven sizes: 14, 16, 18, 22, 28, 40, 56. Spread into a StyleSheet entry: `{ ...type.body, color: color.muted }`. */
 export const type = {
   small: t(font.regular, 14, 20),
   smallStrong: t(font.semi, 14, 20),
   body: t(font.regular, 16, 24),
-  bodyStrong,
+  bodyStrong: t(font.semi, 16, 24),
   lead: t(font.semi, 18, 24), // list primary text
   heading: t(font.semi, 22, 28, { letterSpacing: -0.1 }), // section headings
-  time, // clocks and counts in a line
-  title, // screen titles, the name and status on the card
+  time: t(font.semi, 22, 28, { fontVariant: ['tabular-nums'] }), // clocks and counts in a line
+  title: t(font.bold, 28, 32, { letterSpacing: -0.3 }), // screen titles, the name and status on the card
   scan: t(font.bold, 40, 44, { letterSpacing: -0.4 }), // door results, big numbers
   display: t(font.bold, 56, 60, { letterSpacing: -0.6 }),
-
-  // Old names, see above.
-  name: title,
-  clock: time,
-  button: bodyStrong,
 } as const;
 
 export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 40, xxxl: 64 } as const;
-export const radius = { sm: 8, md: 12, lg: 20, card: 20, full: 999 } as const;
+export const radius = { sm: 8, md: 12, lg: 20, full: 999 } as const;
 /** Every border and divider. Thicker lines are for focus only. */
 export const hairline = 1;
 

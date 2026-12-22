@@ -46,6 +46,6 @@ test('exec screens', async ({ phone }) => {
   await checkInByName(phone, 'Demo Owner');
   await expect(phone.getByRole('alert').filter({ hasText: 'Member price' })).toBeVisible();
   await expect(image(phone, 'Photo of Demo Owner')).toBeVisible();
-  await expect(phone.getByLabel('Name or email')).toHaveCount(0); // the name list has faded out
+  await expect(phone.getByLabel('Name or email')).toHaveCount(0); // the name list is gone
   await save(phone, 'scan-result');
 });
