@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jesthanpham/acac-membership/actions/workflows/ci.yml/badge.svg)](https://github.com/jesthanpham/acac-membership/actions/workflows/ci.yml)
 
-A digital membership card for the Asian Canadian Association Carleton (ACAC), replacing the club's plastic cards for about 150 members. Members show it at partner stores for a discount and at ACAC events to pay the member price. It has to pass a two-second look from a cashier, and a screenshot of someone else's card must not pass.
+A digital membership card for the Asian Canadians Association Carleton (ACAC), replacing the club's plastic cards for about 150 members. Members show it at partner stores for a discount and at ACAC events to pay the member price. It has to pass a two-second look from a cashier, and a screenshot of someone else's card must not pass.
 
 Status: built and tested, launching in January 2027 (winter term). It isn't deployed yet and hasn't been tested on real phones. [`docs/LAUNCH.md`](docs/LAUNCH.md) is the checklist for both.
 
