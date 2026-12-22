@@ -1,6 +1,6 @@
 # ACAC Membership App: Design
 
-Written 2026-11-26. Status: draft, waiting for approval.
+Written 2026-11-26. Status: built.
 
 ## Why
 
