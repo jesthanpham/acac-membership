@@ -1,128 +1,246 @@
-import { Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import Svg, { Circle, Path } from 'react-native-svg';
 import { formatYear } from '@/domain/membershipYear';
-import { color, font, radius, space, type } from '@/ui/theme';
+import { Icon, type IconName } from '@/ui/Icon';
+import { initials } from '@/ui/initials';
+import { color, hairline, radius, shadow, space, type, width } from '@/ui/theme';
 import { LiveClock } from './LiveClock';
-import { Shimmer } from './Shimmer';
+import { Shimmer, useSheen } from './Shimmer';
+
+/**
+ * - active: paid, photo approved
+ * - active-unverified: paid, but nobody has approved a photo, so the card alone does not prove who this is
+ * - pending: never paid
+ * - expired: paid for an earlier year
+ * - stale: saved on this phone too long ago to trust
+ */
+export type CardState = 'active' | 'active-unverified' | 'pending' | 'expired' | 'stale';
 
 export type MembershipCardProps = {
   name: string;
   photoUri: string | null;
-  status: 'active' | 'pending' | 'expired';
+  status: CardState;
   year: string;
-  /** No approved photo yet: show "Photo pending" in place of the photo. */
+  /** No approved photo yet. An "active" card then shows as "active-unverified". */
   photoPending: boolean;
   qrValue: string;
   /** Server-minus-device clock offset in ms, for the live clock. */
   offsetMs: number;
+  /** Set when the card comes from the offline copy: when that copy was last confirmed. Adds a line saying so. */
+  offlineSince?: Date | null;
 };
 
-const seal = require('../../assets/brand/seal.png');
+type Look = {
+  word: string;
+  /** Second line in the status block, for every state a cashier should turn away. */
+  sub?: string;
+  note?: string;
+  icon: IconName;
+  card: ViewStyle;
+  block: ViewStyle;
+  tint: string;
+};
 
 /**
- * The card is the product. Three states that differ in shape as well as colour, so a glance across a counter
- * can't mistake one for another:
- *   active   solid forest card, mint ACTIVE band with a tick, moving shimmer
- *   pending  white card with a dashed border, amber band, no shimmer
- *   expired  grey card, dark band, photo in grey
+ * What each state looks like. They differ in ground, block and icon as well as colour, so a glance across a
+ * counter can't mistake one for another:
+ *   active             club artwork in forest, brass edge, moving sheen, mint block
+ *   active-unverified  white card, solid amber block
+ *   pending            white card, outlined block
+ *   expired            grey card, solid dark block, photo in grey
+ *   stale              grey card, outlined block, photo in grey
  */
-export function MembershipCard({ name, photoUri, status, year, photoPending, qrValue, offsetMs }: MembershipCardProps) {
-  const active = status === 'active';
-  const pending = status === 'pending';
+const outlined: ViewStyle = { backgroundColor: color.surface, borderColor: color.ink };
+const LOOKS: Record<CardState, Look> = {
+  active: {
+    word: 'Active',
+    icon: 'check',
+    card: { backgroundColor: color.forest, borderColor: 'transparent' },
+    block: { backgroundColor: color.mint, borderColor: color.mint },
+    tint: color.forestDeep,
+  },
+  'active-unverified': {
+    word: 'Paid',
+    note: 'Photo not approved yet. Show photo ID.',
+    icon: 'warning',
+    card: { backgroundColor: color.surface, borderColor: color.warningField },
+    block: { backgroundColor: color.warningField, borderColor: color.warningField },
+    tint: color.onAmber,
+  },
+  pending: {
+    word: 'Not paid yet',
+    sub: 'Not active',
+    note: 'Pay an exec to activate your card.',
+    icon: 'clock',
+    card: { backgroundColor: color.surface, borderColor: color.lineStrong },
+    block: outlined,
+    tint: color.ink,
+  },
+  expired: {
+    word: 'Expired',
+    sub: 'Not active',
+    note: 'Pay an exec to renew.',
+    icon: 'ban',
+    card: { backgroundColor: color.sunken, borderColor: color.lineStrong },
+    block: { backgroundColor: color.neutral, borderColor: color.neutral },
+    tint: color.onDark,
+  },
+  stale: {
+    word: 'Out of date',
+    sub: "Can't confirm",
+    note: 'Go online to refresh your card',
+    icon: 'offline',
+    card: { backgroundColor: color.sunken, borderColor: color.lineStrong },
+    block: outlined,
+    tint: color.ink,
+  },
+};
+
+const sealMark = require('../../assets/brand/seal-mark.png');
+const ground = require('../../assets/brand/card-ground.jpg');
+
+const checkedAt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Toronto',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** Steps the name down so it fits beside the photo without making the card taller. Three lines is the most. */
+const nameStyle = (name: string) => {
+  const longestWord = Math.max(...name.split(/\s+/).map((w) => w.length));
+  if (name.length > 34 || longestWord > 16) return styles.nameLongest;
+  return name.length > 24 || longestWord > 12 ? styles.nameLong : styles.name;
+};
+
+/** The card is the product. At 375px wide every state is at most 560px tall, QR included. */
+export function MembershipCard({ name, photoUri, status, year, photoPending, qrValue, offsetMs, offlineSince }: MembershipCardProps) {
+  const state: CardState = status === 'active' && photoPending ? 'active-unverified' : status;
+  const look = LOOKS[state];
+  const active = state === 'active';
   const ink = active ? color.onDark : color.ink;
   const quiet = active ? color.mintText : color.muted;
+  const sheen = useSheen(active);
   return (
-    <View style={[styles.card, active ? styles.cardActive : pending ? styles.cardPending : styles.cardExpired]}>
-      <View style={styles.top}>
-        <View style={styles.header}>
-          <Image source={seal} style={styles.seal} alt="" />
+    <View style={[styles.card, look.card]}>
+      {active ? (
+        <View aria-hidden pointerEvents="none" style={styles.brass}>
+          {sheen ? <Shimmer progress={sheen} tint={color.sheen} strength={0.95} /> : null}
+          <View style={styles.ground}>
+            <Image source={ground} style={styles.art} resizeMode="cover" alt="" />
+            {sheen ? <Shimmer testID="shimmer" progress={sheen} tint={color.mint} strength={0.14} /> : null}
+            <View style={styles.edge} />
+          </View>
+        </View>
+      ) : null}
+
+      <View style={styles.header}>
+        <Image source={sealMark} style={styles.seal} alt="" />
+        <View style={styles.fill}>
           <Text style={[styles.club, { color: ink }]}>ACAC</Text>
-          <Text style={[styles.year, { color: quiet }]}>{formatYear(year)}</Text>
+          <Text numberOfLines={1} style={[styles.small, { color: quiet }]}>
+            Asian Canadians Association Carleton
+          </Text>
         </View>
-        <View style={styles.photoBox}>
-          {photoPending ? (
-            <View style={[styles.photo, styles.photoMissing]}>
-              <Text style={styles.photoMissingText}>Photo pending</Text>
-            </View>
-          ) : photoUri ? (
-            <Image source={{ uri: photoUri }} style={[styles.photo, !active && styles.grey]} accessibilityLabel="Member photo" />
-          ) : (
-            <View style={[styles.photo, styles.photoMissing]} />
-          )}
-        </View>
-        <Text style={[styles.name, { color: ink }]} accessibilityRole="header" numberOfLines={2}>
-          {name}
-        </Text>
-        {active ? (
-          <View style={[styles.band, styles.bandActive]}>
-            <Svg width={44} height={44} viewBox="0 0 44 44">
-              <Circle cx={22} cy={22} r={20} fill={color.forest} />
-              <Path d="M12.5 22.5 19.5 29.5 32 15.5" stroke={color.mint} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-            </Svg>
-            <Text style={styles.statusActive}>ACTIVE</Text>
-          </View>
-        ) : pending ? (
-          <View style={[styles.band, styles.bandPending]}>
-            <Svg width={36} height={36} viewBox="0 0 36 36">
-              <Circle cx={18} cy={18} r={15} fill="none" stroke={color.warn} strokeWidth={3.5} />
-              <Path d="M18 18V9M18 18l6 4" stroke={color.warn} strokeWidth={3.5} strokeLinecap="round" fill="none" />
-            </Svg>
-            <View style={styles.bandStack}>
-              <Text style={styles.pending}>Pending payment</Text>
-              <Text style={styles.statusPending}>Not active</Text>
-            </View>
-          </View>
-        ) : (
-          <View style={[styles.band, styles.bandExpired]}>
-            <Svg width={36} height={36} viewBox="0 0 36 36">
-              <Circle cx={18} cy={18} r={15} fill="none" stroke={color.onDark} strokeWidth={3.5} />
-              <Path d="M8 28 28 8" stroke={color.onDark} strokeWidth={3.5} strokeLinecap="round" />
-            </Svg>
-            <Text style={styles.statusExpired}>Not active</Text>
-          </View>
-        )}
-        <View style={styles.clockBox}>
-          <LiveClock offsetMs={offsetMs} style={[styles.clock, { color: ink }]} />
-          <Text style={[styles.clockCaption, { color: quiet }]}>Toronto time</Text>
-        </View>
-        {active ? <Shimmer /> : null}
       </View>
-      <View style={[styles.qrStrip, pending && styles.qrPending]}>
-        <QRCode value={qrValue} size={168} color={color.black} backgroundColor={color.white} quietZone={0} />
+
+      <View style={styles.identity}>
+        <Photo key={photoUri} name={name} uri={photoPending ? null : photoUri} missing={photoPending} grey={state !== 'active' && state !== 'active-unverified'} />
+        <View style={styles.details}>
+          <View>
+            <Text accessibilityRole="header" numberOfLines={3} style={[nameStyle(name), { color: ink }]}>
+              {name}
+            </Text>
+            <Text style={[styles.small, { color: quiet }]}>{formatYear(year)}</Text>
+          </View>
+          <View role="status" accessibilityLabel={`Membership status: ${look.word}`} style={[styles.block, look.block]}>
+            <Icon name={look.icon} size={28} tint={look.tint} weight={active ? 3 : 2.25} />
+            <View style={styles.fill}>
+              <Text style={[look.word.length > 8 ? styles.wordLong : styles.word, { color: look.tint }]}>{look.word}</Text>
+              {look.sub ? <Text style={[styles.sub, { color: look.tint }]}>{look.sub}</Text> : null}
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {look.note || offlineSince ? (
+        <View style={styles.notes}>
+          {look.note ? <Text style={[styles.note, { color: ink }]}>{look.note}</Text> : null}
+          {offlineSince ? <Text style={[styles.small, { color: quiet }]}>Offline. Last checked {checkedAt.format(offlineSince)}</Text> : null}
+        </View>
+      ) : null}
+
+      <View style={styles.clockRow}>
+        <LiveClock offsetMs={offsetMs} style={[styles.clock, { color: ink }]} />
+        <Text style={[styles.small, { color: quiet }]}>Ottawa time</Text>
+      </View>
+
+      <View accessible accessibilityRole="image" accessibilityLabel={`Membership QR code for ${name}`} style={[styles.qr, !active && styles.qrOnLight]}>
+        <QRCode value={qrValue} size={QR} color={color.black} backgroundColor={color.white} quietZone={0} />
       </View>
     </View>
   );
 }
 
+/** The approved photo, or initials when there is none or it can't be shown. Keyed by its address by the caller. */
+function Photo({ name, uri, missing, grey }: { name: string; uri: string | null; missing: boolean; grey: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (uri && !failed) {
+    return <Image source={{ uri }} style={[styles.photo, grey && styles.grey]} resizeMode="cover" accessibilityLabel="Member photo" onError={() => setFailed(true)} />;
+  }
+  const caption = missing ? 'No approved photo' : failed ? "Photo didn't load" : null;
+  return (
+    <View style={[styles.photo, styles.photoEmpty]}>
+      <Text aria-hidden style={styles.initials}>
+        {initials(name)}
+      </Text>
+      {caption ? <Text style={styles.photoCaption}>{caption}</Text> : null}
+    </View>
+  );
+}
+
+const QR = 160;
+const QR_TILE = 200; // 20px of white on every side, so it scans on the dark card
+const PHOTO = { width: 114, height: 152 };
+const inner = radius.lg - hairline;
+
 const styles = StyleSheet.create({
-  card: { width: '100%', maxWidth: 420, alignSelf: 'center', borderRadius: radius.card, overflow: 'hidden' },
-  cardActive: { backgroundColor: color.forest },
-  cardPending: { backgroundColor: color.surface, borderWidth: 3, borderStyle: 'dashed', borderColor: color.forest },
-  cardExpired: { backgroundColor: color.expiredBg, borderWidth: 3, borderColor: color.expiredLine },
-  top: { padding: space.lg + 2, gap: space.md, overflow: 'hidden' },
+  fill: { flex: 1 },
+  card: { ...shadow, width: '100%', maxWidth: width.card, alignSelf: 'center', borderRadius: radius.lg, borderWidth: hairline, padding: space.lg, gap: space.md },
+
+  // The brass shows as a 1px frame around the ground. The frame sits over the card's own transparent border.
+  brass: { position: 'absolute', top: -hairline, right: -hairline, bottom: -hairline, left: -hairline, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.brass },
+  ground: { position: 'absolute', top: hairline, right: hairline, bottom: hairline, left: hairline, borderRadius: inner, overflow: 'hidden', backgroundColor: color.forest },
+  art: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
+  edge: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: inner, borderWidth: hairline, borderColor: 'rgba(255,255,255,0.14)' },
+
   header: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  seal: { width: 36, height: 36, borderRadius: 18 },
-  club: { ...type.heading, fontSize: 24, lineHeight: 28, flex: 1, letterSpacing: 1 },
-  year: { ...type.heading, fontFamily: font.semi },
-  photoBox: { width: '100%' },
-  photo: { width: '100%', aspectRatio: 1.15, borderRadius: radius.lg },
-  grey: { opacity: 0.55, ...(Platform.OS === 'web' ? ({ filter: 'grayscale(1)' } as object) : null) },
-  photoMissing: { backgroundColor: color.photoEmpty, alignItems: 'center', justifyContent: 'center' },
-  photoMissingText: { ...type.heading, color: color.muted },
-  name: { ...type.name },
-  band: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.md, borderRadius: radius.md, paddingVertical: space.md, paddingHorizontal: space.md },
-  bandActive: { backgroundColor: color.mint, minHeight: 84 },
-  bandPending: { backgroundColor: color.warnBg, borderWidth: 3, borderStyle: 'dashed', borderColor: color.warn, justifyContent: 'flex-start', minHeight: 84 },
-  bandExpired: { backgroundColor: color.grey, minHeight: 84 },
-  bandStack: { flex: 1 },
-  statusActive: { ...type.display, color: color.forest },
-  pending: { fontFamily: font.bold, fontSize: 26, lineHeight: 30, color: color.warn },
-  statusPending: { ...type.smallStrong, fontSize: 16, color: color.warn },
-  statusExpired: { fontFamily: font.bold, fontSize: 40, lineHeight: 44, color: color.onDark },
-  clockBox: { alignItems: 'flex-start', gap: 0 },
-  clock: { ...type.clock },
-  clockCaption: { ...type.small },
-  qrPending: { borderTopWidth: 3, borderStyle: 'dashed', borderTopColor: color.forest },
-  qrStrip: { backgroundColor: color.white, alignItems: 'center', paddingVertical: space.xl, paddingHorizontal: space.xl },
+  seal: { width: 40, height: 40 },
+  club: { ...type.lead },
+  small: { ...type.small },
+
+  identity: { flexDirection: 'row', gap: space.md },
+  photo: { ...PHOTO, borderRadius: radius.md },
+  photoEmpty: { backgroundColor: color.photoTint, alignItems: 'center', justifyContent: 'center', gap: space.xs, padding: space.sm },
+  grey: { opacity: 0.6, ...(Platform.OS === 'web' ? ({ filter: 'grayscale(1)' } as object) : null) },
+  initials: { ...type.scan, color: color.forest },
+  photoCaption: { ...type.small, color: color.ink, textAlign: 'center' },
+  details: { flex: 1, justifyContent: 'space-between', gap: space.sm },
+  name: { ...type.title },
+  nameLong: { ...type.heading },
+  nameLongest: { ...type.lead },
+  block: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 52, borderRadius: radius.sm, borderWidth: hairline, paddingHorizontal: space.md, paddingVertical: space.xxs },
+  word: { ...type.title },
+  wordLong: { ...type.lead },
+  sub: { ...type.small },
+
+  notes: { gap: space.xs },
+  note: { ...type.bodyStrong },
+  clockRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
+  clock: { ...type.time },
+  qr: { width: QR_TILE, height: QR_TILE, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, backgroundColor: color.white },
+  qrOnLight: { borderWidth: hairline, borderColor: color.line },
 });

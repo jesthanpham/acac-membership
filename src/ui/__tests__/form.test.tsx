@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { color } from '../theme';
-import { Field } from '../form';
+import { Button, Field } from '../form';
 
 const luminance = (hex: string) => {
   const lum = (c: number) => {
@@ -57,7 +57,46 @@ test('the theme text colours keep AA contrast on the grounds they are used on', 
     [color.onAmber, color.notMember],
     [color.onDark, color.bad],
     [color.onDark, color.grey],
-    [color.onSeal, color.seal],
+    [color.onJade, color.jade],
+    [color.disabledText, color.disabledBg],
+    [color.error, color.surface],
+    [color.error, color.paper],
+    [color.successText, color.successBg],
+    [color.neutral, color.sunken],
+    [color.muted, color.sunken],
+    [color.ink, color.hover],
+    [color.mintText, '#30604c'], // brightest part of the card ground (scripts/make-icons.mjs)
+    [color.forest, color.photoTint],
   ];
-  for (const [fg, bg] of pairs) expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  for (const [fg, bg] of pairs) expect([fg, bg, contrast(fg, bg) >= 4.5]).toEqual([fg, bg, true]);
+});
+
+test('input and button borders are at least 3:1 on every ground they sit on', () => {
+  for (const bg of [color.paper, color.surface]) expect(contrast(color.lineStrong, bg)).toBeGreaterThanOrEqual(3);
+});
+
+test('the door colours differ in lightness, not only hue', () => {
+  const fields = [color.warningField, color.success, color.error, color.duplicate];
+  for (let i = 1; i < fields.length; i++) expect(contrast(fields[i - 1], fields[i])).toBeGreaterThanOrEqual(1.2);
+  expect(contrast(color.success, color.duplicate)).toBeGreaterThanOrEqual(2);
+  expect(contrast(color.error, color.duplicate)).toBeGreaterThanOrEqual(2);
+});
+
+test('a Field shows its error in place of the hint', async () => {
+  const view = await render(<Field placeholder="Email" hint="Use your school email" />);
+  expect(screen.getByText('Use your school email')).toBeTruthy();
+  await view.rerender(<Field placeholder="Email" hint="Use your school email" error="Enter an email." />);
+  expect(screen.getByText('Enter an email.')).toBeTruthy();
+  expect(screen.queryByText('Use your school email')).toBeNull();
+});
+
+test('a busy Button ignores presses and is announced as busy; a plain one works', async () => {
+  const onPress = jest.fn();
+  const view = await render(<Button label="Save" onPress={onPress} busy />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(onPress).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeBusy();
+  await view.rerender(<Button label="Save" onPress={onPress} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(onPress).toHaveBeenCalledTimes(1);
 });
