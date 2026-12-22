@@ -21,6 +21,35 @@ test('only the icons get a lifetime; everything else, build files included, is r
   ]);
 });
 
+describe('security headers on every page', () => {
+  const all = headers.find((h) => h.source === '**')!.headers;
+  const header = (key: string) => all.find((h) => h.key === key)?.value ?? '';
+  const directive = (name: string) =>
+    header('Content-Security-Policy')
+      .split(';')
+      .map((d) => d.trim().split(/\s+/))
+      .find(([n]) => n === name)
+      ?.slice(1);
+
+  test('no other site can put the app in a frame, and only our own scripts run', () => {
+    expect(directive('frame-ancestors')).toEqual(["'none'"]);
+    expect(directive('script-src')).toEqual(["'self'"]);
+  });
+
+  test('member photos can be shown from memory', () => {
+    expect(directive('img-src')).toContain('blob:');
+  });
+
+  test('file types are not guessed and full addresses are not sent to other sites', () => {
+    expect(header('X-Content-Type-Options')).toBe('nosniff');
+    expect(['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin']).toContain(header('Referrer-Policy'));
+  });
+
+  test('the scanner may use the camera, and only on our own pages', () => {
+    expect(header('Permissions-Policy').split(/,\s*/)).toContain('camera=(self)');
+  });
+});
+
 describe('head injection', () => {
   const EXPO_HTML = `<html><head>
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />

@@ -4,7 +4,7 @@ import type { CameraProblem } from './CameraError';
 
 export type QrScannerProps = { onScan: (text: string) => void; onError: (problem: CameraProblem) => void; paused?: boolean };
 
-/** Native QR scanner (not exercised until the native build). */
+/** Scanner for the native apps. Untested: it has never been run on a device. */
 export function QrScanner({ onScan, onError, paused }: QrScannerProps) {
   const [granted, setGranted] = useState(false);
   const onErrorRef = useRef(onError);

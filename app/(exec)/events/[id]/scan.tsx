@@ -2,209 +2,269 @@ import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-r
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
-import { addNonMember, checkIn, useAttendance, type CheckInResult } from '@/data/events';
+import { addNonMember, checkInAtDoor, EVENT_MISSING, useEvent, type EventRow, type EventStatus } from '@/data/events';
+import { UNKNOWN_MEMBER } from '@/data/memberships';
 import { decodeMemberQr } from '@/domain/qr';
 import { withTimeout } from '@/domain/timeout';
-import { torontoTime } from '@/domain/torontoTime';
+import { useWakeLock } from '@/pwa/useWakeLock';
 import { CameraError, type CameraProblem } from '@/scan/CameraError';
+import { doorMessage, NO_ANSWER, NO_EVENT, NOT_A_CARD, type DoorMessage } from '@/scan/doorResult';
+import { DoorResultPanel } from '@/scan/DoorResultPanel';
+import { isMuted, setMuted, signal, unlockSound, useUnlockSound } from '@/scan/feedback';
+import { NameSheet } from '@/scan/NameSheet';
 import { QrScanner } from '@/scan/QrScanner';
-import { isOwnUnconfirmed, markSeen, rememberUnconfirmed } from '@/scan/timedOutCheckIns';
+import { isOwnRetry, markSeen, rememberUnconfirmed } from '@/scan/timedOutCheckIns';
+import { useCheckInCount } from '@/scan/useCheckInCount';
+import { Viewfinder } from '@/scan/Viewfinder';
 import { Button } from '@/ui/form';
-import { Notice, Page, useWide } from '@/ui/kit';
-import { color, font, radius, space, type } from '@/ui/theme';
-import { MemberPhoto } from '@/ui/MemberPhoto';
 import { goBack } from '@/ui/goBack';
+import { Chevron, Notice, Page, ScreenHeader, useWide } from '@/ui/kit';
+import { color, radius, space, touch, type, width } from '@/ui/theme';
 
-const HOLD_MS = 2000;
-/** Longest the result waits for the member's photo before the 2 s hold starts anyway. */
-const PHOTO_WAIT_MS = 4000;
-/** The same card still in front of the camera after its result is not scanned again for this long. */
+/** A plain member result clears itself; everything else waits for a tap. */
+const MEMBER_HOLD_MS = 1500;
+/** The same code still in front of the camera after its result is not read again for this long. */
 const REPEAT_IGNORE_MS = 8000;
-const TAP_LOCK_MS = 500;
-/** A check-in on bad Wi-Fi may never settle; after this long the exec can scan again. */
-const CHECK_IN_TIMEOUT_MS = 10_000;
-const TIMED_OUT = 'That took too long. Check your connection and scan again.';
+/** A check-in on bad Wi-Fi may never settle; after this long the exec can move on. */
+const CHECK_IN_TIMEOUT_MS = 6000;
 
-/** `ownRetry`: a duplicate that is probably our own earlier attempt, which timed out but was saved. */
-type Shown =
-  | { kind: 'checking' }
-  | { kind: 'result'; res: CheckInResult; ownRetry: boolean }
-  | { kind: 'error'; message: string }
-  | null;
-
-// Duplicate is a dark red, clearly unlike the amber not-member panel. Text is white on the dark panels.
-// `unsure` is never green: the app can't tell our own saved retry from a card somebody else just used.
-const COLORS = { member: color.member, 'not-member': color.notMember, duplicate: color.duplicate, unsure: color.notMember } as const;
-const TEXT = { member: color.onDark, 'not-member': color.onAmber, duplicate: color.onDark, unsure: color.onAmber } as const;
-const ERROR_BG = color.bad;
+/** Two execs scanning one card at once: the slower write is refused, and trying again finds the first one's. */
+async function checkInOnceMore(eventId: string, uid: string, execUid: string) {
+  try {
+    return await checkInAtDoor(eventId, uid, execUid);
+  } catch (e) {
+    if ((e as { code?: string } | null)?.code !== 'permission-denied') throw e;
+    return checkInAtDoor(eventId, uid, execUid);
+  }
+}
 
 export default function EventScan() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { uid: execUid } = useSession();
+  const { uid: execUid, status: session } = useSession();
+  const { event, status } = useEvent(id);
+
+  if (session === 'loading') return null;
+  if (!execUid || status === 'missing') {
+    return (
+      <Page>
+        <ScreenHeader title="Scan cards" back={{ label: 'Back to events', onPress: () => router.replace('/events' as Href) }} />
+        <Notice tone="error">{execUid ? "This event doesn't exist" : 'Sign in again to check people in.'}</Notice>
+      </Page>
+    );
+  }
+  return <DoorScanner key={id} id={id} execUid={execUid} event={event} status={status} />;
+}
+
+function DoorScanner({ id, execUid, event, status }: { id: string; execUid: string; event: EventRow | null; status: EventStatus }) {
+  const router = useRouter();
   const focused = useIsFocused();
   const wide = useWide();
-  const { nonMemberCount } = useAttendance(id);
-  const [shown, setShown] = useState<Shown>(null);
-  const [locked, setLocked] = useState(false);
-  const [plusOneError, setPlusOneError] = useState(false);
+  const { count: memberCount, refresh: refreshCount } = useCheckInCount(id);
+  const [checking, setChecking] = useState(false);
+  const [message, setMessage] = useState<DoorMessage | null>(null);
+  const [naming, setNaming] = useState(false);
+  const [muted, setMutedState] = useState(isMuted);
+  const [changing, setChanging] = useState<1 | -1 | null>(null);
+  const [countError, setCountError] = useState<string | null>(null);
   const [cameraProblem, setCameraProblem] = useState<CameraProblem | null>(null);
   const mounted = useRef(true);
+  /** A check-in is running or its result is showing. A ref, as two reads can arrive before a render. */
   const busy = useRef(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const holding = useRef(false);
-  const shownUid = useRef<string | null>(null);
-  const lastResult = useRef<{ uid: string; at: number } | null>(null);
-  const lockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The code to ignore once the result on screen is dismissed, then the one dismissed last. */
+  const shownCode = useRef<string | null>(null);
+  const lastCode = useRef<{ code: string; at: number } | null>(null);
+  useWakeLock(focused);
+  useUnlockSound();
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       if (holdTimer.current) clearTimeout(holdTimer.current);
-      if (lockTimer.current) clearTimeout(lockTimer.current);
     };
   }, []);
 
   const dismiss = () => {
     if (holdTimer.current) clearTimeout(holdTimer.current);
     holdTimer.current = null;
-    if (shownUid.current) lastResult.current = { uid: shownUid.current, at: Date.now() };
-    shownUid.current = null;
-    setShown(null);
+    if (shownCode.current) lastCode.current = { code: shownCode.current, at: Date.now() };
+    shownCode.current = null;
+    setMessage(null);
     busy.current = false;
   };
-  const startHold = () => {
-    if (holding.current) return;
-    holding.current = true;
-    if (holdTimer.current) clearTimeout(holdTimer.current);
-    holdTimer.current = setTimeout(dismiss, HOLD_MS);
-  };
-  /** Show a result. With a photo, the 2 s hold starts once it has loaded or failed (at most PHOTO_WAIT_MS). */
-  const show = (s: Shown, waitForPhoto = false) => {
-    holding.current = false;
-    setShown(s);
-    if (waitForPhoto) holdTimer.current = setTimeout(startHold, PHOTO_WAIT_MS);
-    else startHold();
+
+  /** `code` is left out when scanning the same card again straight away makes sense. */
+  const show = (next: DoorMessage, code: string | null) => {
+    shownCode.current = code;
+    setChecking(false);
+    setMessage(next);
+    if (!muted) signal(next.look);
+    if (next.look === 'member') holdTimer.current = setTimeout(dismiss, MEMBER_HOLD_MS);
   };
 
-  const onScan = async (text: string) => {
-    if (!focused || busy.current) return;
-    const uid = decodeMemberQr(text);
-    const last = lastResult.current;
-    if (uid && last && last.uid === uid && Date.now() - last.at < REPEAT_IGNORE_MS) return;
+  const checkInMember = async (uid: string) => {
     busy.current = true;
-    if (!uid) {
-      show({ kind: 'error', message: 'Not an ACAC card' });
-      return;
-    }
-    setShown({ kind: 'checking' });
+    setChecking(true);
     const startedAt = Date.now();
     try {
       // withTimeout drops a result that arrives after the timeout, so it can't replace the next person's.
-      const res = await withTimeout(checkIn(id, uid, execUid ?? ''), CHECK_IN_TIMEOUT_MS, () => new Error(TIMED_OUT));
+      const res = await withTimeout(checkInOnceMore(id, uid, execUid), CHECK_IN_TIMEOUT_MS, () => new Error('timed out'));
+      const saved = res.outcome === 'member' || res.outcome === 'member-no-photo';
       if (!mounted.current) {
         // Saved, but the exec left before seeing it.
-        if (res.outcome === 'member') rememberUnconfirmed(id, uid, startedAt);
+        if (saved) rememberUnconfirmed(id, uid, startedAt);
         return;
       }
-      const ownRetry = res.outcome === 'duplicate' && isOwnUnconfirmed(id, uid, res.firstScannedAt);
+      const ownRetry =
+        res.outcome === 'duplicate' && isOwnRetry(id, uid, { firstScannedAt: res.firstScannedAt, scannedBy: res.scannedBy, execUid });
       if (res.outcome !== 'not-member') markSeen(id, uid);
-      shownUid.current = uid;
-      show({ kind: 'result', res, ownRetry }, !!res.member.photoPath);
+      if (saved || ownRetry) refreshCount();
+      show(doorMessage(res, ownRetry), uid);
     } catch (e) {
-      const message = e instanceof Error ? e.message : '';
+      const reason = e instanceof Error ? e.message : '';
+      const known = reason === UNKNOWN_MEMBER ? NOT_A_CARD : reason === EVENT_MISSING ? NO_EVENT : null;
       // Any other failure may have been saved before the connection dropped.
-      if (message !== 'Unknown member') rememberUnconfirmed(id, uid, startedAt);
-      if (!mounted.current) return;
-      show({ kind: 'error', message: message === 'Unknown member' || message === TIMED_OUT ? message : 'Could not check in. Try again.' });
+      if (!known) {
+        console.warn('check-in failed', e);
+        rememberUnconfirmed(id, uid, startedAt);
+      }
+      if (mounted.current) show(known ?? NO_ANSWER, known ? uid : null);
     }
   };
 
-  const plusOne = async () => {
-    if (locked) return;
-    setLocked(true);
-    setPlusOneError(false);
-    lockTimer.current = setTimeout(() => setLocked(false), TAP_LOCK_MS);
+  const onScan = (text: string) => {
+    if (!focused || naming || busy.current) return;
+    const uid = decodeMemberQr(text);
+    const code = uid ?? text;
+    const last = lastCode.current;
+    if (last && last.code === code && Date.now() - last.at < REPEAT_IGNORE_MS) return;
+    if (uid) {
+      void checkInMember(uid);
+      return;
+    }
+    busy.current = true;
+    show(NOT_A_CARD, code);
+  };
+
+  const openNames = () => {
+    dismiss();
+    setNaming(true);
+  };
+  const pickName = (uid: string) => {
+    setNaming(false);
+    if (!busy.current) void checkInMember(uid);
+  };
+
+  const changeCount = async (delta: 1 | -1) => {
+    if (changing) return;
+    setChanging(delta);
+    setCountError(null);
     try {
-      await addNonMember(id);
-    } catch {
-      setPlusOneError(true);
-      setLocked(false);
+      await addNonMember(id, delta);
+    } catch (e) {
+      console.warn('non-member count failed', e);
+      if (mounted.current) setCountError(`Couldn't ${delta === 1 ? 'add' : 'take away'} the non-member. Check the count and try again.`);
+    } finally {
+      if (mounted.current) setChanging(null);
     }
   };
 
-  const res = shown?.kind === 'result' ? shown.res : null;
-  const ownRetry = shown?.kind === 'result' && shown.ownRetry;
-  const look = res ? (ownRetry ? 'unsure' : res.outcome) : null;
-  const firstTime = res?.firstScannedAt ? torontoTime(res.firstScannedAt) : '?';
-  const textColor = { color: look ? TEXT[look] : color.onDark };
+  const toggleMuted = () => {
+    const next = !muted;
+    setMuted(next);
+    setMutedState(next);
+    if (!next) unlockSound();
+  };
+
+  const action =
+    message?.look === 'not-member'
+      ? {
+          label: '+1 non-member',
+          busy: changing !== null,
+          onPress: () => {
+            dismiss();
+            void changeCount(1);
+          },
+        }
+      : message?.look === 'no-answer' || message?.look === 'not-card'
+        ? { label: 'Check in by name', onPress: openNames }
+        : undefined;
+  const nonMembers = event?.nonMemberCount;
+
   return (
-    <Page max={wide ? 1040 : 640} gap={space.md} style={wide && styles.wideRow}>
-      <View style={styles.camera}>
-        {cameraProblem ? (
-          <CameraError problem={cameraProblem} onRetry={() => setCameraProblem(null)} />
-        ) : focused ? (
-          <QrScanner onScan={onScan} onError={setCameraProblem} paused={shown !== null} />
-        ) : null}
-        {shown?.kind === 'checking' ? (
-          <View style={[StyleSheet.absoluteFill, styles.panel, styles.checking]}>
-            <Text accessibilityLiveRegion="polite" style={[styles.big, textColor]}>Checking…</Text>
+    <View style={styles.screen}>
+      <View aria-hidden={!!message} style={styles.screen}>
+        <Page max={wide ? width.wide : width.list}>
+          <View style={styles.header}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to event" onPress={() => goBack(router, `/events/${id}` as Href)} style={styles.back}>
+              <Chevron size={24} />
+            </Pressable>
+            <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>
+              {event?.name ?? 'Scan cards'}
+            </Text>
+            <Button label={muted ? 'Unmute' : 'Mute'} variant="quiet" compact onPress={toggleMuted} />
           </View>
-        ) : shown ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss result"
-            onPress={dismiss}
-            style={[StyleSheet.absoluteFill, styles.panel, { backgroundColor: look ? COLORS[look] : ERROR_BG }]}
-          >
-            {res ? (
-              <>
-                <MemberPhoto name={res.member.name} photoPath={res.member.photoPath} size={280} onSettled={startHold} />
-                <Text style={[styles.name, textColor]}>{res.member.name}</Text>
-                <Text style={[styles.big, textColor]}>
-                  {look === 'member'
-                    ? 'Member price'
-                    : look === 'not-member'
-                      ? 'Not a member: regular price'
-                      : look === 'unsure'
-                        ? 'Member: check the photo'
-                        : `Already checked in at ${firstTime}`}
-                </Text>
-                {ownRetry ? (
-                  <Text style={[styles.note, textColor]}>
-                    Checked in at {firstTime}, most likely by the scan that timed out. Member price if the photo matches.
+          <View style={[styles.body, wide && styles.bodyWide]}>
+            <Viewfinder aim={focused && !cameraProblem && !checking}>
+              {cameraProblem ? (
+                <CameraError problem={cameraProblem} onRetry={() => setCameraProblem(null)} />
+              ) : focused ? (
+                <QrScanner onScan={onScan} onError={setCameraProblem} />
+              ) : null}
+              {checking ? (
+                <View style={[StyleSheet.absoluteFill, styles.checking]}>
+                  <Text accessibilityLiveRegion="polite" style={styles.checkingText}>
+                    Checking…
                   </Text>
-                ) : null}
-              </>
-            ) : (
-              <Text style={[styles.big, textColor]}>{shown.kind === 'error' ? shown.message : ''}</Text>
-            )}
-          </Pressable>
-        ) : null}
-      </View>
-      <View style={[styles.controls, wide && styles.controlsWide]}>
-        <Text style={styles.count}>Non-members: {nonMemberCount}</Text>
-        {plusOneError ? (
-          <View accessibilityLiveRegion="polite">
-            <Notice tone="error">Could not add the non-member. Try again.</Notice>
+                </View>
+              ) : null}
+            </Viewfinder>
+            <View style={[styles.controls, wide && styles.controlsWide]}>
+              <View style={styles.counts}>
+                <Text style={styles.count}>Members: {memberCount ?? '–'}</Text>
+                <Text style={styles.count}>Non-members: {nonMembers ?? '–'}</Text>
+              </View>
+              {status === 'error' ? <Text style={styles.stale}>No connection. The counts may be out of date.</Text> : null}
+              {countError ? <Notice tone="error">{countError}</Notice> : null}
+              <View style={styles.stepper}>
+                <Button
+                  label="−1"
+                  accessibilityLabel="−1 non-member"
+                  variant="secondary"
+                  busy={changing === -1}
+                  disabled={changing !== null || !nonMembers}
+                  onPress={() => void changeCount(-1)}
+                  style={styles.minus}
+                />
+                <Button label="+1 non-member" busy={changing === 1} disabled={changing !== null} onPress={() => void changeCount(1)} style={styles.plus} />
+              </View>
+              <Button label="Check in by name" variant="secondary" icon="search" disabled={checking} onPress={openNames} />
+            </View>
           </View>
-        ) : null}
-        <Button label="+1 non-member" disabled={locked} onPress={plusOne} />
-        <Button label="Done" secondary onPress={() => goBack(router, `/events/${id}` as Href)} />
+        </Page>
       </View>
-    </Page>
+      {message ? <DoorResultPanel message={message} onDismiss={dismiss} action={action} /> : null}
+      <NameSheet visible={naming} onPick={pickName} onClose={() => setNaming(false)} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wideRow: { flexDirection: 'row', alignItems: 'stretch', gap: 32 },
-  camera: { flex: 1, minHeight: 320, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.black },
+  screen: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  back: { width: touch, height: touch, marginLeft: -space.md, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
+  title: { ...type.heading, color: color.ink, flex: 1 },
+  body: { flex: 1, gap: space.md },
+  bodyWide: { flexDirection: 'row', gap: space.xl },
   controls: { gap: space.sm },
   controlsWide: { width: 300, justifyContent: 'flex-end' },
-  panel: { alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.lg },
-  name: { fontFamily: font.bold, fontSize: 40, lineHeight: 42, textAlign: 'center', letterSpacing: -0.4 },
-  big: { fontFamily: font.bold, fontSize: 34, lineHeight: 38, textAlign: 'center', letterSpacing: -0.2 },
-  note: { ...type.lead, textAlign: 'center' },
-  checking: { backgroundColor: color.scrim },
-  count: { ...type.heading, color: color.ink, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  counts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: space.lg },
+  count: { ...type.lead, color: color.ink, fontVariant: ['tabular-nums'] },
+  stale: { ...type.small, color: color.muted },
+  stepper: { flexDirection: 'row', gap: space.sm },
+  minus: { width: 72 },
+  plus: { flex: 1 },
+  checking: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.scrim },
+  checkingText: { ...type.scan, color: color.onDark },
 });
