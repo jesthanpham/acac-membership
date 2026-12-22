@@ -3,7 +3,7 @@ import { withTimeout } from '../domain/timeout';
 import { db } from '../firebase';
 
 export const SAVE_TIMEOUT_CODE = 'app/save-timeout';
-/** Longer than the door scanner's own 10 s limit, so that one still decides what the scanner shows. */
+/** Longer than the door scanner's own 6 s limit, so that one still decides what the scanner shows. */
 export const WRITE_TIMEOUT_MS = 15_000;
 
 /** A write that did not finish in time. The server may still have saved it: reload before trying again. */
@@ -12,7 +12,7 @@ export class SaveTimeoutError extends Error {
   /** True if we could not find out whether it was saved. */
   readonly mayHaveSaved: boolean;
   constructor(mayHaveSaved = false) {
-    super('No connection. Move closer to the Wi-Fi and try again.');
+    super('Connection too slow. Check it and try again.');
     this.name = 'SaveTimeoutError';
     this.mayHaveSaved = mayHaveSaved;
   }

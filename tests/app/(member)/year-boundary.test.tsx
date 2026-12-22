@@ -8,7 +8,8 @@ import { AppState } from 'react-native';
 import { useSession } from '@/auth/useSession';
 import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import { claimedFor, claiming } from '@/card/claimState';
-import { fetchServerTime, watchMyMemberships } from '@/data/memberships';
+import { fetchServerTime } from '@/data/memberships';
+import { fakeMemberships } from '@/member/__tests__/fakeMemberships';
 import MemberHome from '../../../app/(member)/index';
 
 jest.mock('@/auth/useSession', () => ({ useSession: jest.fn(), signOutNow: jest.fn() }));
@@ -20,13 +21,13 @@ jest.mock('@/auth/emailVerification', () => ({
 jest.mock('@/data/memberships', () => ({
   fetchServerTime: jest.fn(),
   claimImport: jest.fn(async () => ({ claimed: false, reason: 'not-on-list' })),
-  watchMyMemberships: jest.fn(),
+  useMyMemberships: () => jest.requireActual('@/member/__tests__/fakeMemberships').fakeMemberships.useMyMemberships(),
 }));
-jest.mock('@/data/photos', () => ({ photoDownloadUrl: jest.fn(), urlToDataUrl: jest.fn() }));
+jest.mock('@/data/photos', () => ({ photoDataUrl: jest.fn(async () => 'data:image/jpeg;base64,AAA') }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
 // The clock and shimmer tick many times a second; they are not what is under test and make weeks slow to fake.
 jest.mock('@/card/LiveClock', () => ({ LiveClock: () => null }));
-jest.mock('@/card/Shimmer', () => ({ Shimmer: () => null }));
+jest.mock('@/card/Shimmer', () => ({ Shimmer: () => null, useSheen: () => null }));
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -46,31 +47,28 @@ beforeEach(() => {
     appStateCbs.push(cb as (s: string) => void);
     return { remove: jest.fn() } as never;
   });
-  (useSession as jest.Mock).mockReturnValue({ status: 'signed-in', uid: 'u1', user: { name: 'Ann', photoPath: null } });
+  (useSession as jest.Mock).mockReturnValue({ status: 'signed-in', uid: 'u1', user: { name: 'Ann', photoPath: 'photos/u1/1.jpg' } });
   (fetchServerTime as jest.Mock).mockImplementation(async () => Date.now());
-  (watchMyMemberships as jest.Mock).mockImplementation((_uid, cb) => {
-    cb([{ year: '2026-27' }], false);
-    return () => {};
-  });
+  fakeMemberships.push([{ year: '2026-27' }]);
 });
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
-/** The card, open and settled at `ms`. The screen's own 5 s "still loading" timer re-renders it, so let that pass. */
+/** The card, open and settled at `ms`. Let the timers it starts with pass. */
 const openAt = async (ms: number) => {
   jest.setSystemTime(ms - 10_000);
   await render(<MemberHome />);
   await advance(10_000);
 };
-const expectActive = () => expect(screen.getByText('ACTIVE')).toBeTruthy();
+const expectActive = () => expect(screen.getByText('Active')).toBeTruthy();
 const expectExpired = () => {
-  expect(screen.queryByText('ACTIVE')).toBeNull();
-  expect(screen.getByText('Not active')).toBeTruthy();
+  expect(screen.queryByText('Active')).toBeNull();
+  expect(screen.getByText('Expired')).toBeTruthy();
 };
 
-test('an open card stops saying ACTIVE at midnight on September 1', async () => {
+test('an open card stops saying Active at midnight on September 1', async () => {
   await openAt(BOUNDARY - 10 * MINUTE);
   await advance(10 * MINUTE - 1000);
   expectActive();
@@ -118,13 +116,13 @@ test('the boundary follows the server clock, not the phone', async () => {
   expectExpired();
 });
 
-test('offline, a saved ACTIVE card also expires at the boundary', async () => {
+test('offline, a saved Active card also expires at the boundary', async () => {
   (useSession as jest.Mock).mockReturnValue({ status: 'loading', uid: 'u1', user: null });
-  (watchMyMemberships as jest.Mock).mockImplementation(() => () => {});
+  fakeMemberships.reset();
   (fetchServerTime as jest.Mock).mockRejectedValue(new Error('offline'));
   localStorage.setItem(
     'acac.card.v1',
-    JSON.stringify({ name: 'Ann', status: 'active', year: '2026-27', photoPath: null, photoDataUrl: null, qrValue: 'acac:m:u1', offsetMs: 0, savedAt: 1 }),
+    JSON.stringify({ name: 'Ann', status: 'active', year: '2026-27', photoPath: 'photos/u1/1.jpg', photoDataUrl: null, qrValue: 'acac:m:u1', offsetMs: 0, savedAt: BOUNDARY - DAY }),
   );
   await openAt(BOUNDARY - 10 * MINUTE);
   await advance(10 * MINUTE - 1000);

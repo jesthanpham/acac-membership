@@ -10,7 +10,10 @@ jest.mock('@/auth/useSession', () => ({
   useSession: jest.fn(),
   signOutNow: jest.fn(),
 }));
-jest.mock('@/data/memberships', () => ({ claimImport: jest.fn(async () => ({ claimed: false })) }));
+jest.mock('@/data/memberships', () => ({
+  claimImport: jest.fn(async () => ({ claimed: false })),
+  fetchServerTime: jest.fn(async () => Date.now()),
+}));
 jest.mock('@/firebase', () => ({ auth: {}, db: {} }));
 jest.mock('expo-router/js-tabs', () => {
   const Screen = ({ name }: { name: string }) => <MockText>{`screen:${name}`}</MockText>;

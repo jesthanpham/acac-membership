@@ -88,6 +88,8 @@ export function usePartnersState(includeHidden: boolean): { partners: PartnerRow
       onSnapshot(
         includeHidden ? query(col) : query(col, where('hidden', '==', false)),
         (snap) => {
+          // An empty list straight from the cache means "not loaded yet", not "no partners".
+          if (snap.empty && snap.metadata.fromCache) return;
           ok();
           setPartners(sortPartners(snap.docs.map((d) => ({ ...(d.data() as PartnerDoc), id: d.id }))));
           setError(false);

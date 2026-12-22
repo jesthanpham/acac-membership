@@ -1,45 +1,41 @@
 import { useState } from 'react';
-import { Image } from 'react-native';
+import { NameField, nameProblem } from '@/auth/fields';
+import { SelfieField } from '@/auth/SelfieField';
 import { signOutNow } from '@/auth/useSession';
+import { useSubmit } from '@/auth/useSubmit';
 import { preparePhoto } from '@/data/photos';
-import { authErrorMessage, saveProfile } from '@/data/users';
+import { saveProfile } from '@/data/users';
 import { auth } from '@/firebase';
-import { Button, Field } from '@/ui/form';
-import { FormScreen, Notice, selfiePreview } from '@/ui/kit';
+import { Button } from '@/ui/form';
+import { FormScreen, Notice, TextButton } from '@/ui/kit';
 import { useSelfie } from '@/ui/useSelfie';
 
 // Shown when someone is signed in but their profile was never saved (e.g. sign-up was interrupted).
 export default function FinishSetup() {
   const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const selfie = useSelfie();
-  const ready = name.trim().length > 0 && selfie.uri !== null;
+  const { photo } = selfie;
+  const [tried, setTried] = useState(false);
+  const problem = nameProblem(name);
 
-  async function submit() {
+  const { busy, error, submit } = useSubmit(async () => {
+    setTried(true);
+    if (problem) return;
     const user = auth.currentUser;
-    if (!ready || !selfie.uri || !user?.email) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const photo = await preparePhoto(selfie.uri);
-      await saveProfile({ uid: user.uid, name, email: user.email, photo });
-      // The session picks up the new profile and moves on by itself.
-    } catch (e) {
-      setError(authErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+    if (!user?.email) throw { code: 'app/signed-out' };
+    const file = photo ? await preparePhoto(photo.uri, photo) : null;
+    await saveProfile({ uid: user.uid, name, email: user.email, photo: file });
+    // The session picks up the new profile and moves on by itself.
+  }, "Couldn't save your details. Check your connection and try again.");
+  const send = () => void submit();
 
   return (
-    <FormScreen title="Finish setting up">
-      {selfie.uri ? <Image source={{ uri: selfie.uri }} style={selfiePreview} accessibilityLabel="Your selfie" /> : null}
-      <Button secondary label={selfie.uri ? 'Retake selfie' : 'Take selfie'} onPress={selfie.take} disabled={busy} />
-      <Field placeholder="Full name" value={name} onChangeText={setName} autoComplete="name" maxLength={100} />
-      {error ?? selfie.error ? <Notice tone="error">{error ?? selfie.error}</Notice> : null}
-      <Button label={busy ? 'Saving…' : 'Save'} onPress={submit} disabled={!ready || busy} />
-      <Button secondary label="Sign out" onPress={() => void signOutNow()} />
+    <FormScreen title="Finish setting up" intro="Your account is ready. Your card still needs these.">
+      <NameField value={name} onChangeText={setName} error={tried ? problem : null} onSubmit={send} />
+      <SelfieField selfie={selfie} disabled={busy} hint="Camera not working? Finish now and add a photo later." />
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <Button label="Finish" busy={busy} onPress={send} />
+      <TextButton label="Sign out" tone="muted" onPress={() => void signOutNow()} />
     </FormScreen>
   );
 }

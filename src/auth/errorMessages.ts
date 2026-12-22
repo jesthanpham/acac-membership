@@ -2,16 +2,21 @@
 const MESSAGES: Record<string, string> = {
   'auth/email-already-in-use': 'An account with this email already exists. Sign in instead.',
   'auth/weak-password': 'Use at least 8 characters.',
-  'auth/invalid-email': 'That email address does not look right.',
+  'auth/invalid-email': "That doesn't look like an email address.",
   'auth/network-request-failed': 'No connection. Check your internet and try again.',
   'auth/invalid-credential': 'Wrong email or password.',
   'auth/wrong-password': 'Wrong email or password.',
   'auth/user-not-found': 'Wrong email or password.',
+  'auth/user-disabled': 'This account is turned off. Ask an exec.',
   'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
-  'app/save-timeout': 'No connection. Move closer to the Wi-Fi and try again.',
+  'storage/retry-limit-exceeded': "Your photo didn't upload. Check your connection and try again.",
+  'app/save-timeout': 'Saving took too long. Check your connection and try again.',
+  'app/signed-out': 'You are signed out. Reload the page and sign in again.',
 };
 
-export function authErrorMessage(e: unknown): string {
-  const code = (e as { code?: string } | null)?.code;
-  return (code && MESSAGES[code]) || 'Something went wrong. Please try again.';
+/** `fallback` is for errors with no text of their own: say what failed and what to do. */
+export function authErrorMessage(e: unknown, fallback = "That didn't go through. Check your connection and try again."): string {
+  const { code, name, message } = (e ?? {}) as { code?: string; name?: string; message?: string };
+  if (name === 'PhotoFileError' && message) return message; // written to be shown
+  return (code && MESSAGES[code]) || fallback;
 }

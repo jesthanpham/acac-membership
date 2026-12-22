@@ -6,6 +6,7 @@ import { isSigningUp } from '@/auth/signingUp';
 import { StatusOverlay } from '@/auth/StatusOverlay';
 import { SessionProvider, useSession } from '@/auth/useSession';
 import { loadSnapshot } from '@/card/cardSnapshot';
+import { useServerClock } from '@/card/useServerClock';
 import { NavBar } from '@/nav/NavBar';
 import { installChunkRecovery } from '@/pwa/chunkRecovery';
 import { startCapturingInstallPrompt } from '@/pwa/installPrompt';
@@ -33,6 +34,7 @@ export default function RootLayout() {
 function RootNavigator() {
   const session = useSession();
   const wide = useWide();
+  useServerClock(); // so serverDate() is right on every screen, not only the card
   useBrandFonts(); // never blocks: text uses the system font until the bundled one is ready
   // Re-read when the session changes: sign-out clears the snapshot, a live card saves a new one.
   const savedCard = useMemo(() => loadSnapshot(), [session.uid, session.status]); // eslint-disable-line react-hooks/exhaustive-deps

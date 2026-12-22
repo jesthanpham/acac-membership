@@ -1,40 +1,33 @@
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { useState } from 'react';
-import { authErrorMessage } from '@/data/users';
+import { EmailField, emailProblem, PasswordField } from '@/auth/fields';
+import { useSubmit } from '@/auth/useSubmit';
 import { normalizeEmail } from '@/domain/email';
 import { auth } from '@/firebase';
-import { Button, Field } from '@/ui/form';
+import { Button } from '@/ui/form';
 import { FormScreen, Notice, TextLink } from '@/ui/kit';
 
 export default function SignIn() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
+  const problems = { email: emailProblem(email), password: password ? null : 'Enter your password.' };
 
-  const canSubmit = !busy && !!email && !!password;
-
-  async function submit() {
-    if (!canSubmit) return; // Enter in the password field skips the button's disabled check
-    setBusy(true);
-    setError(null);
-    try {
-      await signInWithEmailAndPassword(auth, normalizeEmail(email), password);
-    } catch (e) {
-      setError(authErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { busy, error, submit } = useSubmit(async () => {
+    setTried(true);
+    if (problems.email || problems.password) return;
+    await signInWithEmailAndPassword(auth, normalizeEmail(email), password);
+  }, "Couldn't sign you in. Check your connection and try again.");
+  const send = () => void submit();
 
   return (
     <FormScreen title="Sign in">
-      <Field placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
-      <Field placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={() => void submit()} />
+      <EmailField value={email} onChangeText={setEmail} error={tried ? problems.email : null} onSubmit={send} />
+      <PasswordField value={password} onChangeText={setPassword} error={tried ? problems.password : null} onSubmit={send} />
       {error ? <Notice tone="error">{error}</Notice> : null}
-      <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={!canSubmit} />
-      <TextLink href="/sign-up">Create an account</TextLink>
+      <Button label="Sign in" busy={busy} onPress={send} />
       <TextLink href="/reset">Forgot password?</TextLink>
+      <TextLink href="/sign-up">Join ACAC</TextLink>
     </FormScreen>
   );
 }

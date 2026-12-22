@@ -88,3 +88,19 @@ it('saveProfile resolves if the profile landed late', async () => {
   await jest.advanceTimersByTimeAsync(30_000);
   await done;
 });
+
+it('signs up without a photo: nothing is uploaded and the profile says none is waiting', async () => {
+  (setDoc as jest.Mock).mockResolvedValue(undefined);
+  await createAccount({ ...input, photo: null });
+  expect(uploadPhoto).not.toHaveBeenCalled();
+  expect((setDoc as jest.Mock).mock.calls[0][1]).toMatchObject({ name: 'Ann', photoPath: null, pendingPhotoPath: null });
+});
+
+it('without a photo, a save the server never got still removes the account', async () => {
+  (setDoc as jest.Mock).mockImplementation(never);
+  server(false);
+  const done = createAccount({ ...input, photo: null }).catch((e) => e);
+  await jest.advanceTimersByTimeAsync(30_000);
+  expect(await done).toMatchObject({ code: 'app/save-timeout', mayHaveSaved: false });
+  expect(deleteUser).toHaveBeenCalled();
+});

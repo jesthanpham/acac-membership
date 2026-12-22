@@ -9,8 +9,9 @@ import { whileSigningUp } from '@/auth/signingUp';
 
 export { SAVE_TIMEOUT_CODE, SaveTimeoutError } from './saving';
 
-export type ProfileInput = { uid: string; name: string; email: string; photo: Blob };
-export type CreateAccountInput = { name: string; email: string; password: string; photo: Blob };
+/** `photo` is null when the member will add one later. */
+export type ProfileInput = { uid: string; name: string; email: string; photo: Blob | null };
+export type CreateAccountInput = { name: string; email: string; password: string; photo: Blob | null };
 
 /** On bad booth Wi-Fi, give up on saving the profile after this long instead of hanging for minutes. */
 export const SAVE_PROFILE_TIMEOUT_MS = 30_000;
@@ -20,7 +21,7 @@ export const CHECK_PROFILE_TIMEOUT_MS = 10_000;
 type Attempt = { gaveUp: boolean; write: Promise<void> | null };
 
 /**
- * Upload the selfie and write users/{uid}, giving up after 30 s with a SaveTimeoutError. If the write was already
+ * Upload the selfie, if there is one, and write users/{uid}, giving up after 30 s with a SaveTimeoutError. If the write was already
  * on its way by then, first asks the server whether it arrived, and succeeds if it did. `mayHaveSaved` on the error
  * says nobody could tell. Shared by sign-up and "Finish setting up".
  */
@@ -40,7 +41,7 @@ export async function saveProfile(input: ProfileInput): Promise<void> {
 
 async function writeProfile(input: ProfileInput, attempt: Attempt): Promise<void> {
   const name = input.name.trim();
-  const pendingPhotoPath = await uploadPhoto(input.uid, input.photo);
+  const pendingPhotoPath = input.photo ? await uploadPhoto(input.uid, input.photo) : null;
   // The caller was told this failed and may have removed the account: don't write a profile for it now.
   if (attempt.gaveUp) return;
   attempt.write = setDoc(doc(db, 'users', input.uid), {

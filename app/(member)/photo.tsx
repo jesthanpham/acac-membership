@@ -1,42 +1,48 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image } from 'react-native';
+import { SelfieField } from '@/auth/SelfieField';
 import { useSession } from '@/auth/useSession';
+import { useSubmit } from '@/auth/useSubmit';
 import { preparePhoto } from '@/data/photos';
-import { authErrorMessage, submitNewPhoto } from '@/data/users';
+import { submitNewPhoto } from '@/data/users';
 import { Button } from '@/ui/form';
-import { FormScreen, Notice, selfiePreview, TextLink } from '@/ui/kit';
+import { goBack } from '@/ui/goBack';
+import { Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
+import { width } from '@/ui/theme';
 import { useSelfie } from '@/ui/useSelfie';
 
-export default function NewPhoto() {
+export default function ChangePhoto() {
+  const router = useRouter();
   const { user, uid } = useSession();
   const selfie = useSelfie();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { photo } = selfie;
+  const [tried, setTried] = useState(false);
   const [sent, setSent] = useState(false);
-  const waiting = sent || !!user?.pendingPhotoPath;
 
-  async function submit() {
-    if (!selfie.uri || !uid) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await submitNewPhoto(uid, await preparePhoto(selfie.uri));
-      setSent(true);
-    } catch (e) {
-      setError(authErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { busy, error, submit } = useSubmit(async () => {
+    setTried(true);
+    if (!photo || !uid) return;
+    await submitNewPhoto(uid, await preparePhoto(photo.uri, photo));
+    selfie.clear();
+    setTried(false);
+    setSent(true);
+  }, "Couldn't send your photo. Try again.");
 
   return (
-    <FormScreen title="New photo" intro="Your card keeps your current photo until an exec approves the new one.">
-      {waiting ? <Notice>Your new photo is waiting for an exec to approve it.</Notice> : null}
-      {selfie.uri ? <Image source={{ uri: selfie.uri }} style={selfiePreview} accessibilityLabel="Your new selfie" /> : null}
-      <Button secondary label={selfie.uri ? 'Retake selfie' : 'Take selfie'} onPress={selfie.take} disabled={busy} />
-      {error ?? selfie.error ? <Notice tone="error">{error ?? selfie.error}</Notice> : null}
-      <Button label={busy ? 'Sending…' : 'Submit photo'} onPress={submit} disabled={!selfie.uri || busy} />
-      <TextLink href="/">Back to my card</TextLink>
-    </FormScreen>
+    <ScrollPage max={width.form}>
+      <ScreenHeader
+        title="Change photo"
+        sub={user?.photoPath ? 'Your card keeps the current photo until an exec approves the new one.' : 'Your photo goes on your card once an exec approves it.'}
+        back={{ label: 'Back to my card', onPress: () => goBack(router, '/') }}
+      />
+      {photo ? null : sent ? (
+        <Notice tone="success">Sent. Photo waiting for approval.</Notice>
+      ) : user?.pendingPhotoPath ? (
+        <Notice>Photo waiting for approval. Sending another one replaces it.</Notice>
+      ) : null}
+      <SelfieField selfie={selfie} disabled={busy} error={tried && !photo ? 'Take a selfie or choose a photo first.' : null} />
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <Button label="Send for approval" busy={busy} onPress={() => void submit()} />
+    </ScrollPage>
   );
 }
