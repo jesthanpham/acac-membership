@@ -4,7 +4,12 @@
 
 A digital membership card for the Asian Canadians Association Carleton (ACAC), replacing the club's plastic cards for about 150 members. Members show it at partner stores for a discount and at ACAC events to pay the member price.
 
-<!-- screenshots go here -->
+<p>
+  <img src="docs/screenshots/card-active.png" alt="An active membership card with photo, live clock and QR code" width="190">
+  <img src="docs/screenshots/members.png" alt="The exec member list with paid status and filters" width="190">
+  <img src="docs/screenshots/member-photo-approval.png" alt="Approving a new photo next to the current one" width="190">
+  <img src="docs/screenshots/scan-result.png" alt="The door scanner showing member price" width="190">
+</p>
 
 Status: built and tested, launching in January 2027 (winter term). A pre-launch build is online, but I haven't tested it on real phones yet. What's left is in the [launch checklist](docs/LAUNCH.md).
 
@@ -129,11 +134,14 @@ Emulator data disappears when the emulators stop, so run the seed script again a
 ```bash
 npm test             # unit and screen tests
 npm run test:rules   # security rules, Cloud Functions and the delete-member script, against the Firebase emulators
+npm run test:e2e     # the built app in a real browser (Chromium), on the emulators
 npm run typecheck
 npm run lint
 ```
 
-CI runs all four on every pull request and every push to `main`, and checks that the web app builds with its offline files. It has no secrets and doesn't deploy.
+The browser tests need Chromium once: `npx playwright install chromium`. They cover sign-up, marking paid and undoing it, the offline card, roles, door check-in by name and the list import. `npm run screenshots` retakes the images above.
+
+CI runs all five on every pull request and every push to `main`, and checks that the web app builds with its offline files. It has no secrets and doesn't deploy.
 
 The emulator tests attack the rules directly, not through the app: members marking themselves paid, promoting themselves, approving their own photo, editing someone else's profile, and so on.
 
