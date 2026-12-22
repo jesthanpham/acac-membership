@@ -4,7 +4,7 @@
 
 A digital membership card for the Asian Canadians Association Carleton (ACAC), replacing the club's plastic cards for about 150 members. Members show it at partner stores for a discount and at ACAC events to pay the member price. It has to pass a two-second look from a cashier, and a screenshot of someone else's card must not pass.
 
-Status: built and tested, launching in January 2027 (winter term). It isn't deployed yet and hasn't been tested on real phones. [`docs/LAUNCH.md`](docs/LAUNCH.md) is the checklist for both.
+Status: built and tested, launching in January 2027 (winter term). A pre-launch build is online, but it hasn't been tested on real phones yet. [`docs/LAUNCH.md`](docs/LAUNCH.md) is the launch checklist.
 
 It's an Expo (React Native) app exported as a website, so a student scans a QR code at the booth and signs up in the browser with nothing to install. The same code can be built for the App Store and Google Play later.
 

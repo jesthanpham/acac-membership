@@ -1,6 +1,6 @@
 # ACAC Membership App: Launch Checklist
 
-For club execs. Nothing here has been done yet. Do the steps in order.
+For club execs. Steps already finished are marked done. Do the rest in order.
 **Do not run any deploy command until Jesthan says so.**
 
 ## 0. First-time setup on a computer
