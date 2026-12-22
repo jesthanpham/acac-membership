@@ -3,16 +3,23 @@
  * Never point this at a real project: it refuses unless the emulator hosts are set.
  *
  * Usage (with `npm run emulators` running):
- *   NODE_PATH=functions/node_modules node scripts/seed-emulators.mjs
+ *   node scripts/seed-emulators.mjs
  *
  * Demo accounts (emulator only, fake addresses):
  *   member  mei.chen@example.com     (ACTIVE, approved photo)
  *   member  daniel.wong@example.com  (Pending payment, photo waiting)
  *   exec    demo.exec@example.com    (exec, ACTIVE)
- * Password for all three: DEMO_PASSWORD below.
+ *   owner   demo.owner@example.com   (owner, ACTIVE; can demote execs)
+ * Password for all of them: DEMO_PASSWORD below.
+ *
+ * Photos go to the bucket the app reads: EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET from the environment or your .env,
+ * or demo-acac.appspot.com if neither sets it. They still only ever reach the Storage emulator.
  */
+import { Buffer } from 'node:buffer';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import sharp from 'sharp';
 
 export const DEMO_PASSWORD = 'acac-demo-7Hq2';
@@ -21,10 +28,28 @@ process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
 process.env.FIREBASE_STORAGE_EMULATOR_HOST ??= '127.0.0.1:9199';
 
-const require = createRequire(import.meta.url);
+const BUCKET_KEY = 'EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET';
+
+/** The bucket src/firebase.ts will use, found the way Expo does: the environment first, then its .env files. */
+function appBucket() {
+  if (process.env[BUCKET_KEY]) return process.env[BUCKET_KEY];
+  for (const name of ['.env.development.local', '.env.local', '.env.development', '.env']) {
+    let file;
+    try {
+      file = readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+    } catch {
+      continue;
+    }
+    const value = parseEnv(file)[BUCKET_KEY];
+    if (value !== undefined) return value || 'demo-acac.appspot.com';
+  }
+  return 'demo-acac.appspot.com';
+}
+
+const require = createRequire(new URL('../functions/package.json', import.meta.url));
 const admin = require('firebase-admin');
 
-admin.initializeApp({ projectId: 'demo-acac', storageBucket: 'demo-acac.appspot.com' });
+admin.initializeApp({ projectId: 'demo-acac', storageBucket: appBucket() });
 const auth = admin.auth();
 const db = admin.firestore();
 const bucket = admin.storage().bucket();
@@ -62,12 +87,14 @@ async function person({ uid, name, email, role, photo, pending, paid }) {
   });
   if (paid) {
     await db.doc(`memberships/${YEAR}_${uid}`).set({
-      uid, year: YEAR, method: paid, markedBy: 'demoexec', paidAt: FieldValue.serverTimestamp(),
+      uid, year: YEAR, method: paid, markedBy: 'demoexec', markedByName: 'Demo Exec', paidAt: FieldValue.serverTimestamp(),
+      voidedAt: null, voidedBy: null,
     });
   }
 }
 
 await person({ uid: 'demoexec', name: 'Demo Exec', email: 'demo.exec@example.com', role: 'exec', photo: ['DE', '#2f6f57'], paid: 'cash' });
+await person({ uid: 'demoowner', name: 'Demo Owner', email: 'demo.owner@example.com', role: 'owner', photo: ['DO', '#8a5a2b'], paid: 'cash' });
 await person({ uid: 'meichen', name: 'Mei Chen', email: 'mei.chen@example.com', role: 'member', photo: ['MC', '#3f8f74'], paid: 'etransfer' });
 await person({ uid: 'danielwong', name: 'Daniel Wong', email: 'daniel.wong@example.com', role: 'member', pending: ['DW', '#7a5c99'] });
 
@@ -92,7 +119,7 @@ await db.doc('events/demo-winter-social/checkins/demoexec').set({
 });
 
 await db.doc('importedMembers/alex.lee@example.com').set({
-  name: 'Alex Lee', email: 'alex.lee@example.com', year: YEAR, claimedBy: null,
+  name: 'Alex Lee', email: 'alex.lee@example.com', year: YEAR, claimedBy: null, importedBy: 'demoexec',
 });
 
 console.log('Seeded demo data into the emulators.');

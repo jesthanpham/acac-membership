@@ -1,4 +1,6 @@
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
+import { createServer } from 'http';
+import type { AddressInfo } from 'net';
 import { resolve } from 'path';
 import {
   PROJECT, auth, authExists, bucket, checkin, db, docExists, fileExists, photo, run, seedMember, wipe,
@@ -166,10 +168,66 @@ describe('delete-member.mjs', () => {
     // About 120 KB of output, more than a pipe holds, so an exit that does not wait for stdout cuts it short.
     const names = Array.from({ length: 120 }, (_, i) => `photos/${A.uid}/${'x'.repeat(900)}${i}.jpg`);
     await Promise.all(names.map(photo));
-    const r = run('delete-member', base(A.uid));
-    expect(r.out.length).toBeGreaterThan(100_000);
-    expect(r.out).toContain(names[names.length - 1]);
-    expect(r.out.trimEnd().endsWith('Add --delete to delete.')).toBe(true);
+    // stdout alone: a library warning on stderr must not decide whether the listing is complete.
+    const { stdout } = run('delete-member', base(A.uid));
+    expect(stdout.length).toBeGreaterThan(100_000);
+    expect(names.filter((n) => !stdout.includes(n))).toEqual([]);
+    expect(stdout.trimEnd().endsWith('Add --delete to delete.')).toBe(true);
+  });
+
+  test('on the emulators it never asks for a Google Cloud metadata server', async () => {
+    await seedAll();
+    const asked: string[] = [];
+    const server = createServer((req, res) => {
+      asked.push(req.url ?? '');
+      res.writeHead(400).end();
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    try {
+      // Not spawnSync: this process has to answer the script's request.
+      const child = spawn(process.execPath, [resolve(__dirname, '../../scripts/delete-member.mjs'), ...base(A.uid)], {
+        env: { ...process.env, GCE_METADATA_HOST: `127.0.0.1:${(server.address() as AddressInfo).port}` },
+      });
+      let stderr = '';
+      child.stderr.on('data', (d) => (stderr += d));
+      child.stdout.resume();
+      const code = await new Promise((done) => child.on('close', done));
+      expect({ code, stderr, asked }).toEqual({ code: 0, stderr: '', asked: [] });
+    } finally {
+      server.close();
+    }
+  });
+
+  test('a paid-list entry claimed by another account is kept, even with the same email', async () => {
+    await seedAll();
+    await db.doc(`importedMembers/${A.email}`).update({ claimedBy: 'someoneElse' });
+    const r = run('delete-member', base(A.uid, '--delete'), `${A.uid}\n`);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('claimed by another account, someoneElse');
+    expect(await docExists(`importedMembers/${A.email}`)).toBe(true);
+    expect(await docExists(`users/${A.uid}`)).toBe(false);
+  });
+
+  test('an unclaimed paid-list entry with the member\'s email is deleted', async () => {
+    await seedAll();
+    await db.doc(`importedMembers/${A.email}`).update({ claimedBy: null });
+    expect(run('delete-member', base(A.uid, '--delete'), `${A.uid}\n`).code).toBe(0);
+    expect(await docExists(`importedMembers/${A.email}`)).toBe(false);
+  });
+
+  test('a check-in left behind by a deleted event is removed too', async () => {
+    await seedAll();
+    await db.doc('events/e2').delete();
+    const r = run('delete-member', base(A.uid, '--delete'), `${A.uid}\n`);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`events/e2/checkins/${A.uid}`);
+    expect(await docExists(`events/e2/checkins/${A.uid}`)).toBe(false);
+  });
+
+  test('an owner needs --allow-exec too', async () => {
+    await seedMember({ uid: 'ownerX', name: 'Ola Owner', email: 'ola@example.com', role: 'owner' });
+    expect(run('delete-member', base('ownerX', '--delete'), 'ownerX\n').code).toBe(2);
+    expect(await authExists('ownerX')).toBe(true);
   });
 
   test('a path-like uid is refused', async () => {

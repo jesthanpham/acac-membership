@@ -9,7 +9,7 @@
  *   --project <id>             required. demo-acac for the emulators; the real project id for live data.
  *   --bucket <name>            Storage bucket (default <id>.firebasestorage.app, or <id>.appspot.com for demo-).
  *   --delete                   really delete, after you type the member's uid at the prompt.
- *   --allow-exec               needed to delete an exec. Execs are the only people who can run the club's tools.
+ *   --allow-exec               needed to delete an exec or owner. They are the only people who can run the club's tools.
  *   --delete-memberships       also delete the member's memberships/ (payment) records. Kept by default.
  *
  * A live project needs Application Default Credentials: `gcloud auth application-default login` with an Owner account.
@@ -24,6 +24,8 @@ import { Refusal, ask, connect, normalizeEmail, parseArguments, run } from './li
 const USAGE = 'Usage: node scripts/delete-member.mjs <uid-or-email> --project <id> [--delete] [--allow-exec] [--delete-memberships] [--bucket <name>]';
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
+const EXEC_ROLES = ['exec', 'owner'];
+const isExecRole = (role) => EXEC_ROLES.includes(role);
 const notFound = (e) => e?.code === 'auth/user-not-found';
 
 /** Turn the argument into exactly one uid, or refuse. */
@@ -74,17 +76,17 @@ async function buildPlan(ctx, uid) {
   }));
   const strayPhotos = [...current].filter((p) => !p.startsWith(`photos/${uid}/`));
 
-  // Walk every event's check-ins: the name copy (doc id = uid) and the ones this person scanned as an exec.
+  // Every check-in at once: the name copy (doc id = uid) and the ones this person scanned as an exec. Filtering here
+  // rather than in the query avoids needing a collection-group index. It also finds check-ins of a deleted event.
+  const events = new Map((await db.collection('events').get()).docs.map((d) => [d.id, d.data()]));
+  const eventsCreated = [...events.values()].filter((e) => e.createdBy === uid).length;
   const checkins = [];
   let scannedOthers = 0;
-  let eventsCreated = 0;
-  for (const ev of (await db.collection('events').get()).docs) {
-    if (ev.data().createdBy === uid) eventsCreated++;
-    for (const c of (await ev.ref.collection('checkins').get()).docs) {
-      const d = c.data();
-      if (c.id === uid || d.uid === uid) checkins.push({ path: c.ref.path, event: ev.data().name ?? ev.id, name: d.name });
-      else if (d.scannedBy === uid) scannedOthers++;
-    }
+  for (const c of (await db.collectionGroup('checkins').get()).docs) {
+    const d = c.data();
+    const eventId = c.ref.parent.parent?.id ?? '';
+    if (c.id === uid || d.uid === uid) checkins.push({ path: c.ref.path, event: events.get(eventId)?.name ?? eventId, name: d.name });
+    else if (d.scannedBy === uid) scannedOthers++;
   }
 
   // importedMembers is small (the paid list), so read it all and match in memory.
@@ -93,7 +95,9 @@ async function buildPlan(ctx, uid) {
   for (const d of (await db.collection('importedMembers').get()).docs) {
     const data = d.data();
     const mine = emails.includes(normalizeEmail(d.id)) || emails.includes(normalizeEmail(data.email));
-    if (mine) {
+    if (mine && data.claimedBy != null && data.claimedBy !== uid) {
+      reviewImports.push({ id: d.id, why: `has the member's email but was claimed by another account, ${data.claimedBy}` });
+    } else if (mine) {
       imports.push({ id: d.id, why: 'its email is the member\'s; holds name and email' });
     } else if (data.claimedBy === uid) {
       reviewImports.push({ id: d.id, why: 'linked to this member by hand under a different email' });
@@ -109,7 +113,7 @@ async function buildPlan(ctx, uid) {
   }));
   const markedOthers = (await db.collection('memberships').where('markedBy', '==', uid).get()).size;
 
-  const execs = user?.role === 'exec' ? (await db.collection('users').where('role', '==', 'exec').get()).size : 0;
+  const execs = isExecRole(user?.role) ? (await db.collection('users').where('role', 'in', EXEC_ROLES).get()).size : 0;
   return { uid, authUser, user, emails, photos, strayPhotos, checkins, imports, reviewImports, memberships, markedOthers, scannedOthers, eventsCreated, execs };
 }
 
@@ -172,11 +176,11 @@ async function main() {
     console.log('\nNothing left to delete for this member (already deleted?).');
     return 0;
   }
-  const isExec = plan.user?.role === 'exec';
+  const isExec = isExecRole(plan.user?.role);
   if (isExec) {
-    console.log(`\nThis member is an exec (${plan.execs} execs in total). Deleting one removes their access to the club's tools.`);
+    console.log(`\nThis member is an ${plan.user.role} (${plan.execs} execs and owners in total). Deleting one removes their access to the club's tools.`);
     if (!values['allow-exec']) {
-      console.log(values.delete ? 'Refusing: add --allow-exec to delete an exec.' : 'A real run would refuse unless --allow-exec is given.');
+      console.log(values.delete ? 'Refusing: add --allow-exec to delete an exec or owner.' : 'A real run would refuse unless --allow-exec is given.');
       if (values.delete) return 2;
     }
   }

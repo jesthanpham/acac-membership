@@ -11,9 +11,10 @@ jest.mock('../../src/firebase', () => ({
   },
   functions: {},
 }));
-import { approvePhoto, getMembership, listPayments, markPaid, searchMembers, setRole } from '../../src/data/memberships';
+import { approvePhoto, getMembership, listPayments, markPaid, searchMembers, setRole, voidMembership } from '../../src/data/memberships';
 import { importMembers, linkImport, searchImports } from '../../src/data/imports';
-import { membershipYear } from '../../src/domain/membershipYear';
+import { isPaid } from '../../src/domain/cardStatus';
+import { membershipYear, shiftYear } from '../../src/domain/membershipYear';
 
 let env: RulesTestEnvironment;
 const year = membershipYear(new Date());
@@ -98,6 +99,16 @@ describe('exec tools against the rules', () => {
       await expect(markPaid('carol', 'cash', 'exec1', null)).rejects.toThrow('Photo changed, check again');
     });
   });
+  it('a payment can be undone and taken again', async () => {
+    await markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg', 'Xia');
+    await expect(markPaid('alice', 'cash', 'exec1', null)).rejects.toThrow('Already paid for this year');
+    await assertSucceeds(voidMembership('alice', year, 'exec1'));
+    const undone = (await getMembership('alice', year))!;
+    expect(isPaid(undone)).toBe(false);
+    expect(undone).toMatchObject({ method: 'cash', markedByName: 'Xia', voidedBy: 'exec1' });
+    await assertSucceeds(markPaid('alice', 'etransfer', 'exec1', null, 'Xia'));
+    expect(await getMembership('alice', year)).toMatchObject({ method: 'etransfer', voidedAt: null, voidedBy: null });
+  });
   it('setRole promotes another user', async () => {
     await assertSucceeds(setRole('alice', 'exec'));
     await assertFails(setRole('exec1', 'member'));
@@ -110,8 +121,8 @@ describe('exec tools against the rules', () => {
 
 describe('import tools against the rules', () => {
   it('importMembers writes new entries and skips existing ones', async () => {
-    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }], year)).toEqual({ added: 1, renewed: 0, skipped: 0 });
-    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }, { name: 'Zoe', email: 'zoe@x.ca' }], year)).toEqual({ added: 1, renewed: 0, skipped: 1 });
+    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }], year, 'exec1')).toEqual({ added: 1, renewed: 0, skipped: 0 });
+    expect(await importMembers([{ name: 'Zed', email: 'zed@x.ca' }, { name: 'Zoe', email: 'zoe@x.ca' }], year, 'exec1')).toEqual({ added: 1, renewed: 0, skipped: 1 });
     expect((await searchImports('z')).map((r) => r.email)).toEqual(['zed@x.ca', 'zoe@x.ca']);
   });
   describe('a returning member', () => {
@@ -133,39 +144,45 @@ describe('import tools against the rules', () => {
       const oldMembership = { uid: 'alice', year: '2000-01', method: 'imported', markedBy: null };
       await seed('importedMembers/alan@x.ca', old);
       await seed('memberships/2000-01_alice', oldMembership);
-      expect(await importMembers(rows, year)).toEqual({ added: 0, renewed: 1, skipped: 0 });
+      expect(await importMembers(rows, year, 'exec1')).toEqual({ added: 0, renewed: 1, skipped: 0 });
       const previousYears = { '2000-01': { name: 'Alan Old', claimedBy: 'alice' } };
-      expect(await read('importedMembers/alan@x.ca')).toEqual({ name: 'Alan', email: 'alan@x.ca', year, claimedBy: null, previousYears });
+      expect(await read('importedMembers/alan@x.ca')).toEqual({ name: 'Alan', email: 'alan@x.ca', year, claimedBy: null, importedBy: 'exec1', previousYears });
       await linkImport('alan@x.ca', 'alice', 'exec1');
       expect(await read('importedMembers/alan@x.ca')).toMatchObject({ claimedBy: 'alice', previousYears });
       expect(await read(`memberships/${year}_alice`)).toMatchObject({ method: 'imported' });
       expect(await read('memberships/2000-01_alice')).toEqual(oldMembership);
       // A second import of the same list changes nothing.
-      expect(await importMembers(rows, year)).toEqual({ added: 0, renewed: 0, skipped: 1 });
+      expect(await importMembers(rows, year, 'exec1')).toEqual({ added: 0, renewed: 0, skipped: 1 });
       expect(await read('importedMembers/alan@x.ca')).toMatchObject({ claimedBy: 'alice', previousYears });
+    });
+    it('matched by hand last year is activated again by the new list', async () => {
+      await seed('importedMembers/alan@x.ca', { ...old, year: shiftYear(year, -1) });
+      expect(await importMembers(rows, year, 'exec1')).toEqual({ added: 0, renewed: 1, skipped: 0 });
+      expect(await read('importedMembers/alan@x.ca')).toMatchObject({ year, claimedBy: 'alice' });
+      expect(await read(`memberships/${year}_alice`)).toMatchObject({ method: 'imported', markedBy: 'exec1', voidedAt: null });
     });
     it('leaves entries of the same or a newer year alone', async () => {
       await seed('importedMembers/alan@x.ca', { ...old, year: '2099-00' });
       await seed('importedMembers/amy@x.ca', { ...old, email: 'amy@x.ca', year });
-      expect(await importMembers([...rows, { name: 'Amy', email: 'amy@x.ca' }], year)).toEqual({ added: 0, renewed: 0, skipped: 2 });
+      expect(await importMembers([...rows, { name: 'Amy', email: 'amy@x.ca' }], year, 'exec1')).toEqual({ added: 0, renewed: 0, skipped: 2 });
       expect(await read('importedMembers/alan@x.ca')).toEqual({ ...old, year: '2099-00' });
       expect(await read('importedMembers/amy@x.ca')).toEqual({ ...old, email: 'amy@x.ca', year });
     });
     it('imports a list larger than one transaction', async () => {
       await seed('importedMembers/alan@x.ca', old);
       const many = Array.from({ length: 250 }, (_, i) => ({ name: `N${i}`, email: `n${i}@x.ca` }));
-      expect(await importMembers([...many, ...rows], year)).toEqual({ added: 250, renewed: 1, skipped: 0 });
-      expect(await read('importedMembers/n249@x.ca')).toEqual({ name: 'N249', email: 'n249@x.ca', year, claimedBy: null });
+      expect(await importMembers([...many, ...rows], year, 'exec1')).toEqual({ added: 250, renewed: 1, skipped: 0 });
+      expect(await read('importedMembers/n249@x.ca')).toEqual({ name: 'N249', email: 'n249@x.ca', year, claimedBy: null, importedBy: 'exec1' });
     }, 30000);
     it('two execs importing at once renew once and lose no history', async () => {
       await seed('importedMembers/alan@x.ca', old);
-      const res = await Promise.all([importMembers(rows, year), importMembers(rows, year)]);
+      const res = await Promise.all([importMembers(rows, year, 'exec1'), importMembers(rows, year, 'exec1')]);
       expect(res.map((r) => r.renewed).sort()).toEqual([0, 1]);
       expect((await read('importedMembers/alan@x.ca')).previousYears).toEqual({ '2000-01': { name: 'Alan Old', claimedBy: 'alice' } });
     });
   });
   it('after a wrong link, the right person is blocked until claimedBy is reset (LAUNCH.md section 10)', async () => {
-    await importMembers([{ name: 'Alan', email: 'alan@x.ca' }], year);
+    await importMembers([{ name: 'Alan', email: 'alan@x.ca' }], year, 'exec1');
     await linkImport('alan@x.ca', 'bob', 'exec1');
     await env.withSecurityRulesDisabled(async (ctx) => {
       await deleteDoc(doc(ctx.firestore(), `memberships/${year}_bob`));
@@ -177,7 +194,7 @@ describe('import tools against the rules', () => {
     await assertSucceeds(linkImport('alan@x.ca', 'alice', 'exec1'));
   });
   it('linkImport creates the imported membership and claims the entry, once', async () => {
-    await importMembers([{ name: 'Alan', email: 'alan@x.ca' }], year);
+    await importMembers([{ name: 'Alan', email: 'alan@x.ca' }], year, 'exec1');
     await assertSucceeds(linkImport('Alan@x.ca', 'alice', 'exec1'));
     await env.withSecurityRulesDisabled(async (ctx) => {
       const m = (await getDoc(doc(ctx.firestore(), `memberships/${year}_alice`))).data()!;
@@ -187,8 +204,15 @@ describe('import tools against the rules', () => {
     await expect(linkImport('alan@x.ca', 'bob', 'exec1')).rejects.toThrow('Already linked');
     expect(await searchImports('alan')).toEqual([]);
   });
+  it('an undone list payment can be put back with linkImport', async () => {
+    await importMembers([{ name: 'Alan', email: 'alan@x.ca' }], year, 'exec1');
+    await linkImport('alan@x.ca', 'alice', 'exec1');
+    await voidMembership('alice', year, 'exec1');
+    await assertSucceeds(linkImport('alan@x.ca', 'alice', 'exec1'));
+    expect(isPaid((await getMembership('alice', year))!)).toBe(true);
+  });
   it('linkImport refuses a member who already paid', async () => {
-    await importMembers([{ name: 'Al', email: 'al@x.ca' }], year);
+    await importMembers([{ name: 'Al', email: 'al@x.ca' }], year, 'exec1');
     await markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg');
     await expect(linkImport('al@x.ca', 'alice', 'exec1')).rejects.toThrow('Already paid for this year');
   });

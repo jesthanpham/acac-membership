@@ -73,6 +73,22 @@ async function membership(uid: string) {
   return data;
 }
 
+async function readDoc(path: string) {
+  let data: Record<string, unknown> | undefined;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    data = (await ctx.firestore().doc(path).get()).data() as Record<string, unknown> | undefined;
+  });
+  return data;
+}
+async function writeDoc(path: string, data: Record<string, unknown>) {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(path).set(data);
+  });
+}
+const payment = (uid: string, over: Record<string, unknown> = {}) => ({
+  uid, year: membershipYear(), method: 'cash', markedBy: 'exec1', markedByName: 'Xia', paidAt: new Date(), voidedAt: null, voidedBy: null, ...over,
+});
+
 describe('getServerTime', () => {
   it('returns now within 5 seconds of the local clock', async () => {
     const { fns } = await signUp('a@example.com', false);
@@ -135,6 +151,73 @@ describe('claimImportedMembership', () => {
     const second = await signUp('a@example.com', true);
     expect(await claim(second.fns)).toEqual({ claimed: false, reason: 'already-claimed' });
     expect(await membership(second.uid)).toBeUndefined();
+  });
+});
+
+describe('claimImportedMembership and who gets the entry', () => {
+  it('records the exec who imported the list as the one who marked it', async () => {
+    await writeDoc('users/exec1', { name: 'Xia Exec', role: 'exec' });
+    await seed('a@example.com', { importedBy: 'exec1' });
+    const { fns, uid } = await signUp('a@example.com', true);
+    expect(await claim(fns)).toEqual({ claimed: true });
+    expect(await membership(uid)).toMatchObject({ markedBy: 'exec1', markedByName: 'Xia Exec', voidedAt: null, voidedBy: null });
+  });
+
+  it('two accounts racing for one entry: exactly one gets it', async () => {
+    await seed('a@example.com');
+    // A deleted account's token works until it expires, so two accounts can hold tokens for the same email.
+    const first = await signUp('a@example.com', true);
+    await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:delete?key=demo-key', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+      body: JSON.stringify({ localId: first.uid }),
+    });
+    const second = await signUp('a@example.com', true);
+    expect(second.uid).not.toBe(first.uid);
+    const results = await Promise.all([claim(first.fns), claim(second.fns)]);
+    expect(results).toEqual(expect.arrayContaining([{ claimed: true }, { claimed: false, reason: 'already-claimed' }]));
+    const [winner, loser] = results[0].claimed ? [first, second] : [second, first];
+    expect(await membership(winner.uid)).toBeDefined();
+    expect(await membership(loser.uid)).toBeUndefined();
+    expect((await readDoc('importedMembers/a@example.com'))?.claimedBy).toBe(winner.uid);
+  });
+
+  it('a member who already paid still marks the entry claimed, and their payment is unchanged', async () => {
+    await seed('a@example.com');
+    const { fns, uid } = await signUp('a@example.com', true);
+    await writeDoc(`memberships/${membershipYear()}_${uid}`, payment(uid));
+    const before = await membership(uid);
+    expect(await claim(fns)).toEqual({ claimed: true });
+    expect((await readDoc('importedMembers/a@example.com'))?.claimedBy).toBe(uid);
+    expect(await membership(uid)).toEqual(before);
+  });
+
+  it("a member who already paid does not take over someone else's entry or an old year's", async () => {
+    const { fns, uid } = await signUp('a@example.com', true);
+    await writeDoc(`memberships/${membershipYear()}_${uid}`, payment(uid));
+    await seed('a@example.com', { claimedBy: 'other' });
+    expect(await claim(fns)).toEqual({ claimed: true });
+    expect((await readDoc('importedMembers/a@example.com'))?.claimedBy).toBe('other');
+    await seed('a@example.com', { year: '2000-01' });
+    expect(await claim(fns)).toEqual({ claimed: true });
+    expect((await readDoc('importedMembers/a@example.com'))?.claimedBy).toBeNull();
+  });
+
+  it('an undone payment stays undone when the member already used the entry', async () => {
+    await seed('a@example.com');
+    const { fns, uid } = await signUp('a@example.com', true);
+    expect(await claim(fns)).toEqual({ claimed: true });
+    await writeDoc(`memberships/${membershipYear()}_${uid}`, payment(uid, { voidedAt: new Date(), voidedBy: 'exec1' }));
+    expect(await claim(fns)).toEqual({ claimed: false, reason: 'already-claimed' });
+    expect((await membership(uid))?.voidedBy).toBe('exec1');
+  });
+
+  it('a voided payment does not count as paid: an unused entry still activates the member', async () => {
+    await seed('a@example.com');
+    const { fns, uid } = await signUp('a@example.com', true);
+    await writeDoc(`memberships/${membershipYear()}_${uid}`, payment(uid, { voidedAt: new Date(), voidedBy: 'exec1' }));
+    expect(await claim(fns)).toEqual({ claimed: true });
+    expect(await membership(uid)).toMatchObject({ method: 'imported', voidedAt: null, voidedBy: null });
   });
 });
 

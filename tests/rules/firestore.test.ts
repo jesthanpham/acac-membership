@@ -1,8 +1,16 @@
 import { assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { serverTimestamp, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { membershipYear } from '../../src/domain/membershipYear';
 import { makeEnv, memberUser } from './helpers';
 
 let env: RulesTestEnvironment;
+
+const YEAR = membershipYear(new Date());
+/** The membership year that starts in the current calendar year plus `n`. */
+const startingIn = (n: number) => {
+  const start = new Date().getUTCFullYear() + n;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+};
 
 beforeAll(async () => {
   env = await makeEnv();
@@ -18,13 +26,15 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users/bob'), memberUser('bob'));
     await setDoc(doc(db, 'users/exec1'), memberUser('exec1', { role: 'exec' }));
     await setDoc(doc(db, 'users/exec2'), memberUser('exec2', { role: 'exec' }));
-    await setDoc(doc(db, 'memberships/2026-27_alice'), {
-      uid: 'alice', year: '2026-27', method: 'cash', markedBy: 'exec1', paidAt: new Date(),
+    await setDoc(doc(db, 'users/owner1'), memberUser('owner1', { role: 'owner' }));
+    await setDoc(doc(db, 'users/owner2'), memberUser('owner2', { role: 'owner' }));
+    await setDoc(doc(db, `memberships/${YEAR}_alice`), {
+      uid: 'alice', year: YEAR, method: 'cash', markedBy: 'exec1', paidAt: new Date(),
     });
-    await setDoc(doc(db, 'memberships/2026-27_bob'), {
-      uid: 'bob', year: '2026-27', method: 'cash', markedBy: 'exec1', paidAt: new Date(),
+    await setDoc(doc(db, `memberships/${YEAR}_bob`), {
+      uid: 'bob', year: YEAR, method: 'cash', markedBy: 'exec1', paidAt: new Date(),
     });
-    await setDoc(doc(db, 'importedMembers/a@b.com'), { name: 'A', email: 'a@b.com', year: '2026-27', claimedBy: null });
+    await setDoc(doc(db, 'importedMembers/a@b.com'), { name: 'A', email: 'a@b.com', year: YEAR, claimedBy: null });
     await setDoc(doc(db, 'events/e1'), { name: 'Night', date: '2026-10-01', createdBy: 'exec1', nonMemberCount: 0 });
     await setDoc(doc(db, 'events/e1/checkins/alice'), { uid: 'alice', name: 'alice', scannedAt: new Date(), scannedBy: 'exec1' });
     await setDoc(doc(db, 'partners/p1'), { name: 'Cafe', discount: '10%', category: 'food', address: null, url: null, hidden: false, sortOrder: 1 });
@@ -33,6 +43,10 @@ beforeEach(async () => {
 });
 
 const as = (uid: string) => env.authenticatedContext(uid, { email: `${uid}@example.com` }).firestore();
+const seedDoc = (path: string, data: Record<string, unknown>) =>
+  env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), path), data, { merge: true });
+  });
 const anon = () => env.unauthenticatedContext().firestore();
 
 const newUser = (extra: Record<string, unknown> = {}) => ({
@@ -44,8 +58,23 @@ describe('users create', () => {
   it('allows a member to create their own valid doc', async () => {
     await assertSucceeds(setDoc(doc(as('carol'), 'users/carol'), newUser()));
   });
-  it('denies role exec', async () => {
+  it('denies role exec or owner', async () => {
     await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ role: 'exec' })));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ role: 'owner' })));
+  });
+  it('denies a createdAt that is not the server time', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ createdAt: new Date('2020-01-01') })));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ createdAt: null })));
+  });
+  it.each(['name', 'searchName', 'email', 'role', 'photoPath', 'pendingPhotoPath', 'createdAt'])('denies a doc without %s', async (key) => {
+    const data: Record<string, unknown> = newUser();
+    delete data[key];
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), data));
+  });
+  it('denies a searchName that is not the name', async () => {
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ searchName: 'mei chen' })));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ searchName: '' })));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ name: 'José', searchName: 'mosé' })));
   });
   it('denies non-null photoPath', async () => {
     await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ photoPath: 'photos/carol/x.jpg' })));
@@ -128,9 +157,85 @@ describe('users update', () => {
       await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { role: 'exec' }));
       await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { name: 'Robert', searchName: 'robert' }));
     });
+    it('allows rejecting the pending photo and leaves the approved one', async () => {
+      await seed({ photoPath: 'photos/bob/1.jpg', pendingPhotoPath: 'photos/bob/2.jpg' });
+      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { pendingPhotoPath: null }));
+    });
+    it('denies setting a pending photo for someone else, even one in their folder', async () => {
+      await assertFails(updateDoc(doc(as('exec1'), 'users/bob'), { pendingPhotoPath: 'photos/bob/9.jpg' }));
+      await assertFails(updateDoc(doc(as('exec1'), 'users/bob'), { pendingPhotoPath: 'photos/exec1/9.jpg' }));
+      await seed({ pendingPhotoPath: 'photos/bob/2.jpg' });
+      await assertFails(updateDoc(doc(as('owner1'), 'users/bob'), { pendingPhotoPath: 'photos/bob/9.jpg' }));
+    });
+    it('denies approving a photo but leaving it pending, where a later reject would delete the approved file', async () => {
+      await seed({ pendingPhotoPath: 'photos/bob/2.jpg' });
+      await assertFails(updateDoc(doc(as('exec1'), 'users/bob'), { photoPath: 'photos/bob/2.jpg' }));
+    });
+    it('an exec cannot approve their own photo', async () => {
+      await seedDoc('users/exec1', { pendingPhotoPath: 'photos/exec1/1.jpg' });
+      await assertFails(updateDoc(doc(as('exec1'), 'users/exec1'), { photoPath: 'photos/exec1/1.jpg', pendingPhotoPath: null }));
+      await assertSucceeds(updateDoc(doc(as('exec2'), 'users/exec1'), { photoPath: 'photos/exec1/1.jpg', pendingPhotoPath: null }));
+    });
   });
-  it('exec can demote another exec', async () => {
-    await assertSucceeds(updateDoc(doc(as('exec1'), 'users/exec2'), { role: 'member' }));
+  describe('roles', () => {
+    const setRole = (by: string, uid: string, role: string) => updateDoc(doc(as(by), `users/${uid}`), { role });
+    it.each([
+      ['exec1', 'alice', 'exec'],
+      ['owner1', 'alice', 'exec'],
+      ['owner1', 'exec1', 'member'],
+    ])('%s can change %s to %s', async (by, uid, role) => {
+      await assertSucceeds(setRole(by, uid, role));
+    });
+    it.each([
+      ['exec1', 'exec2', 'member'],
+      ['exec1', 'owner1', 'member'],
+      ['exec1', 'owner1', 'exec'],
+      ['owner1', 'owner2', 'exec'],
+      ['owner1', 'owner2', 'member'],
+      ['exec1', 'exec1', 'member'],
+      ['exec1', 'exec1', 'owner'],
+      ['owner1', 'owner1', 'exec'],
+      ['alice', 'alice', 'owner'],
+      ['alice', 'exec1', 'member'],
+      // The owner is set by hand only.
+      ['exec1', 'alice', 'owner'],
+      ['owner1', 'alice', 'owner'],
+      ['owner1', 'exec1', 'owner'],
+    ])('%s cannot change %s to %s', async (by, uid, role) => {
+      await assertFails(setRole(by, uid, role));
+    });
+    it('an exec can still review an owner photo without touching the role', async () => {
+      await seedDoc('users/owner1', { pendingPhotoPath: 'photos/owner1/1.jpg' });
+      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/owner1'), { photoPath: 'photos/owner1/1.jpg', pendingPhotoPath: null }));
+    });
+    it('nobody can delete a user doc', async () => {
+      await assertFails(deleteDoc(doc(as('owner1'), 'users/alice')));
+      await assertFails(deleteDoc(doc(as('exec1'), 'users/alice')));
+    });
+  });
+  describe('the name is locked once a photo is approved', () => {
+    beforeEach(() => seedDoc('users/alice', { photoPath: 'photos/alice/1.jpg' }));
+    it('the member cannot rename themselves', async () => {
+      await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { name: 'Bob', searchName: 'bob' }));
+      await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { searchName: 'bob' }));
+      await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { name: 'Bob', searchName: 'bob', pendingPhotoPath: 'photos/alice/2.jpg' }));
+    });
+    it('the member can still send a new photo', async () => {
+      await assertSucceeds(updateDoc(doc(as('alice'), 'users/alice'), { pendingPhotoPath: 'photos/alice/2.jpg' }));
+    });
+    it('an exec or owner can correct it', async () => {
+      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/alice'), { name: 'Alicia', searchName: 'alicia' }));
+      await assertSucceeds(updateDoc(doc(as('owner1'), 'users/alice'), { name: 'Alice', searchName: 'alice' }));
+    });
+  });
+  it('renaming needs a matching searchName', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { name: 'Al' }));
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { searchName: 'al' }));
+    await assertFails(updateDoc(doc(as('exec1'), 'users/alice'), { name: 'Al', searchName: 'bob' }));
+  });
+  it('an old doc whose searchName does not match can still get a photo reviewed', async () => {
+    await seedDoc('users/bob', { searchName: 'BOBBY', pendingPhotoPath: 'photos/bob/1.jpg' });
+    await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { photoPath: 'photos/bob/1.jpg', pendingPhotoPath: null }));
   });
   it('exec cannot change own role', async () => {
     await assertFails(updateDoc(doc(as('exec1'), 'users/exec1'), { role: 'member' }));
@@ -150,9 +255,9 @@ describe('user names must be non-empty strings of at most 100 characters', () =>
     await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ name: long })));
     await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ searchName: ['carol'] })));
   });
-  // Rules' lower() only lowercases ASCII, unlike JS toLowerCase(), so searchName is deliberately not
-  // required to equal name.lower(). These names must always be accepted with the client's searchName.
-  it.each(['José Álvarez', 'Ørsted', 'İstanbul', 'Straße', 'ÇAĞLAR Ünal', 'Łukasz', 'ΣΊΣΥΦΟΣ', '李明'])(
+  // Rules' lower() only lowercases ASCII, unlike JS toLowerCase(), so the rule compares the ASCII letters only.
+  // These names must always be accepted with the client's searchName.
+  it.each(['José Álvarez', 'Ørsted', 'İstanbul', 'Straße', 'ÇAĞLAR Ünal', 'Łukasz', 'ΣΊΣΥΦΟΣ', '李明', '\u212Aelvin'])(
     'allows a sign-up with the accented name %s',
     async (name) => {
       await assertSucceeds(setDoc(doc(as('carol'), 'users/carol'), newUser({ name, searchName: name.toLowerCase() })));
@@ -194,70 +299,141 @@ describe('users read', () => {
 
 describe('memberships', () => {
   const m = (uid: string, over: Record<string, unknown> = {}) => ({
-    uid, year: '2026-27', method: 'cash', markedBy: 'exec1', paidAt: serverTimestamp(), ...over,
+    uid, year: YEAR, method: 'cash', markedBy: 'exec1', markedByName: 'Xia', paidAt: serverTimestamp(), voidedAt: null, voidedBy: null, ...over,
   });
   it('member cannot create own membership', async () => {
-    await assertFails(setDoc(doc(as('carol'), 'memberships/2026-27_carol'), m('carol', { markedBy: 'carol' })));
+    await assertFails(setDoc(doc(as('carol'), `memberships/${YEAR}_carol`), m('carol', { markedBy: 'carol' })));
   });
   it('member cannot update or delete membership', async () => {
-    await assertFails(updateDoc(doc(as('alice'), 'memberships/2026-27_alice'), { method: 'etransfer' }));
-    await assertFails(deleteDoc(doc(as('alice'), 'memberships/2026-27_alice')));
+    await assertFails(updateDoc(doc(as('alice'), `memberships/${YEAR}_alice`), { method: 'etransfer' }));
+    await assertFails(deleteDoc(doc(as('alice'), `memberships/${YEAR}_alice`)));
   });
   it('exec can create cash and etransfer', async () => {
-    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol')));
-    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2026-27_dave'), m('dave', { method: 'etransfer' })));
+    await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol')));
+    await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${YEAR}_dave`), m('dave', { method: 'etransfer' })));
   });
   it('exec can create imported when markedBy is their own uid', async () => {
-    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { method: 'imported' })));
+    await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported' })));
   });
   it('exec cannot create imported with null or another exec as markedBy', async () => {
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { method: 'imported', markedBy: null })));
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { method: 'imported', markedBy: 'exec2' })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', markedBy: null })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', markedBy: 'exec2' })));
   });
   it('member cannot create an imported membership', async () => {
-    await assertFails(setDoc(doc(as('carol'), 'memberships/2026-27_carol'), m('carol', { method: 'imported', markedBy: 'carol' })));
+    await assertFails(setDoc(doc(as('carol'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', markedBy: 'carol' })));
   });
   it('exec must set markedBy to own uid', async () => {
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { markedBy: 'exec2' })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { markedBy: 'exec2' })));
   });
   it('doc id must equal year_uid', async () => {
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_wrong'), m('carol')));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_wrong`), m('carol')));
   });
-  it('exec can create a membership for the next year pair, including the century wrap', async () => {
-    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2027-28_carol'), m('carol', { year: '2027-28' })));
-    await assertSucceeds(setDoc(doc(as('exec1'), 'memberships/2099-00_carol'), m('carol', { year: '2099-00' })));
+  it('accepts a year starting this calendar year or last', async () => {
+    for (const year of [startingIn(-1), startingIn(0)]) {
+      await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${year}_carol`), m('carol', { year })));
+    }
   });
-  it.each(['2026-28', '2026-26', '26-27', '2026-2027', '2026', 'abcd-ef', '2026-27 ', ''])(
+  it('denies any other year, as a wrong device clock would give', async () => {
+    for (const year of [startingIn(-2), startingIn(1), startingIn(10), '2099-00', '1999-00']) {
+      await assertFails(setDoc(doc(as('exec1'), `memberships/${year}_carol`), m('carol', { year })));
+    }
+  });
+  const start = YEAR.slice(0, 4);
+  it.each([`${start}-${start.slice(2)}`, `${start}-99`, YEAR.slice(2), `${start}-${Number(start) + 1}`, start, 'abcd-ef', `${YEAR} `, ''])(
     'denies the invalid year %p',
     async (year) => {
       await assertFails(setDoc(doc(as('exec1'), `memberships/${year}_carol`), m('carol', { year })));
     },
   );
   it('denies a non-string year or uid', async () => {
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { year: 2026 })));
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { uid: 42 })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { year: 2026 })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { uid: 42 })));
   });
   it('denies extra or missing fields', async () => {
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { extra: true })));
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { note: 'free' })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { extra: true })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { note: 'free' })));
     const { paidAt: _p, ...noPaidAt } = m('carol');
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), noPaidAt));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), noPaidAt));
     const { markedBy: _b, ...noMarkedBy } = m('carol');
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), noMarkedBy));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), noMarkedBy));
+  });
+  it('denies a new payment with bad void fields or a bad name for who marked it', async () => {
+    const bad = [
+      { voidedAt: serverTimestamp(), voidedBy: 'exec1' }, { voidedAt: serverTimestamp() }, { voidedBy: 'exec1' },
+      { markedByName: '' }, { markedByName: 5 }, { markedByName: 'x'.repeat(101) },
+    ];
+    for (const over of bad) await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', over)));
+    for (const key of ['voidedAt', 'voidedBy', 'markedByName']) {
+      const data: Record<string, unknown> = m('carol');
+      delete data[key];
+      await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), data));
+    }
+  });
+  it('allows a payment without the name of who marked it', async () => {
+    await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { markedByName: null })));
+  });
+  it('an owner can record a payment', async () => {
+    await assertSucceeds(setDoc(doc(as('owner1'), `memberships/${YEAR}_carol`), m('carol', { markedBy: 'owner1' })));
   });
   it('denies a paidAt that is not the server time', async () => {
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('carol', { paidAt: new Date('2020-01-01') })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { paidAt: new Date('2020-01-01') })));
   });
   it('denies a uid that does not match the doc id', async () => {
-    await assertFails(setDoc(doc(as('exec1'), 'memberships/2026-27_carol'), m('dave')));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('dave')));
   });
-  it('exec cannot update or delete memberships', async () => {
-    await assertFails(updateDoc(doc(as('exec1'), 'memberships/2026-27_alice'), { method: 'etransfer' }));
-    await assertFails(deleteDoc(doc(as('exec1'), 'memberships/2026-27_alice')));
+  describe('undoing a payment', () => {
+    const alicePaid = `memberships/${YEAR}_alice`; // seeded without the void fields, like an old payment
+    const voidIt = (by: string, over: Record<string, unknown> = {}) =>
+      updateDoc(doc(as(by), alicePaid), { voidedAt: serverTimestamp(), voidedBy: by, ...over });
+
+    it('an exec or owner can void a payment', async () => {
+      await assertSucceeds(voidIt('exec2'));
+      await assertSucceeds(updateDoc(doc(as('owner1'), `memberships/${YEAR}_bob`), { voidedAt: serverTimestamp(), voidedBy: 'owner1' }));
+    });
+    it('a member cannot, not even their own', async () => {
+      await assertFails(voidIt('alice'));
+      await assertFails(voidIt('bob'));
+    });
+    it('denies the wrong voidedBy or a made-up time', async () => {
+      await assertFails(voidIt('exec1', { voidedBy: 'exec2' }));
+      await assertFails(voidIt('exec1', { voidedBy: null }));
+      await assertFails(voidIt('exec1', { voidedAt: new Date('2026-01-01') }));
+      await assertFails(updateDoc(doc(as('exec1'), alicePaid), { voidedBy: 'exec1' }));
+    });
+    it.each([{ method: 'etransfer' }, { paidAt: serverTimestamp() }, { markedBy: 'exec2' }, { uid: 'bob' }, { note: 'x' }])(
+      'denies changing %p at the same time',
+      async (over) => {
+        await assertFails(voidIt('exec1', over));
+      },
+    );
+    it('a live payment cannot be replaced', async () => {
+      await assertFails(setDoc(doc(as('exec1'), alicePaid), m('alice', { method: 'etransfer' })));
+    });
+
+    describe('once voided', () => {
+      beforeEach(() => seedDoc(alicePaid, { voidedAt: new Date('2026-10-01'), voidedBy: 'exec1' }));
+      it('a new payment can replace it', async () => {
+        await assertSucceeds(setDoc(doc(as('exec2'), alicePaid), m('alice', { markedBy: 'exec2', method: 'etransfer' })));
+      });
+      it('the new payment is checked like any other', async () => {
+        await assertFails(setDoc(doc(as('exec2'), alicePaid), m('alice', { markedBy: 'exec1' })));
+        await assertFails(setDoc(doc(as('exec1'), alicePaid), m('alice', { paidAt: new Date('2026-01-01') })));
+        await assertFails(setDoc(doc(as('exec1'), alicePaid), m('bob')));
+        await assertFails(setDoc(doc(as('alice'), alicePaid), m('alice', { markedBy: 'alice' })));
+      });
+      it('it cannot be un-voided or voided again', async () => {
+        await assertFails(updateDoc(doc(as('exec1'), alicePaid), { voidedAt: null, voidedBy: null }));
+        await assertFails(voidIt('exec2'));
+      });
+    });
+  });
+  it('exec cannot edit or delete memberships', async () => {
+    await assertFails(updateDoc(doc(as('exec1'), `memberships/${YEAR}_alice`), { method: 'etransfer' }));
+    await assertFails(deleteDoc(doc(as('exec1'), `memberships/${YEAR}_alice`)));
   });
   it('member reads own membership only', async () => {
-    await assertSucceeds(getDoc(doc(as('alice'), 'memberships/2026-27_alice')));
-    await assertFails(getDoc(doc(as('alice'), 'memberships/2026-27_bob')));
+    await assertSucceeds(getDoc(doc(as('alice'), `memberships/${YEAR}_alice`)));
+    await assertFails(getDoc(doc(as('alice'), `memberships/${YEAR}_bob`)));
     await assertSucceeds(getDocs(query(collection(as('alice'), 'memberships'), where('uid', '==', 'alice'))));
     await assertFails(getDocs(collection(as('alice'), 'memberships')));
   });
@@ -267,32 +443,153 @@ describe('memberships', () => {
 });
 
 describe('importedMembers', () => {
-  it('exec read and write', async () => {
+  const entry = (over: Record<string, unknown> = {}) => ({ name: 'C', email: 'c@d.com', year: YEAR, claimedBy: null, importedBy: 'exec1', ...over });
+  const create = (by: string, over: Record<string, unknown> = {}, id = 'c@d.com') => setDoc(doc(as(by), `importedMembers/${id}`), entry(over));
+
+  it('exec and owner read and add', async () => {
     await assertSucceeds(getDoc(doc(as('exec1'), 'importedMembers/a@b.com')));
-    await assertSucceeds(setDoc(doc(as('exec1'), 'importedMembers/c@d.com'), { name: 'C', email: 'c@d.com', year: '2026-27', claimedBy: null }));
+    await assertSucceeds(getDocs(collection(as('owner1'), 'importedMembers')));
+    await assertSucceeds(create('exec1'));
+    await assertSucceeds(create('owner1', { importedBy: 'owner1', email: 'o@d.com' }, 'o@d.com'));
   });
   it('member denied', async () => {
     await assertFails(getDoc(doc(as('alice'), 'importedMembers/a@b.com')));
-    await assertFails(setDoc(doc(as('alice'), 'importedMembers/c@d.com'), { name: 'C' }));
-    await assertFails(updateDoc(doc(as('alice'), 'importedMembers/a@b.com'), { claimedBy: 'alice' }));
+    await assertFails(create('alice', { importedBy: 'alice' }));
+    await assertFails(updateDoc(doc(as('alice'), 'importedMembers/a@b.com'), { claimedBy: 'alice', importedBy: 'alice' }));
+    await assertFails(deleteDoc(doc(as('alice'), 'importedMembers/a@b.com')));
+  });
+  it.each([
+    { importedBy: 'exec2' }, { importedBy: null }, { claimedBy: 'alice' }, { email: 'other@d.com' }, { name: 5 }, { year: 'soon' },
+    { year: '2099-00' }, { extra: 1 }, { previousYears: {} },
+  ])('denies adding an entry with %p', async (over) => {
+    await assertFails(create('exec1', over));
+  });
+  it("next season's list can be loaded early, but no later one", async () => {
+    await assertSucceeds(create('exec1', { year: startingIn(1) }));
+    await assertFails(create('exec1', { year: startingIn(2), email: 'e@d.com' }, 'e@d.com'));
+    await assertFails(create('exec1', { year: startingIn(-2), email: 'e@d.com' }, 'e@d.com'));
+  });
+  it('denies an entry with a field missing, or an email a sign-in could never match', async () => {
+    const { importedBy: _i, ...noImporter } = entry();
+    await assertFails(setDoc(doc(as('exec1'), 'importedMembers/c@d.com'), noImporter));
+    await assertFails(create('exec1', { email: 'C@d.com' }, 'C@d.com'));
+  });
+
+  describe('matching an entry to a member', () => {
+    const ref = (by: string) => doc(as(by), 'importedMembers/a@b.com');
+    it('an exec can match a free entry, and free it again', async () => {
+      await assertSucceeds(updateDoc(ref('exec2'), { claimedBy: 'alice', importedBy: 'exec2' }));
+      await assertSucceeds(updateDoc(ref('exec1'), { claimedBy: null, importedBy: 'exec1' }));
+    });
+    it('but not move it from one member to another, or change anything else with it', async () => {
+      await assertFails(updateDoc(ref('exec1'), { claimedBy: 'alice', importedBy: 'exec1', name: 'Alice' }));
+      await assertFails(updateDoc(ref('exec1'), { claimedBy: 7, importedBy: 'exec1' }));
+      await assertFails(updateDoc(ref('exec1'), { claimedBy: 'alice', importedBy: 'exec2' }));
+      await seedDoc('importedMembers/a@b.com', { claimedBy: 'alice' });
+      await assertFails(updateDoc(ref('exec1'), { claimedBy: 'bob', importedBy: 'exec1' }));
+      await assertSucceeds(updateDoc(ref('exec1'), { claimedBy: 'alice', importedBy: 'exec1' })); // same member again
+    });
+  });
+
+  describe('renewing an entry from an earlier year', () => {
+    const old = { name: 'C', email: 'c@d.com', year: '2000-01', claimedBy: 'alice' };
+    const previousYears = { '2000-01': { name: 'C', claimedBy: 'alice' } };
+    beforeEach(() => seedDoc('importedMembers/c@d.com', old));
+    it('is allowed when the old year is kept', async () => {
+      await assertSucceeds(create('exec1', { previousYears }));
+    });
+    it('can stay with the same member', async () => {
+      await assertSucceeds(create('exec1', { previousYears, claimedBy: 'alice' }));
+    });
+    it('is denied when the old year is lost, or it goes to someone else', async () => {
+      await assertFails(create('exec1'));
+      await assertFails(create('exec1', { previousYears: {} }));
+      await assertFails(create('exec1', { previousYears, claimedBy: 'bob' }));
+      await assertFails(create('exec1', { previousYears, importedBy: 'exec2' }));
+    });
+    it("this year's entry cannot be overwritten", async () => {
+      await seedDoc('importedMembers/c@d.com', { ...old, year: YEAR });
+      await assertFails(create('exec1', { previousYears }));
+    });
+  });
+
+  it('only an owner can delete an entry', async () => {
+    await assertFails(deleteDoc(doc(as('exec1'), 'importedMembers/a@b.com')));
+    await assertSucceeds(deleteDoc(doc(as('owner1'), 'importedMembers/a@b.com')));
   });
 });
 
-describe('events and checkins', () => {
-  it('exec read and write', async () => {
-    const db = as('exec1');
-    await assertSucceeds(getDoc(doc(db, 'events/e1')));
-    await assertSucceeds(updateDoc(doc(db, 'events/e1'), { nonMemberCount: 3 }));
-    await assertSucceeds(getDoc(doc(db, 'events/e1/checkins/alice')));
-    await assertSucceeds(setDoc(doc(db, 'events/e1/checkins/bob'), { uid: 'bob', name: 'bob', scannedAt: new Date(), scannedBy: 'exec1' }));
+describe('events', () => {
+  const event = (over: Record<string, unknown> = {}) => ({ name: 'Gala', date: '2026-11-05', createdBy: 'exec1', nonMemberCount: 0, ...over });
+  const create = (by: string, over: Record<string, unknown> = {}) => setDoc(doc(as(by), 'events/new'), event(over));
+
+  it('exec and owner read and create', async () => {
+    await assertSucceeds(getDoc(doc(as('exec1'), 'events/e1')));
+    await assertSucceeds(create('exec1'));
+    await assertSucceeds(setDoc(doc(as('owner1'), 'events/o'), event({ createdBy: 'owner1', name: 'x'.repeat(120) })));
   });
-  it('member cannot read or write events or attendance', async () => {
-    const db = as('alice');
-    await assertFails(getDoc(doc(db, 'events/e1')));
-    await assertFails(getDoc(doc(db, 'events/e1/checkins/alice')));
-    await assertFails(getDocs(collection(db, 'events/e1/checkins')));
-    await assertFails(setDoc(doc(db, 'events/e1/checkins/alice'), { uid: 'alice' }));
-    await assertFails(updateDoc(doc(db, 'events/e1'), { nonMemberCount: 3 }));
+  it('member cannot read or write', async () => {
+    await assertFails(getDoc(doc(as('alice'), 'events/e1')));
+    await assertFails(create('alice', { createdBy: 'alice' }));
+    await assertFails(updateDoc(doc(as('alice'), 'events/e1'), { nonMemberCount: 3 }));
+    await assertFails(deleteDoc(doc(as('alice'), 'events/e1')));
+  });
+  it.each([
+    { name: '' }, { name: '   ' }, { name: 'x'.repeat(121) }, { name: 5 }, { date: '5 Nov 2026' }, { date: '2026-11-5' }, { date: new Date() },
+    { createdBy: 'exec2' }, { nonMemberCount: -1 }, { nonMemberCount: 1.5 }, { nonMemberCount: '0' }, { extra: true },
+  ])('denies creating an event with %p', async (over) => {
+    await assertFails(create('exec1', over));
+  });
+  it('denies creating an event with a field missing', async () => {
+    const { nonMemberCount: _n, ...rest } = event();
+    await assertFails(setDoc(doc(as('exec1'), 'events/new'), rest));
+  });
+  it('an exec can change the headcount, name and date, but not below 0 or to junk', async () => {
+    const ref = doc(as('exec2'), 'events/e1');
+    await assertSucceeds(updateDoc(ref, { nonMemberCount: 3 }));
+    await assertSucceeds(updateDoc(ref, { name: 'Late night', date: '2026-10-02' }));
+    await assertFails(updateDoc(ref, { nonMemberCount: -1 }));
+    await assertFails(updateDoc(ref, { nonMemberCount: 'many' }));
+    await assertFails(updateDoc(ref, { name: '' }));
+    await assertFails(updateDoc(ref, { date: 'tomorrow' }));
+    await assertFails(updateDoc(ref, { createdBy: 'exec2' }));
+    await assertFails(updateDoc(ref, { extra: 1 }));
+  });
+  it('only an owner can delete an event', async () => {
+    await assertFails(deleteDoc(doc(as('exec1'), 'events/e1')));
+    await assertSucceeds(deleteDoc(doc(as('owner1'), 'events/e1')));
+  });
+});
+
+describe('check-ins', () => {
+  const checkin = (over: Record<string, unknown> = {}) => ({ uid: 'bob', name: 'bob', scannedAt: serverTimestamp(), scannedBy: 'exec1', ...over });
+  const create = (by: string, over: Record<string, unknown> = {}, path = 'events/e1/checkins/bob') => setDoc(doc(as(by), path), checkin(over));
+
+  it('exec and owner read and record', async () => {
+    await assertSucceeds(getDoc(doc(as('exec1'), 'events/e1/checkins/alice')));
+    await assertSucceeds(create('exec1'));
+    await assertSucceeds(setDoc(doc(as('owner1'), 'events/e1/checkins/carol'), checkin({ uid: 'carol', scannedBy: 'owner1' })));
+  });
+  it('member cannot read or write attendance, their own included', async () => {
+    await assertFails(getDoc(doc(as('alice'), 'events/e1/checkins/alice')));
+    await assertFails(getDocs(collection(as('alice'), 'events/e1/checkins')));
+    await assertFails(create('bob', { scannedBy: 'bob' }));
+  });
+  it.each([
+    { scannedBy: 'exec2' }, { scannedBy: '' }, { scannedAt: new Date('2026-10-01') }, { uid: 'alice' }, { name: null }, { name: '' }, { extra: 1 },
+  ])('denies a check-in with %p', async (over) => {
+    await assertFails(create('exec1', over));
+  });
+  it('denies a check-in for an event that does not exist', async () => {
+    await assertFails(create('exec1', {}, 'events/nope/checkins/bob'));
+  });
+  it('nobody can change one, and only an owner can delete one', async () => {
+    const path = 'events/e1/checkins/alice';
+    await assertFails(updateDoc(doc(as('exec1'), path), { scannedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(as('exec1'), path), checkin({ uid: 'alice' })));
+    await assertFails(updateDoc(doc(as('owner1'), path), { name: 'x' }));
+    await assertFails(deleteDoc(doc(as('exec1'), path)));
+    await assertSucceeds(deleteDoc(doc(as('owner1'), path)));
   });
 });
 
@@ -312,11 +609,25 @@ describe('partners', () => {
   it('unauthenticated cannot read', async () => {
     await assertFails(getDoc(doc(anon(), 'partners/p1')));
   });
-  it('exec reads all and writes', async () => {
-    await assertSucceeds(getDocs(collection(as('exec1'), 'partners')));
-    await assertSucceeds(updateDoc(doc(as('exec1'), 'partners/p2'), { hidden: false }));
-    await assertSucceeds(setDoc(doc(as('exec1'), 'partners/p3'), { name: 'x', hidden: false }));
-    await assertSucceeds(deleteDoc(doc(as('exec1'), 'partners/p1')));
+  const partner = (over: Record<string, unknown> = {}) => ({
+    name: 'Gym', discount: '5%', category: 'Fitness', address: '1 Main St', url: 'https://gym.ca', hidden: false, sortOrder: 0, ...over,
+  });
+  it.each(['exec1', 'owner1'])('%s reads all and writes', async (uid) => {
+    await assertSucceeds(getDocs(collection(as(uid), 'partners')));
+    await assertSucceeds(updateDoc(doc(as(uid), 'partners/p2'), { hidden: false }));
+    await assertSucceeds(setDoc(doc(as(uid), 'partners/p3'), partner()));
+    await assertSucceeds(setDoc(doc(as(uid), 'partners/p4'), partner({ address: null, url: null })));
+    await assertSucceeds(deleteDoc(doc(as(uid), 'partners/p1')));
+  });
+  it.each([
+    { name: '' }, { name: 5 }, { discount: null }, { category: '' }, { address: 5 }, { url: 'javascript:alert(1)' }, { url: 'gym.ca' },
+    { hidden: 'no' }, { sortOrder: '1' }, { extra: 1 },
+  ])('denies a partner with %p, new or edited', async (over) => {
+    await assertFails(setDoc(doc(as('exec1'), 'partners/p3'), partner(over)));
+    await assertFails(updateDoc(doc(as('exec1'), 'partners/p1'), over));
+  });
+  it('denies a partner with a field missing', async () => {
+    await assertFails(setDoc(doc(as('exec1'), 'partners/p3'), { name: 'x', hidden: false }));
   });
 });
 

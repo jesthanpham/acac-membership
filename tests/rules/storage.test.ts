@@ -19,6 +19,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users/alice'), memberUser('alice'));
     await setDoc(doc(db, 'users/bob'), memberUser('bob'));
     await setDoc(doc(db, 'users/exec1'), memberUser('exec1', { role: 'exec' }));
+    await setDoc(doc(db, 'users/owner1'), memberUser('owner1', { role: 'owner' }));
     await uploadBytes(ref(ctx.storage(), 'photos/alice/seed.jpg'), new Uint8Array([1, 2, 3]), { contentType: 'image/jpeg' });
   });
 });
@@ -28,13 +29,13 @@ const bytes = (n: number) => new Uint8Array(n);
 const jpeg = { contentType: 'image/jpeg' };
 
 describe('photos write', () => {
-  it('owner can upload small jpeg', async () => {
+  it('the member can upload small jpeg', async () => {
     await assertSucceeds(uploadBytes(ref(st('alice'), 'photos/alice/1.jpg'), bytes(1000), jpeg));
   });
-  it('owner cannot overwrite an existing object', async () => {
+  it('the member cannot overwrite an existing object', async () => {
     await assertFails(uploadBytes(ref(st('alice'), 'photos/alice/seed.jpg'), bytes(1000), jpeg));
   });
-  it('owner cannot delete an existing object', async () => {
+  it('the member cannot delete an existing object', async () => {
     await assertFails(deleteObject(ref(st('alice'), 'photos/alice/seed.jpg')));
   });
   it("cannot write another user's path", async () => {
@@ -59,16 +60,33 @@ describe('photos write', () => {
 });
 
 describe('photos read', () => {
-  it('owner reads', async () => {
+  it('the member reads', async () => {
     await assertSucceeds(getBytes(ref(st('alice'), 'photos/alice/seed.jpg')));
   });
-  it('exec reads', async () => {
+  it('exec and owner read', async () => {
     await assertSucceeds(getBytes(ref(st('exec1'), 'photos/alice/seed.jpg')));
+    await assertSucceeds(getBytes(ref(st('owner1'), 'photos/alice/seed.jpg')));
   });
   it('other member denied', async () => {
     await assertFails(getBytes(ref(st('bob'), 'photos/alice/seed.jpg')));
   });
   it('unauthenticated denied', async () => {
     await assertFails(getBytes(ref(env.unauthenticatedContext().storage(), 'photos/alice/seed.jpg')));
+  });
+});
+
+describe('photos delete', () => {
+  it.each(['exec1', 'owner1'])('%s can delete a member photo', async (uid) => {
+    await assertSucceeds(deleteObject(ref(st(uid), 'photos/alice/seed.jpg')));
+  });
+  it('other members and signed-out visitors cannot', async () => {
+    await assertFails(deleteObject(ref(st('bob'), 'photos/alice/seed.jpg')));
+    await assertFails(deleteObject(ref(env.unauthenticatedContext().storage(), 'photos/alice/seed.jpg')));
+  });
+  it('an exec still cannot replace a member photo', async () => {
+    await assertFails(uploadBytes(ref(st('exec1'), 'photos/alice/seed.jpg'), bytes(1000), jpeg));
+  });
+  it('an exec cannot delete outside photos/', async () => {
+    await assertFails(deleteObject(ref(st('exec1'), 'misc/x.jpg')));
   });
 });

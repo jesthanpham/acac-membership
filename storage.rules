@@ -2,16 +2,21 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /photos/{uid}/{file} {
-      allow read: if request.auth != null && (
-        request.auth.uid == uid
-        || firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'exec');
+      function isExec() {
+        return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['exec', 'owner'];
+      }
 
-      // create only: approved photos can never be overwritten or deleted by the owner
+      allow read: if request.auth != null && (request.auth.uid == uid || isExec());
+
+      // Create only: nobody can overwrite a photo, so an approved one can't be swapped for another.
       allow create: if request.auth != null
         && resource == null
         && request.auth.uid == uid
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType == 'image/jpeg';
+
+      // Execs remove rejected and old photos. Members can't delete, not even their own.
+      allow delete: if request.auth != null && isExec();
     }
   }
 }

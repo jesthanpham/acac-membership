@@ -8,7 +8,7 @@ jest.mock('../../src/firebase', () => ({
   },
   functions: {},
 }));
-import { addNonMember, checkIn, createEvent } from '../../src/data/events';
+import { addNonMember, checkIn, checkInAtDoor, createEvent } from '../../src/data/events';
 import { membershipYear } from '../../src/domain/membershipYear';
 
 let env: RulesTestEnvironment;
@@ -81,11 +81,35 @@ describe('events data against the rules', () => {
     expect(await checkins(id)).toBe(1);
   });
 
+  it('scans of the same card at the same moment never end in an error', async () => {
+    for (let i = 0; i < 10; i++) {
+      const id = await createEvent('E', '2026-09-10', 'exec1');
+      const outcomes = (await Promise.all([1, 2, 3].map(() => checkIn(id, 'alice', 'exec1')))).map((r) => r.outcome);
+      expect(outcomes.sort()).toEqual(['duplicate', 'duplicate', 'member']);
+    }
+  }, 30_000);
+
   it('pending and expired members are not-member and nothing is written', async () => {
     const id = await createEvent('E', '2026-09-10', 'exec1');
     expect((await checkIn(id, 'bob', 'exec1')).outcome).toBe('not-member');
     expect((await checkIn(id, 'carol', 'exec1')).outcome).toBe('not-member');
     expect(await checkins(id)).toBe(0);
+  });
+
+  it('a paid member with no approved photo is checked in and flagged; a voided payment is not paid', async () => {
+    const id = await createEvent('E', '2026-09-10', 'exec1');
+    expect((await checkInAtDoor(id, 'alice', 'exec1')).outcome).toBe('member-no-photo');
+    expect(await checkins(id)).toBe(1);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `memberships/${year}_bob`), { uid: 'bob', year, method: 'cash', markedBy: 'exec1', paidAt: Timestamp.now(), voidedAt: Timestamp.now(), voidedBy: 'exec1' });
+    });
+    expect((await checkInAtDoor(id, 'bob', 'exec1')).outcome).toBe('not-member');
+    expect(await checkins(id)).toBe(1);
+  });
+
+  it('a check-in for a missing event throws and writes nothing', async () => {
+    await expect(checkIn('nope', 'alice', 'exec1')).rejects.toThrow('This event no longer exists');
+    expect(await checkins('nope')).toBe(0);
   });
 
   it('an unknown member throws', async () => {
@@ -100,5 +124,8 @@ describe('events data against the rules', () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       expect((await getDoc(doc(ctx.firestore(), `events/${id}`))).data()!.nonMemberCount).toBe(2);
     });
+    expect(await addNonMember(id, -1)).toBe(1);
+    expect(await addNonMember(id, -1)).toBe(0);
+    expect(await addNonMember(id, -1)).toBe(0);
   });
 });
