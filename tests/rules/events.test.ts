@@ -8,7 +8,7 @@ jest.mock('../../src/firebase', () => ({
   },
   functions: {},
 }));
-import { addNonMember, checkIn, checkInAtDoor, createEvent } from '../../src/data/events';
+import { addNonMember, checkInAtDoor, createEvent } from '../../src/data/events';
 import { membershipYear } from '../../src/domain/membershipYear';
 
 let env: RulesTestEnvironment;
@@ -25,7 +25,7 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'users/exec1'), memberUser('exec1', { role: 'exec' }));
-    await setDoc(doc(db, 'users/alice'), memberUser('alice', { name: 'Alice Wu' }));
+    await setDoc(doc(db, 'users/alice'), memberUser('alice', { name: 'Alice Wu', photoPath: 'photos/alice/1.jpg' }));
     await setDoc(doc(db, 'users/bob'), memberUser('bob', { name: 'Bob' }));
     await setDoc(doc(db, 'users/carol'), memberUser('carol', { name: 'Carol' }));
     await setDoc(doc(db, `memberships/${year}_alice`), { uid: 'alice', year, method: 'cash', markedBy: 'exec1', paidAt: Timestamp.now() });
@@ -52,9 +52,9 @@ describe('events data against the rules', () => {
     });
   });
 
-  it('checkIn of an active member writes the check-in', async () => {
+  it('checkInAtDoor of an active member writes the check-in', async () => {
     const id = await createEvent('E', '2026-09-10', 'exec1');
-    const res = await checkIn(id, 'alice', 'exec1');
+    const res = await checkInAtDoor(id, 'alice', 'exec1');
     expect(res.outcome).toBe('member');
     expect(res.member).toMatchObject({ uid: 'alice', name: 'Alice Wu' });
     expect(await checkins(id)).toBe(1);
@@ -67,8 +67,8 @@ describe('events data against the rules', () => {
 
   it('a second scan is a duplicate with firstScannedAt and still one doc', async () => {
     const id = await createEvent('E', '2026-09-10', 'exec1');
-    await checkIn(id, 'alice', 'exec1');
-    const res = await checkIn(id, 'alice', 'exec1');
+    await checkInAtDoor(id, 'alice', 'exec1');
+    const res = await checkInAtDoor(id, 'alice', 'exec1');
     expect(res.outcome).toBe('duplicate');
     expect(res.firstScannedAt).toBeInstanceOf(Date);
     expect(await checkins(id)).toBe(1);
@@ -76,7 +76,7 @@ describe('events data against the rules', () => {
 
   it('two concurrent scans give exactly one check-in', async () => {
     const id = await createEvent('E', '2026-09-10', 'exec1');
-    const [a, b] = await Promise.all([checkIn(id, 'alice', 'exec1'), checkIn(id, 'alice', 'exec1')]);
+    const [a, b] = await Promise.all([checkInAtDoor(id, 'alice', 'exec1'), checkInAtDoor(id, 'alice', 'exec1')]);
     expect([a.outcome, b.outcome].sort()).toEqual(['duplicate', 'member']);
     expect(await checkins(id)).toBe(1);
   });
@@ -84,20 +84,23 @@ describe('events data against the rules', () => {
   it('scans of the same card at the same moment never end in an error', async () => {
     for (let i = 0; i < 10; i++) {
       const id = await createEvent('E', '2026-09-10', 'exec1');
-      const outcomes = (await Promise.all([1, 2, 3].map(() => checkIn(id, 'alice', 'exec1')))).map((r) => r.outcome);
+      const outcomes = (await Promise.all([1, 2, 3].map(() => checkInAtDoor(id, 'alice', 'exec1')))).map((r) => r.outcome);
       expect(outcomes.sort()).toEqual(['duplicate', 'duplicate', 'member']);
     }
   }, 30_000);
 
   it('pending and expired members are not-member and nothing is written', async () => {
     const id = await createEvent('E', '2026-09-10', 'exec1');
-    expect((await checkIn(id, 'bob', 'exec1')).outcome).toBe('not-member');
-    expect((await checkIn(id, 'carol', 'exec1')).outcome).toBe('not-member');
+    expect((await checkInAtDoor(id, 'bob', 'exec1')).outcome).toBe('not-member');
+    expect((await checkInAtDoor(id, 'carol', 'exec1')).outcome).toBe('not-member');
     expect(await checkins(id)).toBe(0);
   });
 
   it('a paid member with no approved photo is checked in and flagged; a voided payment is not paid', async () => {
     const id = await createEvent('E', '2026-09-10', 'exec1');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users/alice'), { photoPath: null }, { merge: true });
+    });
     expect((await checkInAtDoor(id, 'alice', 'exec1')).outcome).toBe('member-no-photo');
     expect(await checkins(id)).toBe(1);
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -108,13 +111,13 @@ describe('events data against the rules', () => {
   });
 
   it('a check-in for a missing event throws and writes nothing', async () => {
-    await expect(checkIn('nope', 'alice', 'exec1')).rejects.toThrow('This event no longer exists');
+    await expect(checkInAtDoor('nope', 'alice', 'exec1')).rejects.toThrow('This event no longer exists');
     expect(await checkins('nope')).toBe(0);
   });
 
   it('an unknown member throws', async () => {
     const id = await createEvent('E', '2026-09-10', 'exec1');
-    await expect(checkIn(id, 'ghost', 'exec1')).rejects.toThrow('Unknown member');
+    await expect(checkInAtDoor(id, 'ghost', 'exec1')).rejects.toThrow('Unknown member');
   });
 
   it('addNonMember twice makes the count 2', async () => {

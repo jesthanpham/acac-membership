@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import sharp from 'sharp';
+import { membershipYear } from './lib/membershipYear.mjs';
 
 export const DEMO_PASSWORD = 'acac-demo-7Hq2';
 
@@ -55,7 +56,9 @@ const db = admin.firestore();
 const bucket = admin.storage().bucket();
 const { Timestamp, FieldValue } = admin.firestore;
 
-const YEAR = '2026-27';
+const YEAR = membershipYear(new Date());
+/** The demo event is in January of that year. */
+const EVENT_DAY = `${Number(YEAR.slice(0, 4)) + 1}-01-15`;
 
 async function avatar(initials, colour) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480">
@@ -109,13 +112,13 @@ for (const [i, p] of partners.entries()) {
 }
 
 await db.doc('events/demo-winter-social').set({
-  name: 'Winter Social', date: '2027-01-15', createdBy: 'demoexec', nonMemberCount: 7,
+  name: 'Winter Social', date: EVENT_DAY, createdBy: 'demoexec', nonMemberCount: 7,
 });
 await db.doc('events/demo-winter-social/checkins/meichen').set({
-  uid: 'meichen', name: 'Mei Chen', scannedAt: Timestamp.fromDate(new Date('2027-01-15T23:42:00Z')), scannedBy: 'demoexec',
+  uid: 'meichen', name: 'Mei Chen', scannedAt: Timestamp.fromDate(new Date(`${EVENT_DAY}T23:42:00Z`)), scannedBy: 'demoexec',
 });
 await db.doc('events/demo-winter-social/checkins/demoexec').set({
-  uid: 'demoexec', name: 'Demo Exec', scannedAt: Timestamp.fromDate(new Date('2027-01-15T23:30:00Z')), scannedBy: 'demoexec',
+  uid: 'demoexec', name: 'Demo Exec', scannedAt: Timestamp.fromDate(new Date(`${EVENT_DAY}T23:30:00Z`)), scannedBy: 'demoexec',
 });
 
 await db.doc('importedMembers/alex.lee@example.com').set({

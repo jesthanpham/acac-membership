@@ -1,10 +1,10 @@
-import { resetServerOffset } from '../../domain/serverClock';
+import { setServerOffset } from '../../domain/serverClock';
 import { NOW, resetFake, store, timestamp, transactions } from './fakeFirestore';
-import { importMemberList, importMembers, linkImport, searchImports } from '../imports';
+import { importMemberList, linkImport, searchImports } from '../imports';
 
 jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
 jest.mock('firebase/firestore', () => jest.requireActual('./fakeFirestore').firestore);
-jest.mock('../../firebase', () => ({ db: {}, functions: {}, auth: { currentUser: { uid: 'execSignedIn' } } }));
+jest.mock('../../firebase', () => ({ db: {}, functions: {} }));
 
 const YEAR = '2026-27';
 const opts = { execUid: 'exec1', execName: 'Exec One' };
@@ -14,7 +14,7 @@ const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `n${i}`
 
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
-  resetServerOffset();
+  setServerOffset(0);
   resetFake();
 });
 afterEach(() => jest.useRealTimers());
@@ -41,10 +41,34 @@ describe('importMemberList', () => {
     expect(store.get('importedMembers/a@x.ca')).toEqual(entry({ year }));
   });
   it('can load next season early', async () => {
-    resetFake({ 'importedMembers/a@x.ca': entry() });
-    expect(await importMemberList([al], { ...opts, year: '2027-28' })).toMatchObject({ year: '2027-28', renewed: 1 });
-    expect(store.get('importedMembers/a@x.ca')).toMatchObject({ year: '2027-28' });
+    resetFake({ 'importedMembers/a@x.ca': entry({ claimedBy: 'u1' }), 'users/u1': { name: 'Al', email: 'a@x.ca' } });
+    expect(await importMemberList([al, { name: 'Bo', email: 'b@x.ca' }], { ...opts, year: '2027-28' })).toMatchObject({
+      year: '2027-28', imported: 1, renewed: 1, kept: [],
+    });
+    expect(store.get('importedMembers/a@x.ca')).toMatchObject({ year: '2027-28', claimedBy: null, previousYears: { [YEAR]: { claimedBy: 'u1' } } });
     await expect(importMemberList([al], { ...opts, year: '2027' })).rejects.toThrow('not a membership year');
+  });
+  describe('next season loaded early leaves on this year', () => {
+    const next = { ...opts, year: '2027-28' };
+    it('someone who has not signed up yet, so they can still claim this year', async () => {
+      resetFake({ 'importedMembers/a@x.ca': entry() });
+      const res = await importMemberList([al, { name: 'Bo', email: 'b@x.ca' }], next);
+      expect(res).toMatchObject({ imported: 1, renewed: 0, skipped: 1, failed: [], kept: [{ ...al, why: 'not-signed-up' }] });
+      expect(store.get('importedMembers/a@x.ca')).toEqual(entry());
+      // Once this year is over the same list moves them.
+      jest.setSystemTime(new Date('2027-09-02T16:00:00Z'));
+      expect(await importMemberList([al], next)).toMatchObject({ renewed: 1, kept: [] });
+    });
+    it('someone matched by hand, until next year\'s payment can be recorded with the match', async () => {
+      const matched = entry({ claimedBy: 'u1' });
+      resetFake({ 'importedMembers/a@x.ca': matched, 'users/u1': { name: 'Al', email: 'other@x.ca' } });
+      expect(await importMemberList([al], next)).toMatchObject({ renewed: 0, linked: 0, kept: [{ ...al, why: 'matched' }] });
+      expect(store.get('importedMembers/a@x.ca')).toEqual(matched);
+      jest.setSystemTime(new Date('2027-03-01T16:00:00Z'));
+      expect(await importMemberList([al], next)).toMatchObject({ renewed: 1, linked: 1, kept: [] });
+      expect(store.get('importedMembers/a@x.ca')).toMatchObject({ year: '2027-28', claimedBy: 'u1' });
+      expect(store.get('memberships/2027-28_u1')).toMatchObject({ method: 'imported' });
+    });
   });
   it('refuses to import without knowing who is importing', async () => {
     await expect(importMemberList([al], { execUid: '' })).rejects.toThrow('Sign in again');
@@ -106,18 +130,6 @@ describe('importMemberList', () => {
   });
 });
 
-describe('importMembers', () => {
-  it('records the signed-in exec when none is given', async () => {
-    expect(await importMembers([al], YEAR)).toEqual({ added: 1, renewed: 0, skipped: 0 });
-    expect(store.get('importedMembers/a@x.ca')).toMatchObject({ importedBy: 'execSignedIn' });
-  });
-  it('throws if part of the list failed', async () => {
-    transactions.fail = [null, new Error('offline')];
-    await expect(importMembers(many(150), YEAR)).rejects.toThrow('offline');
-    expect(await importMembers(many(150), YEAR)).toEqual({ added: 50, renewed: 0, skipped: 100 });
-  });
-});
-
 describe('linkImport', () => {
   it('records the payment and claims the entry', async () => {
     resetFake({ 'importedMembers/a@x.ca': entry() });
@@ -139,10 +151,10 @@ describe('linkImport', () => {
   it('puts back an undone payment for the member who holds the entry', async () => {
     resetFake({
       'importedMembers/a@x.ca': entry({ claimedBy: 'u1' }),
-      [`memberships/${YEAR}_u1`]: { uid: 'u1', year: YEAR, method: 'imported', voidedAt: timestamp(NOW), voidedBy: 'e' },
+      [`memberships/${YEAR}_u1`]: { uid: 'u1', year: YEAR, method: 'imported', paidAt: timestamp(NOW), voidedAt: timestamp(NOW), voidedBy: 'e' },
     });
     await linkImport('a@x.ca', 'u1', 'exec1');
-    expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ voidedAt: null, voidedBy: null });
+    expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ voidedAt: null, voidedBy: null, previous: [{ method: 'imported', voidedBy: 'e' }] });
   });
 });
 

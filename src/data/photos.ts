@@ -1,6 +1,6 @@
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { doc } from 'firebase/firestore';
-import { deleteObject, getBlob, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { deleteObject, getBlob, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from '@/firebase';
 import { withTimeout } from '@/domain/timeout';
 import { PHOTO_CHANGED } from './memberships';
@@ -111,11 +111,6 @@ export async function rejectPhoto(uid: string, pendingPath: string): Promise<voi
   await deletePhoto(pendingPath).catch((e) => console.warn('could not delete the rejected photo', e));
 }
 
-/** @deprecated The link works for anyone who has it, signed in or not. Use photoObjectUrl or photoDataUrl. */
-export function photoDownloadUrl(path: string): Promise<string> {
-  return getDownloadURL(ref(storage, path));
-}
-
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -123,13 +118,4 @@ function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error('Could not read the photo'));
     reader.readAsDataURL(blob);
   });
-}
-
-/** Fetch an image and return it as a data URL (for the offline card). Null if anything fails. */
-export async function urlToDataUrl(url: string): Promise<string | null> {
-  try {
-    return await blobToDataUrl(await (await fetch(url)).blob());
-  } catch {
-    return null;
-  }
 }

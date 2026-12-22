@@ -1,3 +1,6 @@
+import { spawnSync } from 'child_process';
+import { resolve } from 'path';
+import { membershipYear } from '../../src/domain/membershipYear';
 import { auth, bucketNamed, db, run, wipe } from './helpers';
 
 jest.setTimeout(120_000);
@@ -19,4 +22,15 @@ test('the demo photos land in the bucket the app is set to read, and every role 
   expect(paths).toHaveLength(4);
   for (const p of paths) expect((await bucketNamed(BUCKET).file(p).exists())[0]).toBe(true);
   expect((await auth.getUserByEmail('demo.owner@example.com')).uid).toBe('demoowner');
+  const year = membershipYear(new Date());
+  expect((await db.doc(`memberships/${year}_meichen`).get()).exists).toBe(true);
+  expect((await db.doc('importedMembers/alex.lee@example.com').get()).data()?.year).toBe(year);
+});
+
+test("the scripts and the app agree on a day's membership year", () => {
+  const days = ['2026-09-01T03:59:59Z', '2026-09-01T04:00:00Z', '2027-01-15T12:00:00Z', '2027-09-02T12:00:00Z', '2099-09-02T12:00:00Z'];
+  const code = `import { membershipYear } from ${JSON.stringify(resolve(__dirname, '../../scripts/lib/membershipYear.mjs'))};
+    console.log(JSON.stringify(${JSON.stringify(days)}.map((d) => membershipYear(new Date(d)))));`;
+  const { stdout } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  expect(JSON.parse(stdout)).toEqual(days.map((d) => membershipYear(new Date(d))));
 });

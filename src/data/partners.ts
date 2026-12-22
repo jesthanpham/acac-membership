@@ -1,9 +1,8 @@
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
 import { db } from '../firebase';
 import type { PartnerDoc } from '../types';
-import { keepListening } from './keepListening';
 import { saveNow } from './saving';
+import { useLive, type Listen } from './useLive';
 
 export type PartnerRow = PartnerDoc & { id: string };
 export type PartnerInput = Omit<PartnerDoc, 'sortOrder' | 'hidden'> & { id?: string; sortOrder?: number; hidden?: boolean };
@@ -21,7 +20,7 @@ export function groupByCategory(rows: PartnerRow[]): { category: string; partner
     .map(([category, partners]) => ({ category, partners }));
 }
 
-/** Only http(s) links are kept; a bare "example.com" gets https:// in front. Empty becomes null. */
+/** Only http(s) links are kept, spelled out in full; a bare "example.com" gets https:// in front. Empty becomes null. */
 export function normalizeUrl(raw: string | null | undefined): string | null {
   const s = (raw ?? '').trim();
   if (!s) return null;
@@ -33,7 +32,8 @@ export function normalizeUrl(raw: string | null | undefined): string | null {
     throw new Error('Enter a valid web address, like example.com.');
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('The link must start with http:// or https://.');
-  return withScheme;
+  // Browsers also read "https:example.com"; the full form is what the rules accept.
+  return u.href;
 }
 
 /** Create (no id) or update (id) a partner; returns the document id. */
@@ -74,35 +74,28 @@ export async function setPartnerHidden(id: string, hidden: boolean): Promise<voi
   await saveNow((tx) => void tx.update(doc(db, 'partners', id), { hidden }));
 }
 
+const NO_PARTNERS: PartnerRow[] = [];
+
+const listenPartners: Listen<PartnerRow[]> = (which, next, fail) => {
+  const col = collection(db, 'partners');
+  return onSnapshot(
+    which === 'all partners' ? query(col) : query(col, where('hidden', '==', false)),
+    { includeMetadataChanges: true },
+    (s) =>
+      next(
+        s.empty && s.metadata.fromCache ? null : sortPartners(s.docs.map((d) => ({ ...(d.data() as PartnerDoc), id: d.id }))),
+        s.metadata.fromCache,
+      ),
+    fail,
+  );
+};
+
 /**
  * Live partners, sorted by sortOrder then name. Members pass false and the query itself filters hidden ones
- * (the rules only allow reading visible partners, so an unfiltered query would be denied).
+ * (the rules only allow reading visible partners, so an unfiltered query would be denied). `offline` means the list
+ * may be out of date, or never came: `loading` is then false with an empty list.
  */
-export function usePartnersState(includeHidden: boolean): { partners: PartnerRow[]; loading: boolean; error: boolean } {
-  const [partners, setPartners] = useState<PartnerRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const col = collection(db, 'partners');
-    return keepListening((ok, fail) =>
-      onSnapshot(
-        includeHidden ? query(col) : query(col, where('hidden', '==', false)),
-        (snap) => {
-          // An empty list straight from the cache means "not loaded yet", not "no partners".
-          if (snap.empty && snap.metadata.fromCache) return;
-          ok();
-          setPartners(sortPartners(snap.docs.map((d) => ({ ...(d.data() as PartnerDoc), id: d.id }))));
-          setError(false);
-          setLoading(false);
-        },
-        (e) => {
-          console.warn('partners listener failed', e);
-          setError(true);
-          setLoading(false);
-          fail();
-        },
-      ),
-    );
-  }, [includeHidden]);
-  return { partners, loading, error };
+export function usePartnersState(includeHidden: boolean): { partners: PartnerRow[]; loading: boolean; error: boolean; offline: boolean } {
+  const { data, failed, offline } = useLive(includeHidden ? 'all partners' : 'visible partners', listenPartners);
+  return { partners: data ?? NO_PARTNERS, loading: data === null && !failed && !offline, error: failed, offline };
 }

@@ -28,9 +28,16 @@ export function snapshotState(snapshot: Pick<CardSnapshot, 'savedAt'>, deviceNow
   return age >= -SNAPSHOT_CLOCK_SLACK_MS && age <= SNAPSHOT_MAX_AGE_MS ? 'fresh' : 'stale';
 }
 
+/** `next`, with the photo from `prev` if `next` has none yet and it is the same member's same photo. */
+export function mergeSnapshot(prev: CardSnapshot | null, next: CardSnapshot): CardSnapshot {
+  const samePhoto = prev !== null && prev.qrValue === next.qrValue && next.photoPath !== null && prev.photoPath === next.photoPath;
+  return samePhoto && !next.photoDataUrl && prev.photoDataUrl ? { ...next, photoDataUrl: prev.photoDataUrl } : next;
+}
+
+/** Save the card for offline use. A photo already saved is kept while the new copy of it has not loaded. */
 export function saveSnapshot(s: CardSnapshot): void {
   try {
-    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(s));
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(mergeSnapshot(loadSnapshot(), s)));
   } catch {
     // Storage unavailable or full: the card just won't be available offline.
   }

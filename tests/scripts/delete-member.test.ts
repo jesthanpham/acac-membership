@@ -3,7 +3,7 @@ import { createServer } from 'http';
 import type { AddressInfo } from 'net';
 import { resolve } from 'path';
 import {
-  PROJECT, auth, authExists, bucket, checkin, db, docExists, fileExists, photo, run, seedMember, wipe,
+  PROJECT, Timestamp, auth, authExists, bucket, checkin, db, docExists, fileExists, photo, run, seedMember, wipe,
 } from './helpers';
 
 jest.setTimeout(120_000);
@@ -150,6 +150,29 @@ describe('delete-member.mjs', () => {
     // the check-ins they scanned still say who scanned (an id only) and the members' own copies stay
     expect((await db.doc(`events/e1/checkins/${B.uid}`).get()).data()?.scannedBy).toBe(EXEC.uid);
     expect(await remains(B, photosOf(B.uid))).toEqual(FULL_B);
+  });
+
+  test("deleting an exec takes their name off the payments they recorded, and nobody else's", async () => {
+    await seedAll();
+    const paid = (uid: string) => db.doc(`memberships/2026-27_${uid}`);
+    const undone = { method: 'cash', markedBy: EXEC.uid, markedByName: EXEC.name, voidedBy: 'execY', voidedAt: Timestamp.now(), paidAt: Timestamp.now() };
+    await paid(A.uid).update({ method: 'cash', markedBy: EXEC.uid, markedByName: EXEC.name });
+    await paid(B.uid).update({ method: 'cash', markedBy: 'execY', markedByName: 'Yan Exec', voidedBy: null, previous: [undone] });
+    await db.doc('memberships/2026-27_memberD').set({ uid: 'memberD', year: '2026-27', method: 'cash', markedBy: 'execY', markedByName: 'Yan Exec', voidedBy: EXEC.uid });
+    await db.doc(`importedMembers/${B.email}`).update({ importedBy: EXEC.uid });
+
+    const dry = run('delete-member', base(EXEC.uid));
+    expect(dry.out).toContain('their name (markedByName) on 2 payments they recorded');
+    expect(dry.out).toContain('2 memberships record this uid as markedBy');
+    expect(dry.out).toContain('1 memberships record this uid as voidedBy (an id only)');
+    expect(dry.out).toContain('1 imported-list entries record this uid as importedBy (an id only)');
+    expect((await paid(A.uid).get()).data()?.markedByName).toBe(EXEC.name);
+
+    const r = run('delete-member', base(EXEC.uid, '--delete', '--allow-exec'), `${EXEC.uid}\n`);
+    expect(r.out).toContain('Verified');
+    expect((await paid(A.uid).get()).data()).toMatchObject({ method: 'cash', markedBy: EXEC.uid, markedByName: null });
+    expect((await paid(B.uid).get()).data()).toMatchObject({ markedByName: 'Yan Exec', previous: [{ ...undone, markedByName: null }] });
+    expect((await db.collection('memberships').get()).docs.some((d: { data: () => object }) => JSON.stringify(d.data()).includes(EXEC.name))).toBe(false);
   });
 
   test('the project must be named, and a demo project needs the emulators', async () => {

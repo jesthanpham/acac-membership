@@ -88,7 +88,9 @@ const EMAIL_HEADERS = [/^e-?mail$/, /^e-?mail address$/, /e-?mail/];
 const FULL_NAME_HEADERS = [/^name$/, /^full name$/, /\bfirst\b.*\blast\b/, /\bfull name\b/];
 const FIRST_NAME = /\b(first|given) ?name\b|^first$/;
 const LAST_NAME = /\b(last|family) ?name\b|\bsurname\b|^last$/;
-/** "Username" is what older Google Forms call the email column; the rest name something other than the member. */
+/** What older Google Forms call the email column. Elsewhere it is a nickname, so look at what is in it. */
+const USERNAME = /^user ?name$/;
+/** Columns that name something other than the member. */
 const OTHER_NAME = /user ?name|file ?name|nick ?name|preferred|emergency|parent|guardian|club|event|company|bank|sender/;
 
 type Columns = { email: number; names: number[] };
@@ -97,22 +99,26 @@ function findColumns(header: string[], rows: Rec[]): Columns {
   const heads = header.map((h) => cleanCell(h).toLowerCase().replace(/\s+/g, ' '));
   const where = (test: (h: string, i: number) => boolean) => heads.flatMap((h, i) => (test(h, i) ? [i] : []));
 
+  const emailsIn = (col: number) => rows.filter((r) => isEmail(cleanEmail(r.fields[col]))).length;
   let email = -1;
   for (const pattern of EMAIL_HEADERS) {
     const hits = where((h) => pattern.test(h));
     if (hits.length === 0) continue;
     // "Can we email you?" also mentions email, so take the column that actually holds addresses.
-    const emailsIn = (col: number) => rows.filter((r) => isEmail(cleanEmail(r.fields[col]))).length;
     email = hits.reduce((best, col) => (emailsIn(col) > emailsIn(best) ? col : best));
     break;
   }
 
-  const notEmail = (i: number) => i !== email;
+  if (email < 0 || emailsIn(email) === 0) {
+    const username = where((h, i) => USERNAME.test(h) && emailsIn(i) > rows.length / 2)[0];
+    if (username !== undefined) email = username;
+  }
+
+  const usable = (h: string, i: number) => i !== email && !OTHER_NAME.test(h);
   for (const pattern of FULL_NAME_HEADERS) {
-    const hit = where((h, i) => notEmail(i) && pattern.test(h))[0];
+    const hit = where((h, i) => usable(h, i) && pattern.test(h))[0];
     if (hit !== undefined) return { email, names: [hit] };
   }
-  const usable = (h: string, i: number) => notEmail(i) && !OTHER_NAME.test(h);
   const first = where((h, i) => usable(h, i) && FIRST_NAME.test(h))[0];
   const last = where((h, i) => usable(h, i) && LAST_NAME.test(h))[0];
   if (first !== undefined && last !== undefined) return { email, names: [first, last] };

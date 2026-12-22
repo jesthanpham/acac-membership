@@ -1,7 +1,8 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { resetServerOffset } from '../../domain/serverClock';
 import { active, NOW, resetFake, store, timestamp, transactions } from './fakeFirestore';
-import { addNonMember, checkIn, checkInAtDoor, createEvent, deleteEvent, updateEvent, useAttendance, useEvent, useEvents } from '../events';
+import { addNonMember, checkInAtDoor, createEvent, deleteEvent, updateEvent, useAttendance, useEvent, useEvents } from '../events';
+import { CACHE_GRACE_MS, NO_ANSWER_MS } from '../useLive';
 
 jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
 jest.mock('firebase/firestore', () => jest.requireActual('./fakeFirestore').firestore);
@@ -48,10 +49,6 @@ describe('checkInAtDoor', () => {
     await expect(checkInAtDoor('e1', 'ghost', 'exec1')).rejects.toThrow('Unknown member');
     await expect(checkInAtDoor('e1', 'u1', '')).rejects.toThrow('Sign in again to check people in');
     expect([...store.keys()].filter((k) => k.includes('checkins'))).toEqual([]);
-  });
-  it('checkIn reports a member with no photo as a member', async () => {
-    door({ 'users/u1': { name: 'Ann', photoPath: null } });
-    expect((await checkIn('e1', 'u1', 'exec1')).outcome).toBe('member');
   });
 });
 
@@ -102,41 +99,124 @@ const list = (docs: object[], fromCache = false) => ({
 const one = (data: object | null, fromCache = false) => ({ exists: () => data !== null, data: () => data, metadata: { fromCache } });
 const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
 
-test('useEvents: an empty offline list is still loading; an error recovers on its own', async () => {
-  const { result } = await renderHook(() => useEvents());
-  await act(async () => active('events')[0].next(list([], true)));
-  expect(result.current).toEqual({ events: [], loaded: false, error: false });
-  await act(async () => active('events')[0].error(new Error('unavailable')));
-  expect(result.current).toEqual({ events: [], loaded: true, error: true });
-  await wait(1000);
-  await act(async () => active('events')[0].next(list([event])));
-  expect(result.current).toEqual({ events: [{ ...event, id: 'd0' }], loaded: true, error: false });
+describe('useEvents', () => {
+  const row = { ...event, id: 'd0' };
+  const send = (snap: ReturnType<typeof list>) => act(async () => active('events')[0].next(snap));
+
+  it('an empty list from an offline phone is not "no events": it says offline and stops loading', async () => {
+    const { result } = await renderHook(() => useEvents());
+    await send(list([], true));
+    expect(result.current).toEqual({ events: [], loaded: false, error: false, offline: false });
+    await wait(CACHE_GRACE_MS);
+    expect(result.current).toEqual({ events: [], loaded: true, error: false, offline: true });
+    await send(list([event]));
+    expect(result.current).toEqual({ events: [row], loaded: true, error: false, offline: false });
+  });
+  it('stops loading when nothing arrives at all', async () => {
+    const { result } = await renderHook(() => useEvents());
+    await wait(NO_ANSWER_MS - 1);
+    expect(result.current).toMatchObject({ loaded: false, offline: false });
+    await wait(1);
+    expect(result.current).toMatchObject({ loaded: true, offline: true, error: false });
+  });
+  it('a loaded list that loses the network stays and turns offline; an empty one too', async () => {
+    const { result } = await renderHook(() => useEvents());
+    await send(list([event]));
+    await send(list([event], true));
+    await wait(CACHE_GRACE_MS);
+    expect(result.current).toEqual({ events: [row], loaded: true, error: false, offline: true });
+    await send(list([]));
+    expect(result.current).toEqual({ events: [], loaded: true, error: false, offline: false });
+    await send(list([], true));
+    expect(result.current).toMatchObject({ loaded: true });
+    await wait(CACHE_GRACE_MS);
+    expect(result.current).toEqual({ events: [], loaded: true, error: false, offline: true });
+  });
+  it('does not flash offline while the server confirms a list already in memory', async () => {
+    const seen: boolean[] = [];
+    const { result } = await renderHook(() => {
+      const r = useEvents();
+      seen.push(r.offline);
+      return r;
+    });
+    await send(list([event], true));
+    expect(result.current).toMatchObject({ events: [row], loaded: true });
+    await wait(300);
+    await send(list([event]));
+    await wait(NO_ANSWER_MS);
+    expect(seen).not.toContain(true);
+  });
+  it('a refused listener is an error, and recovers on its own', async () => {
+    const { result } = await renderHook(() => useEvents());
+    await act(async () => active('events')[0].error(new Error('permission-denied')));
+    expect(result.current).toMatchObject({ events: [], loaded: true, error: true });
+    await wait(1000);
+    await send(list([event]));
+    expect(result.current).toEqual({ events: [row], loaded: true, error: false, offline: false });
+  });
 });
 
-test('useEvent tells loading, missing, error and ready apart, and starts over for another event', async () => {
-  const { result, rerender } = await renderHook(({ id }: { id: string }) => useEvent(id), { initialProps: { id: 'e1' } });
-  await act(async () => active('events/e1')[0].next(one(null, true)));
-  expect(result.current.status).toBe('loading');
-  await act(async () => active('events/e1')[0].next(one(null)));
-  expect(result.current.status).toBe('missing');
-  await act(async () => active('events/e1')[0].next(one(event)));
-  expect(result.current).toEqual({ event: { ...event, id: 'e1' }, status: 'ready' });
-  await act(async () => active('events/e1')[0].error(new Error('unavailable')));
-  expect(result.current).toEqual({ event: { ...event, id: 'e1' }, status: 'error' });
-  await rerender({ id: 'e2' });
-  expect(result.current).toEqual({ event: null, status: 'loading' });
-  expect(active('events/e1')).toHaveLength(0);
+describe('useEvent', () => {
+  const send = (snap: ReturnType<typeof one>) => act(async () => active('events/e1')[0].next(snap));
+  const open = () => renderHook(({ id }: { id: string }) => useEvent(id), { initialProps: { id: 'e1' } });
+  const row = { ...event, id: 'e1' };
+
+  it('tells missing, ready and refused apart, and starts over for another event', async () => {
+    const { result, rerender } = await open();
+    expect(result.current).toEqual({ event: null, status: 'loading', offline: false });
+    await send(one(null));
+    expect(result.current.status).toBe('missing');
+    await send(one(event));
+    expect(result.current).toEqual({ event: row, status: 'ready', offline: false });
+    await act(async () => active('events/e1')[0].error(new Error('permission-denied')));
+    expect(result.current).toMatchObject({ event: row, status: 'error' });
+    await rerender({ id: 'e2' });
+    expect(result.current).toEqual({ event: null, status: 'loading', offline: false });
+    expect(active('events/e1')).toHaveLength(0);
+  });
+  it('offline with nothing saved is an error, not "missing"', async () => {
+    const { result } = await open();
+    await send(one(null, true));
+    expect(result.current.status).toBe('loading');
+    await wait(CACHE_GRACE_MS);
+    expect(result.current).toEqual({ event: null, status: 'error', offline: true });
+  });
+  it('an event that was loaded stays when the network drops', async () => {
+    const { result } = await open();
+    await send(one(event));
+    await send(one(event, true));
+    await wait(CACHE_GRACE_MS);
+    expect(result.current).toEqual({ event: row, status: 'ready', offline: true });
+  });
 });
 
-test('useAttendance is loading until both parts arrive, and flags a broken listener while keeping the list', async () => {
-  const { result } = await renderHook(() => useAttendance('e1'));
-  await act(async () => active('events/e1')[0].next(one({ ...event, nonMemberCount: 4 })));
-  expect(result.current).toMatchObject({ loading: true, nonMemberCount: 4 });
-  await act(async () => active('events/e1/checkins')[0].next(list([{ uid: 'u1' }])));
-  expect(result.current).toMatchObject({ loading: false, error: false, missing: false, members: [{ uid: 'u1' }] });
-  await act(async () => active('events/e1/checkins')[0].error(new Error('unavailable')));
-  expect(result.current).toMatchObject({ error: true, members: [{ uid: 'u1' }] });
-  await wait(1000);
-  await act(async () => active('events/e1/checkins')[0].next(list([])));
-  expect(result.current).toMatchObject({ error: false, members: [] });
+describe('useAttendance', () => {
+  const sendEvent = (snap: ReturnType<typeof one>) => act(async () => active('events/e1')[0].next(snap));
+  const sendCheckins = (snap: ReturnType<typeof list>) => act(async () => active('events/e1/checkins')[0].next(snap));
+
+  it('is loading until both parts arrive, and flags a refused listener while keeping the list', async () => {
+    const { result } = await renderHook(() => useAttendance('e1'));
+    await sendEvent(one({ ...event, nonMemberCount: 4 }));
+    expect(result.current).toMatchObject({ loading: true, nonMemberCount: 4 });
+    await sendCheckins(list([{ uid: 'u1' }]));
+    expect(result.current).toMatchObject({ loading: false, error: false, offline: false, missing: false, members: [{ uid: 'u1' }] });
+    await act(async () => active('events/e1/checkins')[0].error(new Error('permission-denied')));
+    expect(result.current).toMatchObject({ error: true, members: [{ uid: 'u1' }] });
+    await wait(1000);
+    await sendCheckins(list([]));
+    expect(result.current).toMatchObject({ error: false, members: [] });
+  });
+  it('keeps the counts and says offline when the network drops', async () => {
+    const { result } = await renderHook(() => useAttendance('e1'));
+    await sendEvent(one(event));
+    await sendCheckins(list([{ uid: 'u1' }]));
+    await sendCheckins(list([{ uid: 'u1' }], true));
+    await wait(CACHE_GRACE_MS);
+    expect(result.current).toMatchObject({ loading: false, error: false, offline: true, members: [{ uid: 'u1' }] });
+  });
+  it('stops loading when nothing arrives', async () => {
+    const { result } = await renderHook(() => useAttendance('e1'));
+    await wait(NO_ANSWER_MS);
+    expect(result.current).toMatchObject({ loading: false, error: false, offline: true, missing: false, event: null });
+  });
 });

@@ -130,9 +130,10 @@ service cloud.firestore {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isExec());
 
       // A payment as an exec records it. The ID is {year}_{uid}; year matches membershipYear() in the app.
-      function paymentOk() {
+      // `extra` is what may be there besides the usual fields.
+      function paymentOk(extra) {
         return request.resource.data.keys().hasOnly(
-            ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'])
+            ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'].concat(extra))
           && request.resource.data.keys().hasAll(
             ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'])
           && request.resource.data.uid is string
@@ -152,12 +153,24 @@ service cloud.firestore {
           && request.resource.data.voidedBy == request.auth.uid;
       }
 
-      allow create: if isExec() && paymentOk();
+      // A payment that replaces an undone one must keep it, unchanged, at the end of `previous`.
+      function undoneKept() {
+        return request.resource.data.previous == resource.data.get('previous', []).concat([{
+          'method': resource.data.method,
+          'markedBy': resource.data.get('markedBy', null),
+          'markedByName': resource.data.get('markedByName', null),
+          'paidAt': resource.data.paidAt,
+          'voidedAt': resource.data.voidedAt,
+          'voidedBy': resource.data.get('voidedBy', null)
+        }]);
+      }
+
+      allow create: if isExec() && paymentOk([]);
 
       // A payment can only be voided; a voided one can only be replaced by a new payment. Payments recorded
       // before voiding existed have no voidedAt.
       allow update: if isExec()
-        && (resource.data.get('voidedAt', null) == null ? voidOk() : paymentOk());
+        && (resource.data.get('voidedAt', null) == null ? voidOk() : (paymentOk(['previous']) && undoneKept()));
     }
 
     match /importedMembers/{email} {

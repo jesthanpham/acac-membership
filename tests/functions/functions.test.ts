@@ -212,12 +212,14 @@ describe('claimImportedMembership and who gets the entry', () => {
     expect((await membership(uid))?.voidedBy).toBe('exec1');
   });
 
-  it('a voided payment does not count as paid: an unused entry still activates the member', async () => {
+  it.each(['cash', 'imported'])('an undone %s payment stays undone while their entry on the list is free', async (method) => {
     await seed('a@example.com');
     const { fns, uid } = await signUp('a@example.com', true);
-    await writeDoc(`memberships/${membershipYear()}_${uid}`, payment(uid, { voidedAt: new Date(), voidedBy: 'exec1' }));
-    expect(await claim(fns)).toEqual({ claimed: true });
-    expect(await membership(uid)).toMatchObject({ method: 'imported', voidedAt: null, voidedBy: null });
+    await writeDoc(`memberships/${membershipYear()}_${uid}`, payment(uid, { method, voidedAt: new Date(), voidedBy: 'exec1' }));
+    const before = await membership(uid);
+    expect(await claim(fns)).toEqual({ claimed: false, reason: 'already-claimed' });
+    expect(await membership(uid)).toEqual(before);
+    expect((await readDoc('importedMembers/a@example.com'))?.claimedBy).toBeNull(); // free for an exec to match
   });
 });
 

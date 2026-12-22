@@ -1,10 +1,12 @@
+import { serverDate } from '@/domain/serverClock';
+
 /**
  * A check-in that timed out (or failed) may still have been saved. These remember who that happened to, so a
  * rescan isn't reported as somebody reusing a card. Kept outside the screen so leaving the scanner and coming
- * back doesn't forget; a page reload does.
+ * back doesn't forget; a page reload does. All times are on the server's clock, as the saved check-ins are.
  */
 
-/** Allowed difference between this phone's clock and the server's. */
+/** Allowed difference between our idea of the server's clock and the server's. */
 const CLOCK_SKEW_MS = 2 * 60_000;
 /** After this long, whoever shows the card is more likely a second person than the one still at the door. */
 export const UNCONFIRMED_TTL_MS = 5 * 60_000;
@@ -25,6 +27,7 @@ function startOf(k: string, now: number): number | undefined {
   return startedAt;
 }
 
+/** `startedAt` is serverDate().getTime() from just before the attempt. */
 export function rememberUnconfirmed(eventId: string, uid: string, startedAt: number): void {
   const k = key(eventId, uid);
   if (!seen.has(k) && startOf(k, startedAt) === undefined) unconfirmed.set(k, startedAt);
@@ -38,7 +41,7 @@ export function markSeen(eventId: string, uid: string): void {
 
 /** True if a check-in first saved at `firstScannedAt` is probably our own unconfirmed attempt. */
 export function isOwnUnconfirmed(eventId: string, uid: string, firstScannedAt?: Date): boolean {
-  const startedAt = startOf(key(eventId, uid), Date.now());
+  const startedAt = startOf(key(eventId, uid), serverDate().getTime());
   if (startedAt === undefined) return false;
   return !firstScannedAt || firstScannedAt.getTime() >= startedAt - CLOCK_SKEW_MS;
 }

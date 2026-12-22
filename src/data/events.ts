@@ -1,7 +1,6 @@
 import {
   collection, doc, getDocsFromServer, onSnapshot, orderBy, query, serverTimestamp, type Timestamp,
 } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
 import { isCalendarDate } from '../domain/calendarDate';
 import { cardStatus } from '../domain/cardStatus';
 import { checkinOutcome, type DoorOutcome } from '../domain/checkin';
@@ -9,9 +8,9 @@ import { membershipYear } from '../domain/membershipYear';
 import { serverDate } from '../domain/serverClock';
 import { db } from '../firebase';
 import type { CheckinDoc, EventDoc, MembershipDoc, UserDoc } from '../types';
-import { keepListening } from './keepListening';
 import { UNKNOWN_MEMBER } from './memberships';
 import { saveNow } from './saving';
+import { useLive, type Listen } from './useLive';
 
 export type EventRow = EventDoc & { id: string };
 export type DoorCheckInResult = {
@@ -21,7 +20,6 @@ export type DoorCheckInResult = {
   firstScannedAt?: Date;
   scannedBy?: string;
 };
-export type CheckInResult = Omit<DoorCheckInResult, 'outcome'> & { outcome: 'member' | 'duplicate' | 'not-member' };
 
 export const EVENT_MISSING = 'This event no longer exists';
 export const NOT_SIGNED_IN = 'Sign in again to check people in';
@@ -107,12 +105,6 @@ export async function checkInAtDoor(eventId: string, uid: string, execUid: strin
   });
 }
 
-/** checkInAtDoor for a caller that doesn't tell a missing photo apart: 'member-no-photo' comes back as 'member'. */
-export async function checkIn(eventId: string, uid: string, execUid: string): Promise<CheckInResult> {
-  const res = await checkInAtDoor(eventId, uid, execUid);
-  return { ...res, outcome: res.outcome === 'member-no-photo' ? 'member' : res.outcome };
-}
-
 /** Add or take back one non-member. Never goes below 0. Returns the new count. */
 export async function addNonMember(eventId: string, delta: 1 | -1 = 1): Promise<number> {
   const ref = doc(db, 'events', eventId);
@@ -126,66 +118,56 @@ export async function addNonMember(eventId: string, delta: 1 | -1 = 1): Promise<
   });
 }
 
-/**
- * Live events, newest date first. `error` is set while the listener is down (offline with no cache, or denied);
- * it keeps trying, and the last list stays.
- */
-export function useEvents(): { events: EventRow[]; loaded: boolean; error: boolean } {
-  const [events, setEvents] = useState<EventRow[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState(false);
-  useEffect(
-    () =>
-      keepListening((ok, fail) =>
-        onSnapshot(
-          query(collection(db, 'events'), orderBy('date', 'desc')),
-          { includeMetadataChanges: true },
-          (snap) => {
-            ok();
-            if (snap.empty && snap.metadata.fromCache) return; // offline, not "no events"
-            setEvents(snap.docs.map((d) => ({ ...(d.data() as EventDoc), id: d.id })));
-            setError(false);
-            setLoaded(true);
-          },
-          (e) => {
-            console.warn('useEvents failed', e);
-            setError(true);
-            setLoaded(true);
-            fail();
-          },
-        ),
-      ),
-    [],
+const NO_EVENTS: EventRow[] = [];
+const NO_CHECKINS: CheckinDoc[] = [];
+
+const listenEvents: Listen<EventRow[]> = (_key, next, fail) =>
+  onSnapshot(
+    query(collection(db, 'events'), orderBy('date', 'desc')),
+    { includeMetadataChanges: true },
+    (s) => next(s.empty && s.metadata.fromCache ? null : s.docs.map((d) => ({ ...(d.data() as EventDoc), id: d.id })), s.metadata.fromCache),
+    fail,
   );
-  return { events, loaded, error };
+
+const listenEvent: Listen<EventRow> = (id, next, fail) =>
+  onSnapshot(
+    doc(db, 'events', id),
+    { includeMetadataChanges: true },
+    (s) => next(s.exists() ? { ...(s.data() as EventDoc), id } : null, s.metadata.fromCache),
+    fail,
+  );
+
+const listenCheckins: Listen<CheckinDoc[]> = (eventId, next, fail) =>
+  onSnapshot(
+    query(collection(db, 'events', eventId, 'checkins'), orderBy('scannedAt', 'desc')),
+    { includeMetadataChanges: true },
+    (s) => next(s.empty && s.metadata.fromCache ? null : s.docs.map((d) => d.data() as CheckinDoc), s.metadata.fromCache),
+    fail,
+  );
+
+/**
+ * Live events, newest date first. `error` is set while the listener is refused; it keeps trying, and the last list
+ * stays. `offline` means the list may be out of date, or never came: `loaded` is then true with an empty list.
+ */
+export function useEvents(): { events: EventRow[]; loaded: boolean; error: boolean; offline: boolean } {
+  const { data, failed, offline } = useLive('events', listenEvents);
+  return { events: data ?? NO_EVENTS, loaded: data !== null || failed || offline, error: failed, offline };
 }
 
 export type EventStatus = 'loading' | 'ready' | 'missing' | 'error';
 
-/** One live event. 'missing' only once the server says so. On 'error' it keeps trying and the last event stays. */
-export function useEvent(id: string): { event: EventRow | null; status: EventStatus } {
-  const [state, setState] = useState<{ id: string; event: EventRow | null; status: EventStatus } | null>(null);
-  useEffect(
-    () =>
-      keepListening((ok, fail) =>
-        onSnapshot(
-          doc(db, 'events', id),
-          { includeMetadataChanges: true },
-          (s) => {
-            ok();
-            if (s.exists()) setState({ id, event: { ...(s.data() as EventDoc), id }, status: 'ready' });
-            else if (!s.metadata.fromCache) setState({ id, event: null, status: 'missing' });
-          },
-          (e) => {
-            console.warn('useEvent failed', e);
-            setState((old) => ({ id, event: old?.id === id ? old.event : null, status: 'error' }));
-            fail();
-          },
-        ),
-      ),
-    [id],
-  );
-  return state?.id === id ? { event: state.event, status: state.status } : { event: null, status: 'loading' };
+/**
+ * One live event. 'missing' only once the server says so. 'error' while the listener is refused (it keeps trying and
+ * the last event stays), and when offline with no event to show. With an event, offline keeps the status 'ready'.
+ */
+export function useEvent(id: string): { event: EventRow | null; status: EventStatus; offline: boolean } {
+  const { data: event, from, failed, offline } = useLive(id, listenEvent);
+  let status: EventStatus = 'loading';
+  if (failed) status = 'error';
+  else if (event) status = 'ready';
+  else if (from === 'server') status = 'missing';
+  else if (offline) status = 'error';
+  return { event, status, offline };
 }
 
 export type Attendance = {
@@ -194,44 +176,28 @@ export type Attendance = {
   nonMemberCount: number;
   /** The event or its check-ins have not arrived yet, so the counts mean nothing. */
   loading: boolean;
-  /** A listener is down, so the counts may be out of date. It keeps trying. */
+  /** A listener is refused, so the counts may be out of date. It keeps trying. */
   error: boolean;
+  /** The counts may be out of date, or never came: `event` is then null, or `members` empty. */
+  offline: boolean;
   /** The event does not exist (any more). */
   missing: boolean;
 };
 
 /** Live event doc plus its check-ins (newest first). */
 export function useAttendance(eventId: string): Attendance {
-  const { event, status } = useEvent(eventId);
-  const [state, setState] = useState<{ id: string; members: CheckinDoc[] | null; error: boolean } | null>(null);
-  useEffect(
-    () =>
-      keepListening((ok, fail) =>
-        onSnapshot(
-          query(collection(db, 'events', eventId, 'checkins'), orderBy('scannedAt', 'desc')),
-          { includeMetadataChanges: true },
-          (s) => {
-            ok();
-            if (s.empty && s.metadata.fromCache) return;
-            setState({ id: eventId, members: s.docs.map((d) => d.data() as CheckinDoc), error: false });
-          },
-          (e) => {
-            console.warn('attendance checkins failed', e);
-            setState((old) => ({ id: eventId, members: old?.id === eventId ? old.members : null, error: true }));
-            fail();
-          },
-        ),
-      ),
-    [eventId],
-  );
-  const checkins = state?.id === eventId ? state : null;
-  const error = status === 'error' || !!checkins?.error;
+  const event = useLive(eventId, listenEvent);
+  const checkins = useLive(eventId, listenCheckins);
+  const missing = event.from === 'server' && event.data === null && !event.failed;
+  const error = event.failed || checkins.failed;
+  const waiting = (part: { data: unknown; offline: boolean }) => part.data === null && !part.offline;
   return {
-    event,
-    members: checkins?.members ?? [],
-    nonMemberCount: event?.nonMemberCount ?? 0,
-    loading: !error && status !== 'missing' && (status === 'loading' || !checkins),
+    event: event.data,
+    members: checkins.data ?? NO_CHECKINS,
+    nonMemberCount: event.data?.nonMemberCount ?? 0,
+    loading: !error && !missing && (waiting(event) || waiting(checkins)),
     error,
-    missing: status === 'missing',
+    offline: event.offline || checkins.offline,
+    missing,
   };
 }

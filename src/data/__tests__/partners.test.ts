@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { groupByCategory, normalizeUrl, savePartner, setPartnerHidden, usePartnersState } from '../partners';
+import { CACHE_GRACE_MS, NO_ANSWER_MS } from '../useLive';
 import { active, resetFake, store } from './fakeFirestore';
 
 jest.mock('../../firebase', () => ({ db: {} }));
@@ -18,8 +19,9 @@ test('groups by category alphabetically, sorted by sortOrder then name', () => {
 
 test('normalizeUrl', () => {
   expect(normalizeUrl('  ')).toBeNull();
-  expect(normalizeUrl('example.com')).toBe('https://example.com');
-  expect(normalizeUrl('localhost:3000')).toBe('https://localhost:3000');
+  expect(normalizeUrl('example.com')).toBe('https://example.com/');
+  expect(normalizeUrl('https:example.com')).toBe('https://example.com/');
+  expect(normalizeUrl('localhost:3000')).toBe('https://localhost:3000/');
   expect(normalizeUrl('http://a.ca/x')).toBe('http://a.ca/x');
   expect(() => normalizeUrl('javascript:alert(1)')).toThrow(/http/);
   expect(() => normalizeUrl('ftp://a.ca')).toThrow(/http/);
@@ -36,7 +38,7 @@ test('savePartner validates required fields', async () => {
 test('new partner defaults sortOrder 0, hidden false, trims, empties to null', async () => {
   const id = await savePartner({ name: ' Cafe ', discount: ' 10% ', category: ' Food ', address: '  ', url: 'cafe.ca' });
   expect(store.get(`partners/${id}`)).toEqual({
-    name: 'Cafe', discount: '10%', category: 'Food', address: null, url: 'https://cafe.ca', sortOrder: 0, hidden: false,
+    name: 'Cafe', discount: '10%', category: 'Food', address: null, url: 'https://cafe.ca/', sortOrder: 0, hidden: false,
   });
 });
 
@@ -51,20 +53,48 @@ test('an edit keeps sortOrder and hidden unless given', async () => {
   expect(store.get('partners/p1')).toMatchObject({ name: 'Cafe', hidden: false });
 });
 
-test('the live list is sorted, keeps its rows on an error and recovers', async () => {
-  jest.useFakeTimers();
-  jest.spyOn(console, 'warn').mockImplementation(() => {});
-  const push = (...rows: ReturnType<typeof row>[]) =>
-    act(async () => active('partners')[0].next({ docs: rows.map((r) => ({ id: r.id, data: () => r })) }));
-  const { result } = await renderHook(() => usePartnersState(false));
-  expect(result.current.loading).toBe(true);
-  await push(row('1', 'Zed', 'Food'), row('2', 'Amy', 'Food'));
-  expect(result.current.partners.map((p) => p.name)).toEqual(['Amy', 'Zed']);
-  await act(async () => active('partners')[0].error(new Error('unavailable')));
-  expect(result.current).toMatchObject({ error: true, loading: false });
-  expect(result.current.partners).toHaveLength(2);
-  await act(async () => void jest.advanceTimersByTime(1000));
-  await push(row('1', 'Zed', 'Food'));
-  expect(result.current).toMatchObject({ error: false, partners: [{ name: 'Zed' }] });
-  jest.useRealTimers();
+describe('usePartnersState', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => jest.useRealTimers());
+  const zed = row('1', 'Zed', 'Food');
+  const amy = row('2', 'Amy', 'Food');
+  const push = (rows: ReturnType<typeof row>[], fromCache = false) =>
+    act(async () =>
+      active('partners')[0].next({ empty: rows.length === 0, docs: rows.map((r) => ({ id: r.id, data: () => r })), metadata: { fromCache } }),
+    );
+  const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+
+  test('is sorted, keeps its rows when refused and recovers', async () => {
+    const { result } = await renderHook(() => usePartnersState(false));
+    expect(result.current).toEqual({ partners: [], loading: true, error: false, offline: false });
+    await push([zed, amy]);
+    expect(result.current.partners.map((p) => p.name)).toEqual(['Amy', 'Zed']);
+    await act(async () => active('partners')[0].error(new Error('permission-denied')));
+    expect(result.current).toMatchObject({ error: true, loading: false });
+    expect(result.current.partners).toHaveLength(2);
+    await wait(1000);
+    await push([zed]);
+    expect(result.current).toMatchObject({ error: false, partners: [{ name: 'Zed' }] });
+  });
+
+  test('losing the network keeps the rows and says offline', async () => {
+    const { result } = await renderHook(() => usePartnersState(false));
+    await push([zed]);
+    await push([zed], true);
+    await wait(CACHE_GRACE_MS);
+    expect(result.current).toMatchObject({ partners: [{ name: 'Zed' }], loading: false, error: false, offline: true });
+    await push([zed]);
+    expect(result.current.offline).toBe(false);
+  });
+
+  test('opened offline, it stops loading and says so', async () => {
+    const { result } = await renderHook(() => usePartnersState(false));
+    await push([], true);
+    expect(result.current.loading).toBe(true);
+    await wait(NO_ANSWER_MS);
+    expect(result.current).toEqual({ partners: [], loading: false, error: false, offline: true });
+  });
 });

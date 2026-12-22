@@ -110,7 +110,14 @@ describe('parseMemberCsv', () => {
     });
     it('does not take the username column, or an emergency contact, for the member name', () => {
       expect(parseMemberCsv('Username,Emergency contact name,Email,Name (first and last)\nal99,Mum,ann@x.ca,Ann Lee').rows).toEqual([ann]);
+      expect(parseMemberCsv('First name,Last name,Email,Emergency contact full name\nAnn,Lee,ann@x.ca,Mum Lee').rows).toEqual([ann]);
+      expect(parseMemberCsv('Email,Emergency contact full name\nann@x.ca,Mum Lee').errors).toEqual([{ line: 1, message: 'No name column' }]);
       expect(parseMemberCsv('Username,Email\nal99,ann@x.ca').errors).toEqual([{ line: 1, message: 'No name column' }]);
+    });
+    it('takes "Username" for the email only when it holds emails, as older Google Forms do', () => {
+      expect(parseMemberCsv('Timestamp,Username,Name\n1,Ann@x.ca,Ann Lee')).toEqual({ rows: [ann], errors: [] });
+      expect(parseMemberCsv('Timestamp,Username,Name,Can we email you?\n1,ann@x.ca,Ann Lee,Yes')).toEqual({ rows: [ann], errors: [] });
+      expect(parseMemberCsv('Username,Name\nal99,Ann Lee').errors).toEqual([{ line: 1, message: 'No email column' }]);
     });
     it('cleans up invisible characters, mailto: and a trailing dot', () => {
       const r = parseMemberCsv('name,email\u200B\n\u200BAnn\u00A0Lee,\u00A0mailto:ann@x.ca\u200B\nAnn Lee,ann@x.ca.\n');

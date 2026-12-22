@@ -6,8 +6,8 @@ import { isYearLabel, membershipYear, shiftYear } from '../domain/membershipYear
 import { serverDate } from '../domain/serverClock';
 import { withTimeout } from '../domain/timeout';
 import type { ImportedMemberDoc, MembershipDoc, UserDoc } from '../types';
-import { auth, db } from '../firebase';
-import { ALREADY_PAID, setPayment } from './memberships';
+import { db } from '../firebase';
+import { ALREADY_PAID, requireServerTime, setPayment } from './memberships';
 import { SaveTimeoutError, saveNow } from './saving';
 
 /** Entries per transaction: each one is a read and a write, and a retry repeats the whole group. */
@@ -24,7 +24,14 @@ type PreviousYear = Pick<ImportedMemberDoc, 'name' | 'claimedBy'>;
 type StoredImport = ImportedMemberDoc & { previousYears?: Record<string, PreviousYear> };
 
 export type MemberToImport = { name: string; email: string };
-export type ImportResult = { added: number; renewed: number; skipped: number };
+/**
+ * Someone left on this year's list by an import for next year, because an entry holds one year only:
+ * - 'not-signed-up': they have not used this year's entry yet, and moving it would leave them unpaid
+ * - 'matched': an exec matched the entry to their account by hand, and next year's payment can't be recorded yet, so
+ *   the match would be lost. Works from January 1 of the calendar year the new membership year starts in.
+ * Import them again later.
+ */
+export type KeptMember = MemberToImport & { why: 'not-signed-up' | 'matched' };
 
 /** One group of the list. It is saved whole or not at all. */
 export type ImportChunk = {
@@ -34,6 +41,8 @@ export type ImportChunk = {
   renewed: number;
   /** Renewed ones activated straight away, because an exec had matched them to an account last year. */
   linked: number;
+  /** Not moved to next year yet. */
+  kept?: KeptMember[];
   failed: MemberToImport[];
   /** Why `failed` failed, ready to show. Null if nothing did. */
   reason: string | null;
@@ -43,8 +52,10 @@ export type ImportReport = {
   imported: number;
   renewed: number;
   linked: number;
-  /** Already on this year's list, or in the list twice. */
+  /** Already on that year's list, in the list twice, or in `kept`. */
   skipped: number;
+  /** Not moved to next year yet, so still on this year's list. Always set by importMemberList. */
+  kept?: KeptMember[];
   failed: MemberToImport[];
   chunks: ImportChunk[];
 };
@@ -89,8 +100,9 @@ function importChunk(chunk: MemberToImport[], year: string, execUid: string, exe
       // A member who signed up with another email can't claim the entry by themselves: an exec matched them by hand
       // last year. Carry that over, or they would show as unpaid until someone matches them again.
       const lastYear = shiftYear(year, -1);
+      const thisYear = membershipYear(serverDate());
       const mayLink = canRecordPayment(year);
-      const linkedUids = olds.map((old) => (mayLink && old?.year === lastYear ? (old.claimedBy ?? null) : null));
+      const linkedUids = olds.map((old) => (old?.year === lastYear ? (old.claimedBy ?? null) : null));
       const read = (path: string, id: string | null): Promise<DocumentSnapshot | null> =>
         id === null ? Promise.resolve(null) : tx.get(doc(db, path, id));
       const [users, payments] = await Promise.all([
@@ -99,7 +111,7 @@ function importChunk(chunk: MemberToImport[], year: string, execUid: string, exe
       ]);
 
       // Counted inside and returned, because a transaction may run more than once.
-      const count = { imported: 0, renewed: 0, linked: 0 };
+      const count = { imported: 0, renewed: 0, linked: 0, kept: [] as KeptMember[] };
       const activated = new Set<string>();
       chunk.forEach(({ name, email }, k) => {
         const fresh: ImportedMemberDoc = { name, email, year, claimedBy: null, importedBy: execUid };
@@ -113,6 +125,11 @@ function importChunk(chunk: MemberToImport[], year: string, execUid: string, exe
         const user = users[k]?.exists() ? (users[k].data() as UserDoc) : null;
         const uid = linkedUids[k];
         const link = uid !== null && user && user.email !== email ? uid : null;
+        const unused = (old.claimedBy ?? null) === null;
+        if (old.year === thisYear && (unused || (link !== null && !mayLink))) {
+          count.kept.push({ name, email, why: unused ? 'not-signed-up' : 'matched' });
+          return;
+        }
         const previousYears = {
           ...old.previousYears,
           [old.year]: { name: old.name ?? '', claimedBy: old.claimedBy ?? null },
@@ -122,7 +139,7 @@ function importChunk(chunk: MemberToImport[], year: string, execUid: string, exe
         // One that was undone this year stays undone.
         if (link !== null && !payments[k]?.exists() && !activated.has(link)) {
           activated.add(link);
-          setPayment(tx, { uid: link, year, method: 'imported', markedBy: execUid, markedByName: execName });
+          setPayment(tx, { uid: link, year, method: 'imported', markedBy: execUid, markedByName: execName }, null);
           count.linked++;
         }
       });
@@ -133,9 +150,21 @@ function importChunk(chunk: MemberToImport[], year: string, execUid: string, exe
   );
 }
 
-async function runImport(rows: MemberToImport[], opts: ImportOptions): Promise<{ report: ImportReport; error: unknown }> {
+/**
+ * Write rows to importedMembers/{email}. New emails are added. An entry from an older year is renewed: it gets this
+ * year and claimedBy null so the member can claim it again, and its old name and claimedBy move to previousYears
+ * (the only record of who paid but never signed up, and of which account a listed email was linked to). If an exec
+ * matched it to an account by hand last year, that account is activated again. Entries of the same or a newer year
+ * are never touched. An import for next year leaves some people on this year's list: see KeptMember.
+ *
+ * A group that fails is in the report, with the reason; the others stay saved. A group that timed out may have been
+ * saved after all: running the import again is always safe and skips whatever is already there. Throws only
+ * before anything is written: if the current list can't be read, or NO_SERVER_TIME.
+ */
+export async function importMemberList(rows: MemberToImport[], opts: ImportOptions): Promise<ImportReport> {
   const { execUid, execName, onChunk } = opts;
   if (!execUid) throw new Error('Sign in again to import the list.');
+  await requireServerTime();
   const year = opts.year ?? membershipYear(serverDate());
   if (!isYearLabel(year)) throw new Error('That is not a membership year.');
 
@@ -152,8 +181,7 @@ async function runImport(rows: MemberToImport[], opts: ImportOptions): Promise<{
   }
 
   const chunks: ImportChunk[] = [];
-  let error: unknown = null;
-  let giveUp = false;
+  let lost: unknown = null;
   const add = (c: ImportChunk) => {
     chunks.push(c);
     onChunk?.(c);
@@ -163,11 +191,10 @@ async function runImport(rows: MemberToImport[], opts: ImportOptions): Promise<{
   for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
     const chunk = entries.slice(i, i + CHUNK_SIZE);
     try {
-      if (giveUp) throw error;
+      if (lost) throw lost;
       add({ ...(await importChunk(chunk, year, execUid, execName)), failed: [], reason: null });
     } catch (e) {
-      error ??= e;
-      giveUp = giveUp || isHopeless(e);
+      if (isHopeless(e)) lost = e;
       add({ imported: 0, renewed: 0, linked: 0, failed: chunk, reason: reasonFor(e) });
     }
   }
@@ -176,31 +203,15 @@ async function runImport(rows: MemberToImport[], opts: ImportOptions): Promise<{
   const imported = sum('imported');
   const renewed = sum('renewed');
   return {
-    report: { year, imported, renewed, linked: sum('linked'), skipped: rows.length - imported - renewed - failed.length, failed, chunks },
-    error,
+    year,
+    imported,
+    renewed,
+    linked: sum('linked'),
+    skipped: rows.length - imported - renewed - failed.length,
+    kept: chunks.flatMap((c) => c.kept ?? []),
+    failed,
+    chunks,
   };
-}
-
-/**
- * Write rows to importedMembers/{email}. New emails are added. An entry from an older year is renewed: it gets this
- * year and claimedBy null so the member can claim it again, and its old name and claimedBy move to previousYears
- * (the only record of who paid but never signed up, and of which account a listed email was linked to). If an exec
- * matched it to an account by hand last year, that account is activated again. Entries of the same or a newer year
- * are never touched.
- *
- * A group that fails is in the report, with the reason; the others stay saved. A group that timed out may have been
- * saved after all: running the import again is always safe and skips whatever is already there. Throws only if
- * the current list can't be read, before anything is written.
- */
-export async function importMemberList(rows: MemberToImport[], opts: ImportOptions): Promise<ImportReport> {
-  return (await runImport(rows, opts)).report;
-}
-
-/** importMemberList for callers that want an error if any of it failed. */
-export async function importMembers(rows: MemberToImport[], year?: string, execUid?: string): Promise<ImportResult> {
-  const { report, error } = await runImport(rows, { year, execUid: execUid ?? auth?.currentUser?.uid ?? '' });
-  if (error) throw error;
-  return { added: report.imported, renewed: report.renewed, skipped: report.skipped + report.failed.length };
 }
 
 export type ImportRow = ImportedMemberDoc;
@@ -218,6 +229,7 @@ export async function searchImports(q: string, year: string = membershipYear(ser
 
 /** Manually link an imported entry to a signed-up member: records the membership and claims the entry. */
 export async function linkImport(email: string, uid: string, execUid: string, execName?: string | null): Promise<void> {
+  await requireServerTime();
   const id = normalizeEmail(email);
   const year = membershipYear(serverDate());
   await saveNow(async (tx) => {
@@ -228,9 +240,10 @@ export async function linkImport(email: string, uid: string, execUid: string, ex
     // Their own link is fine: that is a payment that was undone and is being put back.
     if ((data.claimedBy ?? null) !== null && data.claimedBy !== uid) throw new Error('Already linked');
     if (data.year !== year) throw new Error('That list entry is for a different year');
-    const current = await tx.get(doc(db, 'memberships', `${year}_${uid}`));
-    if (current.exists() && isPaid(current.data() as MembershipDoc)) throw new Error(ALREADY_PAID);
-    setPayment(tx, { uid, year, method: 'imported', markedBy: execUid, markedByName: execName });
+    const snap = await tx.get(doc(db, 'memberships', `${year}_${uid}`));
+    const current = snap.exists() ? (snap.data() as MembershipDoc) : null;
+    if (isPaid(current)) throw new Error(ALREADY_PAID);
+    setPayment(tx, { uid, year, method: 'imported', markedBy: execUid, markedByName: execName }, current);
     tx.update(importRef, { claimedBy: uid, importedBy: execUid });
   });
 }

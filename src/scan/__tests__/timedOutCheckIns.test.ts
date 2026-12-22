@@ -1,3 +1,4 @@
+import { resetServerOffset, serverDate, setServerOffset } from '@/domain/serverClock';
 import { isOwnRetry, isOwnUnconfirmed, markSeen, rememberUnconfirmed, resetTimedOutCheckIns, UNCONFIRMED_TTL_MS } from '../timedOutCheckIns';
 
 const START = Date.parse('2026-10-15T23:00:00Z');
@@ -6,6 +7,7 @@ const retry = (over: object = {}) => isOwnRetry('e1', 'u1', { firstScannedAt: at
 
 beforeEach(() => {
   jest.useFakeTimers({ now: START });
+  resetServerOffset();
   resetTimedOutCheckIns();
 });
 afterEach(() => jest.useRealTimers());
@@ -59,4 +61,12 @@ test('keeps events and members apart', () => {
   rememberUnconfirmed('e1', 'u2', START);
   rememberUnconfirmed('e2', 'u1', START);
   expect(retry()).toBe(false);
+});
+
+test('works on a phone whose clock is an hour off', () => {
+  jest.setSystemTime(START - 60 * 60_000);
+  setServerOffset(60 * 60_000);
+  rememberUnconfirmed('e1', 'u1', serverDate().getTime());
+  expect(retry()).toBe(true);
+  expect(retry({ firstScannedAt: at(-3 * 60_000) })).toBe(false);
 });

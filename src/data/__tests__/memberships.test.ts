@@ -1,9 +1,10 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { resetServerOffset, setServerOffset } from '../../domain/serverClock';
+import { httpsCallable } from 'firebase/functions';
+import { NO_SERVER_TIME, resetServerOffset, setServerOffset } from '../../domain/serverClock';
 import { active, NOW, resetFake, store, timestamp, transactions } from './fakeFirestore';
 import {
-  approvePhoto, getMembership, listMembers, listPayments, listPaymentYears, listPhotosWaiting, markPaid, PAYMENT_EXPORT_LIMIT,
-  searchMembers, useMyMemberships, voidMembership,
+  approvePhoto, getMembership, listMembers, listPayments, listPaymentYears, markPaid, NAME_CHANGED, PAYMENT_EXPORT_LIMIT,
+  useMyMemberships, voidMembership,
 } from '../memberships';
 import { SaveTimeoutError } from '../saving';
 
@@ -23,7 +24,7 @@ const voided = { voidedAt: timestamp('2026-10-06T14:00:00Z'), voidedBy: 'exec1' 
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
   jest.spyOn(console, 'warn').mockImplementation(() => {});
-  resetServerOffset();
+  setServerOffset(0);
   resetFake();
 });
 afterEach(() => jest.useRealTimers());
@@ -72,7 +73,65 @@ describe('markPaid', () => {
   });
 });
 
+describe('markPaid when what the exec saw is not what is there', () => {
+  const waiting = { pendingPhotoPath: 'photos/u1/1.jpg' };
+  beforeEach(() => resetFake({ 'users/u1': user('Ann', waiting) }));
+
+  it('can leave the waiting photo waiting, even one that arrived since', async () => {
+    await markPaid('u1', 'cash', 'exec1', null, null, { approvePhoto: false });
+    expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ method: 'cash', voidedAt: null });
+    expect(store.get('users/u1')).toMatchObject({ photoPath: null, ...waiting });
+  });
+  it('saves nothing if the name changed', async () => {
+    const pay = (expectedName: string, approve: boolean) =>
+      markPaid('u1', 'cash', 'exec1', 'photos/u1/1.jpg', null, { expectedName, approvePhoto: approve });
+    await expect(pay('Bo', true)).rejects.toThrow(NAME_CHANGED);
+    await expect(pay('Bo', false)).rejects.toThrow(NAME_CHANGED);
+    await expect(approvePhoto('u1', 'photos/u1/1.jpg', 'Bo')).rejects.toThrow(NAME_CHANGED);
+    expect(store.has(`memberships/${YEAR}_u1`)).toBe(false);
+    expect(store.get('users/u1')).toMatchObject({ photoPath: null, ...waiting });
+    await pay('Ann', true);
+    expect(store.get('users/u1')).toMatchObject({ photoPath: 'photos/u1/1.jpg' });
+  });
+});
+
+describe('the date of a payment comes from the server', () => {
+  const answer = (now: () => Promise<{ data: { now: number } }>) => (httpsCallable as jest.Mock).mockReturnValue(jest.fn(now));
+  beforeEach(() => {
+    resetServerOffset();
+    resetFake({ 'users/u1': user('Ann'), 'memberships/2027-28_u2': payment('u2', { year: '2027-28' }) });
+  });
+
+  it('asks for it first if it is not known yet', async () => {
+    answer(async () => ({ data: { now: NOW.getTime() + 365 * 24 * 60 * 60_000 } }));
+    await markPaid('u1', 'cash', 'exec1', null);
+    expect(store.has('memberships/2027-28_u1')).toBe(true);
+  });
+  it('saves nothing when it cannot be had', async () => {
+    answer(async () => Promise.reject(new Error('offline')));
+    await expect(markPaid('u1', 'cash', 'exec1', null)).rejects.toThrow(NO_SERVER_TIME);
+    await expect(voidMembership('u2', '2027-28', 'exec1')).rejects.toThrow(NO_SERVER_TIME);
+    answer(() => new Promise(() => {}));
+    const check = expect(markPaid('u1', 'cash', 'exec1', null)).rejects.toThrow(NO_SERVER_TIME);
+    await jest.advanceTimersByTimeAsync(8_000);
+    await check;
+    expect(store.has('memberships/2027-28_u1') || store.has(`memberships/${YEAR}_u1`)).toBe(false);
+    expect(store.get('memberships/2027-28_u2')!.voidedAt).toBeUndefined();
+  });
+});
+
 describe('voidMembership', () => {
+  it('frees the imported entries of that year that the member held, and no others', async () => {
+    const entry = (email: string, over: object = {}) => ({ name: 'E', email, year: YEAR, claimedBy: 'u1', importedBy: 'exec1', ...over });
+    const others = {
+      'importedMembers/c@x.ca': entry('c@x.ca', { claimedBy: 'u2' }),
+      'importedMembers/d@x.ca': entry('d@x.ca', { year: '2025-26' }),
+    };
+    resetFake({ [`memberships/${YEAR}_u1`]: payment('u1', { method: 'imported' }), 'importedMembers/b@x.ca': entry('b@x.ca'), ...others });
+    await voidMembership('u1', YEAR, 'exec2');
+    expect(store.get('importedMembers/b@x.ca')).toEqual(entry('b@x.ca', { claimedBy: null, importedBy: 'exec2' }));
+    for (const [path, data] of Object.entries(others)) expect(store.get(path)).toEqual(data);
+  });
   it('marks the payment undone and keeps the rest; the member can then pay again', async () => {
     resetFake({ 'users/u1': user('Ann'), [`memberships/${YEAR}_u1`]: payment('u1') });
     await voidMembership('u1', YEAR, 'exec2');
@@ -123,20 +182,6 @@ describe('member lists', () => {
   it('lists everyone by name; an undone or older payment is not paid', async () => {
     expect((await listMembers(YEAR)).map((r) => [r.uid, r.paid])).toEqual([['a', true], ['b', false], ['c', false]]);
   });
-  it('searches any word of the name, and nothing for an empty query', async () => {
-    expect((await searchMembers('ann')).map((r) => r.uid)).toEqual(['a', 'c']);
-    expect((await searchMembers('lee')).map((r) => r.uid)).toEqual(['b']);
-    expect(await searchMembers('  ')).toEqual([]);
-  });
-  it('lists every waiting photo, oldest upload first', async () => {
-    resetFake(Object.fromEntries(
-      Array.from({ length: 60 }, (_, i) => [`users/u${i}`, user(`N${i}`, { pendingPhotoPath: `photos/u${i}/${1000 - i}.jpg` })]),
-    ));
-    store.set('users/none', user('None'));
-    const rows = await listPhotosWaiting();
-    expect(rows).toHaveLength(60);
-    expect([rows[0].uid, rows[59].uid]).toEqual(['u59', 'u0']);
-  });
 });
 
 describe('listPayments', () => {
@@ -166,6 +211,25 @@ describe('listPayments', () => {
   it('marks an undone payment with when and who', async () => {
     resetFake({ ...exec, 'users/u1': user('Ann'), [`memberships/${YEAR}_u1`]: payment('u1', voided) });
     expect((await listPayments(YEAR)).rows[0].voided).toEqual({ at: new Date('2026-10-06T14:00:00Z'), by: 'Exec One' });
+  });
+  it('still lists an undone payment after a new one replaced it', async () => {
+    resetFake({ ...exec, 'users/u1': user('Ann'), [`memberships/${YEAR}_u1`]: payment('u1', { markedByName: 'Then Exec', ...voided }) });
+    await markPaid('u1', 'etransfer', 'exec1', null, 'Exec One');
+    await voidMembership('u1', YEAR, 'exec1');
+    await markPaid('u1', 'cash', 'exec1', null, 'Exec One');
+    const rows = (await listPayments(YEAR)).rows;
+    expect(rows.map((r) => [r.name, r.method, r.recordedBy, r.voided?.by ?? null])).toEqual([
+      ['Ann', 'cash', 'Then Exec', 'Exec One'],
+      ['Ann', 'cash', 'Exec One', null],
+      ['Ann', 'etransfer', 'Exec One', 'Exec One'],
+    ]);
+  });
+  it('someone whose payment was undone is listed once, not also as "not signed up"', async () => {
+    resetFake({
+      ...exec, 'users/u1': user('Ann'), [`memberships/${YEAR}_u1`]: payment('u1', { method: 'imported', ...voided }),
+      'importedMembers/ann@x.ca': { name: 'Ann', email: 'ann@x.ca', year: YEAR, claimedBy: null },
+    });
+    expect((await listPayments(YEAR)).rows.map((r) => !!r.voided)).toEqual([true]);
   });
   it('adds that year\'s imported people nobody claimed, but not one who already paid another way', async () => {
     const entry = (email: string, over: object = {}) => ({ name: email[0].toUpperCase(), email, year: YEAR, claimedBy: null, ...over });

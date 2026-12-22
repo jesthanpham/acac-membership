@@ -351,6 +351,7 @@ describe('memberships', () => {
   });
   it('denies extra or missing fields', async () => {
     await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { extra: true })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { previous: [] })));
     await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { note: 'free' })));
     const { paidAt: _p, ...noPaidAt } = m('carol');
     await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), noPaidAt));
@@ -412,14 +413,27 @@ describe('memberships', () => {
 
     describe('once voided', () => {
       beforeEach(() => seedDoc(alicePaid, { voidedAt: new Date('2026-10-01'), voidedBy: 'exec1' }));
-      it('a new payment can replace it', async () => {
-        await assertSucceeds(setDoc(doc(as('exec2'), alicePaid), m('alice', { markedBy: 'exec2', method: 'etransfer' })));
+      const undone = async () => {
+        const old = (await getDoc(doc(as('exec1'), alicePaid))).data()!;
+        return { method: 'cash', markedBy: 'exec1', markedByName: null, paidAt: old.paidAt, voidedAt: old.voidedAt, voidedBy: 'exec1' };
+      };
+      it('a new payment can replace it, if the undone one is kept as it was', async () => {
+        const previous = [await undone()];
+        const pay = (over: Record<string, unknown>) =>
+          setDoc(doc(as('exec2'), alicePaid), m('alice', { markedBy: 'exec2', method: 'etransfer', ...over }));
+        await assertFails(pay({}));
+        await assertFails(pay({ previous: [] }));
+        await assertFails(pay({ previous: [{ ...previous[0], voidedBy: 'exec2' }] }));
+        await assertFails(pay({ previous: [...previous, ...previous] }));
+        await assertSucceeds(pay({ previous }));
       });
       it('the new payment is checked like any other', async () => {
-        await assertFails(setDoc(doc(as('exec2'), alicePaid), m('alice', { markedBy: 'exec1' })));
-        await assertFails(setDoc(doc(as('exec1'), alicePaid), m('alice', { paidAt: new Date('2026-01-01') })));
-        await assertFails(setDoc(doc(as('exec1'), alicePaid), m('bob')));
-        await assertFails(setDoc(doc(as('alice'), alicePaid), m('alice', { markedBy: 'alice' })));
+        const previous = [await undone()];
+        await assertFails(setDoc(doc(as('exec2'), alicePaid), m('alice', { markedBy: 'exec1', previous })));
+        await assertFails(setDoc(doc(as('exec1'), alicePaid), m('alice', { paidAt: new Date('2026-01-01'), previous })));
+        await assertFails(setDoc(doc(as('exec1'), alicePaid), m('bob', { previous })));
+        await assertFails(setDoc(doc(as('exec1'), alicePaid), m('alice', { extra: 1, previous })));
+        await assertFails(setDoc(doc(as('alice'), alicePaid), m('alice', { markedBy: 'alice', previous })));
       });
       it('it cannot be un-voided or voided again', async () => {
         await assertFails(updateDoc(doc(as('exec1'), alicePaid), { voidedAt: null, voidedBy: null }));

@@ -29,7 +29,7 @@ export const getServerTime = onCall(OPTIONS, () => ({ now: Date.now() }));
 /**
  * Activates the caller if their verified token email is on this year's imported paid list. The entry is marked
  * claimed even if the member has already paid another way, so nobody else can be matched to it later. An exec's
- * "Undo payment" stands: a voided membership is not brought back by the entry that this member already used.
+ * "Undo payment" stands: once a payment was undone, only an exec can record a new one.
  */
 export const claimImportedMembership = onCall(OPTIONS, async (req): Promise<ClaimResult> => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
@@ -46,20 +46,17 @@ export const claimImportedMembership = onCall(OPTIONS, async (req): Promise<Clai
 
   return db.runTransaction(async (tx): Promise<ClaimResult> => {
     const [imp, existing] = await Promise.all([tx.get(importRef), tx.get(membershipRef)]);
-    const voided = existing.exists && existing.data()?.voidedAt != null;
-    const paid = existing.exists && !voided;
     const entry = imp.data();
     const onList = entry?.year === year;
     const claimedBy: string | null = entry?.claimedBy ?? null;
 
-    if (paid) {
+    if (existing.exists) {
+      if (existing.data()?.voidedAt != null) return { claimed: false, reason: 'already-claimed' };
       if (onList && claimedBy === null) tx.update(importRef, { claimedBy: uid });
       return { claimed: true };
     }
     if (!onList) return { claimed: false, reason: 'not-on-list' };
-    if (claimedBy !== null && (claimedBy !== uid || voided)) {
-      return { claimed: false, reason: 'already-claimed' };
-    }
+    if (claimedBy !== null && claimedBy !== uid) return { claimed: false, reason: 'already-claimed' };
 
     const importedBy: string | null = entry?.importedBy ?? null;
     const importer = importedBy ? await tx.get(db.doc(`users/${importedBy}`)) : null;

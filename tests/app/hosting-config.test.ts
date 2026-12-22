@@ -40,6 +40,13 @@ describe('security headers on every page', () => {
     expect(directive('img-src')).toContain('blob:');
   });
 
+  test('the app can reach our functions, and the scanner can start its worker', () => {
+    const { prod } = JSON.parse(readFileSync(join(__dirname, '../../.firebaserc'), 'utf8')).projects;
+    const region = /const REGION = '([^']+)'/.exec(readFileSync(join(__dirname, '../../functions/src/index.ts'), 'utf8'))?.[1];
+    expect(directive('connect-src')).toContain(`https://${region}-${prod}.cloudfunctions.net`);
+    expect(directive('worker-src')).toContain('blob:');
+  });
+
   test('file types are not guessed and full addresses are not sent to other sites', () => {
     expect(header('X-Content-Type-Options')).toBe('nosniff');
     expect(['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin']).toContain(header('Referrer-Policy'));

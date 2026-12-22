@@ -12,6 +12,15 @@ export interface UserDoc {            // users/{uid}
   pendingPhotoPath: string | null;    // awaiting exec approval
   createdAt: Timestamp;
 }
+/** A payment that was undone and then replaced by a new one. */
+export interface UndonePayment {
+  method: PaymentMethod;
+  markedBy: string | null;
+  markedByName: string | null;
+  paidAt: Timestamp;
+  voidedAt: Timestamp | null;
+  voidedBy: string | null;
+}
 export interface MembershipDoc {      // memberships/{year}_{uid}
   uid: string;
   year: string;                       // "2026-27"
@@ -21,6 +30,7 @@ export interface MembershipDoc {      // memberships/{year}_{uid}
   paidAt: Timestamp;                  // for imported: when it was claimed, not when they paid
   voidedAt?: Timestamp | null;        // set when an exec undid the payment; missing on old docs
   voidedBy?: string | null;
+  previous?: UndonePayment[];         // undone payments this one replaced, oldest first; missing if none
 }
 export interface ImportedMemberDoc {  // importedMembers/{email}
   name: string;
