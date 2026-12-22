@@ -8,16 +8,20 @@ import { getInstallEvent, setInstallEvent, startCapturingInstallPrompt, subscrib
 export const DISMISS_KEY = 'acac.a2hs.dismissedAt';
 const HIDE_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** Safari's own flag for a page opened from the home screen. */
+type SafariNavigator = Navigator & { standalone?: boolean };
+
+const INSTALLED = '(display-mode: standalone), (display-mode: minimal-ui)';
+
 function isStandalone(): boolean {
-  const w = window as any;
-  return Boolean(w.matchMedia?.('(display-mode: standalone)').matches || w.navigator?.standalone);
+  return window.matchMedia?.(INSTALLED).matches === true || (window.navigator as SafariNavigator).standalone === true;
 }
 
 function isIosSafari(): boolean {
-  const nav = window.navigator as any;
-  const ua: string = nav?.userAgent ?? '';
+  const nav = window.navigator;
+  const ua = nav.userAgent;
   // iPadOS Safari reports itself as a Mac, but a Mac has no touch screen.
-  if (nav?.platform === 'MacIntel' && nav?.maxTouchPoints > 1) return true;
+  if (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1) return true;
   return /iPhone|iPad|iPod/.test(ua) && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
 }
 
@@ -85,7 +89,7 @@ const styles = StyleSheet.create({
     maxWidth: 380,
     width: '100%',
     alignSelf: 'center',
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: color.line,
     borderRadius: radius.md,
     padding: space.md + 2,

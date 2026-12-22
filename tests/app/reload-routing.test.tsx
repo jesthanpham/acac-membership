@@ -1,11 +1,15 @@
 // Reloading a page must not lose the URL while the session is still loading. Uses the real router and root layout.
 jest.unmock('expo-router');
-import { act, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import * as RootLayout from '../../app/_layout';
+import * as NotFound from '../../app/+not-found';
+import * as authLayout from '../../app/(auth)/_layout';
+import * as Join from '../../app/(auth)/join';
+import * as Welcome from '../../app/(auth)/welcome';
 import * as execLayout from '../../app/(exec)/_layout';
 
 type S = { status: string; uid: string | null; user: object | null };
@@ -41,8 +45,12 @@ const page = (label: string) => {
 
 const routes = () => ({
   _layout: RootLayout,
-  '(auth)/_layout': () => <Stack screenOptions={{ headerShown: false }} />,
+  '+not-found': NotFound,
+  '(auth)/_layout': authLayout,
+  '(auth)/join': Join,
   '(auth)/sign-in': page('sign-in'),
+  '(auth)/sign-up': page('sign-up'),
+  '(auth)/welcome': Welcome,
   '(setup)/finish-setup': page('setup'),
   '(member)/_layout': () => <Stack screenOptions={{ headerShown: false }} />,
   '(member)/index': page('card'),
@@ -92,7 +100,36 @@ test('a member who opens an exec link lands on their card', async () => {
   expect(screen.queryByText('page:door')).toBeNull();
 });
 
-test('a signed-out visitor on an exec link gets sign-in', async () => {
-  await reloadOn('/events/e1/scan', signedOut);
-  expect(screen.getByText('page:sign-in')).toBeTruthy();
+test('an owner reloading the door scanner stays on the door scanner', async () => {
+  await reloadOn('/events/e1/scan', { ...exec, user: { role: 'owner', name: 'O' } });
+  expect(screen.getByText('page:door')).toBeTruthy();
+});
+
+test.each(['/', '/events/e1/scan'])('a signed-out visitor on %s can choose to join or sign in', async (url) => {
+  await reloadOn(url, signedOut);
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Join ACAC' })));
+  expect(screen.getByText('page:sign-up')).toBeTruthy();
+});
+
+test('the /join link opens sign-up', async () => {
+  await reloadOn('/join', signedOut);
+  expect(screen.getByText('page:sign-up')).toBeTruthy();
+});
+
+test('the /join link takes someone already signed in to their card', async () => {
+  await reloadOn('/join', member);
+  expect(screen.getByText('page:card')).toBeTruthy();
+});
+
+test('an unknown address says so and leads back to the card', async () => {
+  await reloadOn('/nope', member);
+  expect(screen.getByText('Page not found')).toBeTruthy();
+  await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Go to my card' })));
+  expect(screen.getByText('page:card')).toBeTruthy();
+});
+
+test('members have no tab bar', async () => {
+  await reloadOn('/', member);
+  expect(screen.queryAllByRole('tab')).toEqual([]);
 });

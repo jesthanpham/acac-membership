@@ -59,6 +59,12 @@ test('exec gets member and exec screens', async () => {
   expect(screens()).toEqual(['screen:(member)', 'screen:(exec)']);
 });
 
+test('owner gets the same screens as an exec', async () => {
+  mockSession('signed-in', 'owner');
+  await render(<RootLayout />);
+  expect(screens()).toEqual(['screen:(member)', 'screen:(exec)']);
+});
+
 test('needs-profile routes to Finish setting up and nothing else', async () => {
   mockSession('needs-profile');
   await render(<RootLayout />);

@@ -10,7 +10,8 @@ module.exports = {
   // Never treat API-style paths as app navigations.
   navigateFallbackDenylist: [/^\/__\//, /^\/_\//, /\.[a-z0-9]+$/i],
   maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-  skipWaiting: true,
+  // A new version waits until the app asks for it (src/pwa/updates.ts), so open tabs keep their build files.
+  skipWaiting: false,
   clientsClaim: true,
   cleanupOutdatedCaches: true,
 };

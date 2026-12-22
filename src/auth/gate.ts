@@ -15,12 +15,14 @@ export function gateFor(
   savedCard: Pick<CardSnapshot, 'qrValue' | 'exec'> | null = null,
 ) {
   const { status, uid } = session;
+  const role: string | undefined = session.user?.role;
+  const isExec = role === 'exec' || role === 'owner'; // an owner can do everything an exec can
   const offlineCard = status === 'loading' && !!uid && savedCard?.qrValue === encodeMemberQr(uid);
   return {
     // (auth) stays mounted while loading so the sign-up screen survives createAccount.
     auth: !offlineCard && (status === 'signed-out' || status === 'loading'),
     member: status === 'signed-in' || offlineCard,
-    exec: (status === 'signed-in' && session.user?.role === 'exec') || (offlineCard && savedCard?.exec === true),
+    exec: (status === 'signed-in' && isExec) || (offlineCard && savedCard?.exec === true),
     setup: status === 'needs-profile',
     spinner: status === 'loading' && !signingUp && !offlineCard,
     serverError: status === 'error',
