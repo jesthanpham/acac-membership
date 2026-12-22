@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/jesthanpham/acac-membership/actions/workflows/ci.yml/badge.svg)](https://github.com/jesthanpham/acac-membership/actions/workflows/ci.yml)
 
-A digital membership card for the Asian Canadian Association Carleton (ACAC), replacing the club's plastic cards for about 150 members. Members show it at partner stores for a discount and at ACAC events to pay the member price. It has to pass a two-second look from a cashier, and a screenshot of someone else's card must not pass.
+A digital membership card for the Asian Canadians Association Carleton (ACAC), replacing the club's plastic cards for about 150 members. Members show it at partner stores for a discount and at ACAC events to pay the member price. It has to pass a two-second look from a cashier, and a screenshot of someone else's card must not pass.
 
-Status: built and tested, launching in January 2027 (winter term). It isn't deployed yet and hasn't been tested on real phones. [`docs/LAUNCH.md`](docs/LAUNCH.md) is the checklist for both.
+Status: built and tested, launching in January 2027 (winter term). A pre-launch build is online, but it hasn't been tested on real phones yet. [`docs/LAUNCH.md`](docs/LAUNCH.md) is the launch checklist.
 
 It's an Expo (React Native) app exported as a website, so a student scans a QR code at the booth and signs up in the browser with nothing to install. The same code can be built for the App Store and Google Play later.
 
@@ -26,7 +26,7 @@ A student scans the QR code on the table, creates an account and takes a selfie.
 
 About 150 people paid for 2026-27 before the app existed. An exec imports that list as a CSV. When someone on it signs up with the same, verified email, the `claimImportedMembership` Cloud Function activates them in a transaction. Their selfie still waits for an exec's approval.
 
-A membership covers one school year (Sept 1 to Aug 31, Toronto time). Every payment records who marked it, when, and how it was paid, so the treasurer can reconcile. On the Members screen, Export payments downloads this year's payments as a CSV (name, email, method, when paid in Toronto time, who recorded it, membership year). A paid member with no user record stays in the file, marked in its Note column. Someone on the imported list who hasn't signed up yet is not in it.
+A membership covers one school year (Sept 1 to Aug 31, Toronto time). Every cash or e-transfer payment records who marked it, when, and how it was paid, so the treasurer can reconcile. On the Members screen, Export payments downloads this year's payments as a CSV (name, email, method, when paid in Toronto time, who recorded it, membership year). A paid member with no user record stays in the file, marked in its Note column. Someone on the imported list who hasn't signed up yet is not in it.
 
 ## At the door
 
@@ -76,7 +76,7 @@ The trust boundary is the edge of the phone. The app hides exec screens from mem
 
 ## Run it locally
 
-You need Node 22 and Java (for the Firebase emulators). No Firebase project is needed.
+You need Node 22 and Java 21 or newer (for the Firebase emulators). No Firebase project is needed.
 
 ```bash
 npm install && npm --prefix functions install

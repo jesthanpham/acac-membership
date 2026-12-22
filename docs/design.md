@@ -1,10 +1,10 @@
 # ACAC Membership App: Design
 
-Written 2026-11-26. Status: draft, waiting for approval.
+Written 2026-11-26. Status: built.
 
 ## Why
 
-The Asian Canadian Association Carleton (ACAC) sells $10 memberships. Today a member pays an exec in cash or by
+The Asian Canadians Association Carleton (ACAC) sells $10 memberships. Today a member pays an exec in cash or by
 e-transfer and gets a plastic card. They show it at partner stores for a discount, and at ACAC events to pay the
 member price. Cards get lost or destroyed, and once in a while people share them.
 
