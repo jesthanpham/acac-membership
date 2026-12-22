@@ -1,149 +1,118 @@
-import { useRouter, type Href } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
-import { listPayments, listPhotosWaiting, searchMembers, type MemberRow } from '@/data/memberships';
-import { formatYear, membershipYear } from '@/domain/membershipYear';
-import { paymentsCsv } from '@/domain/paymentsCsv';
-import { saveTextFile } from '@/ui/saveTextFile';
+import { useRouter } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
+import type { MemberListRow } from '@/data/memberships';
+import { filterMembers } from '@/domain/memberSearch';
+import { ExportPayments, type ExportNote } from '@/exec/ExportPayments';
+import { useMemberList } from '@/exec/useMemberList';
+import { Avatar } from '@/ui/Avatar';
 import { Button, Field } from '@/ui/form';
-import { EmptyNote, Flag, ListRow, Notice, Page, ScreenHeader, TextButton, useWide } from '@/ui/kit';
-import { color, space } from '@/ui/theme';
+import { Banner, Chip, EmptyState, Flag, ListRow, Notice, Page, ScreenHeader, SkeletonRows, StatusBadge, TwoColumn, useWide } from '@/ui/kit';
+import { color, space, type, width } from '@/ui/theme';
+
+type Filter = 'all' | 'unpaid' | 'photos';
+const FILTERS: Record<Filter, { label: string; keep: (m: MemberListRow) => boolean }> = {
+  all: { label: 'All', keep: () => true },
+  unpaid: { label: 'Not paid', keep: (m) => !m.paid },
+  photos: { label: 'Photos waiting', keep: (m) => !!m.pendingPhotoPath },
+};
+const KEYS = Object.keys(FILTERS) as Filter[];
 
 export default function Members() {
   const router = useRouter();
   const wide = useWide();
+  const { rows, failed, retry } = useMemberList();
   const [q, setQ] = useState('');
-  const [waiting, setWaiting] = useState(false);
-  const [rows, setRows] = useState<MemberRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
-  const [exportNote, setExportNote] = useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [note, setNote] = useState<ExportNote | null>(null);
 
-  const exportPayments = async () => {
-    const year = membershipYear(new Date());
-    const label = formatYear(year);
-    setExporting(true);
-    setExportNote(null);
-    try {
-      const { rows: payments, truncated } = await listPayments(year);
-      if (truncated) {
-        setExportNote({ tone: 'error', text: `There are too many payments for ${label} to export at once. Nothing was saved.` });
-      } else if (payments.length === 0) {
-        setExportNote({ tone: 'info', text: `No payments recorded for ${label} yet.` });
-      } else {
-        await saveTextFile(`acac-payments-${year}.csv`, paymentsCsv(payments));
-        const unknown = payments.filter((r) => r.note).length;
-        setExportNote({
-          tone: unknown ? 'warn' : 'info',
-          text:
-            `Saved ${payments.length} ${payments.length === 1 ? 'payment' : 'payments'} for ${label}.` +
-            (unknown ? ` ${unknown} ${unknown === 1 ? 'row has' : 'rows have'} no user record. See the Note column.` : ''),
-        });
-      }
-    } catch {
-      setExportNote({ tone: 'error', text: 'Could not export payments. Check your connection.' });
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const res = waiting ? await listPhotosWaiting() : await searchMembers(q);
-        if (!cancelled) {
-          setRows(res);
-          setError(null);
-        }
-      } catch {
-        if (!cancelled) setError('Could not load members. Check your connection.');
-      }
-    };
-    if (waiting) {
-      run();
-      return () => {
-        cancelled = true;
-      };
-    }
-    const t = setTimeout(run, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [q, waiting]);
+  const shown = useMemo(() => filterMembers((rows ?? []).filter(FILTERS[filter].keep), q), [rows, filter, q]);
+  const search = q.trim();
 
   const tools = (
-    <View style={[styles.tools, wide && styles.toolsWide]}>
-      <Button label="Scan QR" onPress={() => router.push('/scan-member' as Href)} />
-      <View style={[styles.nav, wide && styles.navWide]}>
-        <TextButton label="Events" onPress={() => router.push('/events' as Href)} />
-        <TextButton label="Partners" onPress={() => router.push('/manage-partners' as Href)} />
-        <TextButton label="Import list" onPress={() => router.push('/import' as Href)} />
+    <>
+      <Field label="Search" accessibilityLabel="Search" icon="search" value={q} onChangeText={setQ} placeholder="Name or email" autoCapitalize="none" autoCorrect={false} />
+      <View style={styles.chips}>
+        {KEYS.map((k) => (
+          <Chip key={k} label={FILTERS[k].label} count={rows?.filter(FILTERS[k].keep).length} selected={filter === k} onPress={() => setFilter(k)} />
+        ))}
       </View>
-      <Field
-        label="Search"
-        value={q}
-        onChangeText={(t) => {
-          setWaiting(false);
-          setQ(t);
-        }}
-        placeholder="Search name or email"
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-      <Button label="Photos waiting" compact secondary={!waiting} onPress={() => setWaiting((w) => !w)} />
-      <Button label={exporting ? 'Preparing…' : 'Export payments'} compact secondary disabled={exporting} onPress={exportPayments} />
-      {exportNote ? <Notice tone={exportNote.tone}>{exportNote.text}</Notice> : null}
+    </>
+  );
+
+  const top = (
+    <View>
+      <View style={styles.summary}>
+        <Text style={styles.count}>{rows ? `${shown.length} ${shown.length === 1 ? 'person' : 'people'}` : ''}</Text>
+        <ExportPayments onNote={setNote} />
+      </View>
+      {note ? (
+        <View accessibilityLiveRegion="polite">
+          <Notice tone={note.tone}>{note.text}</Notice>
+        </View>
+      ) : null}
+      {rows && failed ? <Banner icon="offline" text="Couldn't refresh. This list may be out of date." actionLabel="Retry" onAction={retry} /> : null}
     </View>
   );
-  const list = (
-    <View style={styles.list}>
-      {error ? <Notice tone="error">{error}</Notice> : null}
-      <FlatList
-        data={rows}
-        keyExtractor={(r) => r.uid}
-        ListEmptyComponent={<EmptyNote>{waiting ? 'No photos waiting.' : q.trim() ? 'No matches.' : ''}</EmptyNote>}
-        renderItem={({ item }) => (
-          <ListRow
-            title={item.name}
-            meta={
-              <>
-                {item.email}
-                {item.pendingPhotoPath ? ' · ' : ''}
-                {item.pendingPhotoPath ? <Flag>Photo pending</Flag> : null}
-              </>
-            }
-            onPress={() => router.push(`/members/${item.uid}` as Href)}
-          />
-        )}
-      />
-    </View>
+
+  const empty = search ? (
+    <EmptyState
+      icon="search"
+      title={`Nobody matches “${search}”`}
+      hint={filter === 'all' ? 'Check the spelling, or try their email.' : `Only looking in “${FILTERS[filter].label}”.`}
+      actionLabel={filter === 'all' ? undefined : 'Search everyone'}
+      onAction={() => setFilter('all')}
+    />
+  ) : filter === 'unpaid' && rows?.length ? (
+    <EmptyState icon="check" title="Everyone has paid" />
+  ) : filter === 'photos' ? (
+    <EmptyState icon="camera" title="No photos waiting" />
+  ) : (
+    <EmptyState icon="people" title="No members yet" hint="People show up here once they join." />
+  );
+
+  const list = rows ? (
+    <FlatList
+      data={shown}
+      keyExtractor={(m) => m.uid}
+      keyboardShouldPersistTaps="handled"
+      initialNumToRender={12}
+      windowSize={5}
+      ListHeaderComponent={top}
+      ListEmptyComponent={empty}
+      renderItem={({ item }) => (
+        <ListRow
+          title={item.name}
+          meta={item.email}
+          leading={<Avatar name={item.name} photoPath={item.photoPath} />}
+          status={<StatusBadge status={item.paid ? 'active' : 'unpaid'} />}
+          onPress={() => router.push(`/members/${item.uid}`)}
+        >
+          {item.pendingPhotoPath ? <Flag>Photo waiting</Flag> : null}
+        </ListRow>
+      )}
+    />
+  ) : (
+    <>
+      {top}
+      {failed ? (
+        <EmptyState icon="offline" title="Couldn't load members" hint="Check your connection and try again." actionLabel="Retry" onAction={retry} />
+      ) : (
+        <SkeletonRows label="Loading members" />
+      )}
+    </>
   );
 
   return (
-    <Page max={wide ? 1040 : 640} gap={space.md}>
-      <ScreenHeader title="Members" />
-      {wide ? (
-        <View style={styles.cols}>
-          {tools}
-          {list}
-        </View>
-      ) : (
-        <>
-          {tools}
-          {list}
-        </>
-      )}
+    <Page max={wide ? width.wide : width.list}>
+      <ScreenHeader title="Members" right={<Button label="Scan card" icon="scan" compact onPress={() => router.push('/scan-member')} />} />
+      <TwoColumn fill side={tools} main={list} />
     </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  tools: { gap: space.md },
-  toolsWide: { width: 300 },
-  nav: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-  navWide: { justifyContent: 'flex-start', gap: space.md },
-  cols: { flex: 1, flexDirection: 'row', gap: 56, alignItems: 'flex-start' },
-  list: { flex: 1, width: '100%', borderTopWidth: 2, borderTopColor: color.ink },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  summary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  count: { ...type.small, color: color.muted, fontVariant: ['tabular-nums'] },
 });

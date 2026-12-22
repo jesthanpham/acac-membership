@@ -97,12 +97,15 @@ export async function deletePhoto(path: string): Promise<void> {
  */
 export async function rejectPhoto(uid: string, pendingPath: string): Promise<void> {
   const userRef = doc(db, 'users', uid);
-  await saveNow(async (tx) => {
+  const approvedPath = await saveNow(async (tx) => {
     const snap = await tx.get(userRef);
     const user = snap.exists() ? snap.data() : null;
     if (user?.pendingPhotoPath !== pendingPath) throw new Error(PHOTO_CHANGED);
     tx.update(userRef, { pendingPhotoPath: null });
+    return user.photoPath ?? null;
   });
+  // The same file can be both, if they sent their approved photo again. The card still needs it.
+  if (pendingPath === approvedPath) return;
   // The path is the member's own text, so never delete outside their folder.
   if (!pendingPath.startsWith(`photos/${uid}/`)) return;
   await deletePhoto(pendingPath).catch((e) => console.warn('could not delete the rejected photo', e));

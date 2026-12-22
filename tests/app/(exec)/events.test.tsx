@@ -1,38 +1,97 @@
-import { render, screen } from '@testing-library/react-native';
-import { useEvents } from '@/data/events';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { createEvent, useEvents } from '@/data/events';
+import { SaveTimeoutError } from '@/data/saving';
 import Events from '../../../app/(exec)/events/index';
 
+const mockRouter = { push: jest.fn() };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/firebase', () => ({ db: {} }));
 jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', user: null, uid: 'exec1' }) }));
 jest.mock('@/data/events', () => ({ useEvents: jest.fn(), createEvent: jest.fn() }));
 
 const set = (state: object) => (useEvents as jest.Mock).mockReturnValue({ events: [], loaded: true, error: false, ...state });
-
-beforeEach(() => jest.clearAllMocks());
-
-test('says it is loading, not "No events yet", before the first snapshot', async () => {
-  set({ loaded: false });
+const event = { id: 'e1', name: 'Mooncake Night', date: '2027-01-15', createdBy: 'exec1', nonMemberCount: 0 };
+const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+const fill = async (name: string, date: string) => {
   await render(<Events />);
-  expect(screen.getByText('Loading events…')).toBeTruthy();
-  expect(screen.queryByText('No events yet.')).toBeNull();
-});
+  await press('New event');
+  await fireEvent.changeText(screen.getByLabelText('Event name'), name);
+  await fireEvent.changeText(screen.getByLabelText('Event date'), date);
+  await press('Create event');
+};
 
-test('shows a connection error instead of an empty list when the listener fails', async () => {
-  set({ error: true });
-  await render(<Events />);
-  expect(screen.getByText('Could not load events. Check your connection.')).toBeTruthy();
-  expect(screen.queryByText('No events yet.')).toBeNull();
-});
-
-test('says there are no events once loaded and empty', async () => {
+beforeEach(() => {
+  jest.clearAllMocks();
   set({});
-  await render(<Events />);
-  expect(screen.getByText('No events yet.')).toBeTruthy();
+  (createEvent as jest.Mock).mockResolvedValue('new1');
 });
 
-test('lists events', async () => {
-  set({ events: [{ id: 'e1', name: 'Mooncake Night', date: '2026-09-17', createdBy: 'exec1', nonMemberCount: 0 }] });
+test('loading, offline and empty lists read differently', async () => {
+  set({ loaded: false });
+  const view = await render(<Events />);
+  expect(screen.getByLabelText('Loading events')).toBeTruthy();
+  expect(screen.queryByText('No events yet')).toBeNull();
+  set({ error: true });
+  await view.rerender(<Events />);
+  expect(screen.getByText("Couldn't load events")).toBeTruthy();
+  expect(screen.queryByText('No events yet')).toBeNull();
+  set({});
+  await view.rerender(<Events />);
+  expect(screen.getByText('No events yet')).toBeTruthy();
+});
+
+test('lists events with readable dates, and is a first page with no way back', async () => {
+  set({ events: [event] });
+  await render(<Events />);
+  expect(screen.getByText('Fri, Jan 15, 2027')).toBeTruthy();
+  expect(screen.queryByText('2027-01-15')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Back/ })).toBeNull();
+  await fireEvent.press(screen.getByText('Mooncake Night'));
+  expect(mockRouter.push).toHaveBeenCalledWith('/events/e1');
+});
+
+test('keeps the list up when the connection drops', async () => {
+  set({ events: [event], error: true });
   await render(<Events />);
   expect(screen.getByText('Mooncake Night')).toBeTruthy();
-  expect(screen.getByText('2026-09-17')).toBeTruthy();
+  expect(screen.getByText('No connection. This list may be out of date.')).toBeTruthy();
+});
+
+test('creates an event and opens it', async () => {
+  await fill('  Gala ', '2027-02-28');
+  expect(createEvent).toHaveBeenCalledWith('Gala', '2027-02-28', 'exec1');
+  expect(mockRouter.push).toHaveBeenCalledWith('/events/new1');
+});
+
+test.each([
+  ['no name', ' ', '2027-02-28', 'Give the event a name.'],
+  ['a long name', 'x'.repeat(121), '2027-02-28', 'Use 120 characters or fewer.'],
+  ['a day that does not exist', 'Gala', '2027-02-30', 'Pick a real date.'],
+  ['no date', 'Gala', '', 'Pick a real date.'],
+])('refuses %s', async (_n, name, date, message) => {
+  await fill(name, date);
+  expect(screen.getByText(message)).toBeTruthy();
+  expect(createEvent).not.toHaveBeenCalled();
+});
+
+test('a failed create keeps what was typed', async () => {
+  (createEvent as jest.Mock).mockRejectedValueOnce(new Error('x'));
+  await fill('Gala', '2027-02-28');
+  expect(screen.getByText("Couldn't create the event. Try again.")).toBeTruthy();
+  expect(screen.getByDisplayValue('Gala')).toBeTruthy();
+});
+
+test('after a timeout it says to look for the event first, since it may be there', async () => {
+  (createEvent as jest.Mock).mockRejectedValueOnce(new SaveTimeoutError(true));
+  await fill('Gala', '2027-02-28');
+  expect(screen.getByText(/Look for it in the list before you try again/)).toBeTruthy();
+});
+
+test('tapping Create twice makes one event', async () => {
+  let finish!: (id: string) => void;
+  (createEvent as jest.Mock).mockReturnValueOnce(new Promise((r) => (finish = r)));
+  await fill('Gala', '2027-02-28');
+  await press('Create event');
+  expect(createEvent).toHaveBeenCalledTimes(1);
+  await act(async () => finish('new1'));
 });

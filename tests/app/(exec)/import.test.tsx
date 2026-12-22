@@ -1,79 +1,146 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import { importMembers } from '@/data/imports';
-import { formatYear, membershipYear } from '@/domain/membershipYear';
+import { importMemberList } from '@/data/imports';
+import { formatYear, membershipYear, shiftYear } from '@/domain/membershipYear';
 import ImportScreen from '../../../app/(exec)/import';
 
-const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => false) };
+const mockRouter = { push: jest.fn(), dismissTo: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
-jest.mock('@/data/imports', () => ({ importMembers: jest.fn(async () => ({ added: 2, renewed: 3, skipped: 1 })) }));
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { name: 'Exec One', role: 'exec' } }) }));
+jest.mock('@/data/imports', () => ({ importMemberList: jest.fn() }));
 
 const year = membershipYear(new Date());
-beforeEach(() => jest.clearAllMocks());
-
-const paste = (text: string) => fireEvent.changeText(screen.getByPlaceholderText('Paste CSV here (name,email)'), text);
-
-test('shows the year and keeps Import disabled with nothing pasted', async () => {
-  await render(<ImportScreen />);
-  expect(screen.getByText(`Importing for ${formatYear(year)}`)).toBeTruthy();
-  expect(screen.getByLabelText('Import').props.accessibilityState?.disabled).toBe(true);
+const label = formatYear(year);
+const report = (o: object = {}) => ({ year, imported: 0, renewed: 0, linked: 0, skipped: 0, failed: [], chunks: [], ...o });
+const mockImport = importMemberList as jest.Mock;
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockImport.mockResolvedValue(report({ imported: 2 }));
 });
 
-test('previews good rows and errors with line numbers', async () => {
+const paste = (text: string) => fireEvent.changeText(screen.getByLabelText('Or paste the list'), text);
+const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+/** Paste, press the page's Import button, then confirm. */
+const importTwo = async () => {
   await render(<ImportScreen />);
-  await act(async () => paste('name,email\nAl,a@x.ca\nBo,nope\nCy,c@x.ca'));
-  expect(screen.getByText('2 members ready to import')).toBeTruthy();
+  await paste('name,email\nAl,a@x.ca\nBo,b@x.ca');
+  await press('Import 2 people');
+  await press('Import');
+};
+
+test('nothing can be imported before there is a list', async () => {
+  await render(<ImportScreen />);
+  expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
+});
+
+test('previews the people and folds the bad lines into one list', async () => {
+  await render(<ImportScreen />);
+  await paste('name,email\nAl,a@x.ca\nBo,nope\n,d@x.ca\nCy,c@x.ca');
+  expect(screen.getByLabelText('Ready to import: 2')).toBeTruthy();
+  expect(screen.getByLabelText('Lines skipped: 2')).toBeTruthy();
+  expect(screen.getByText('a@x.ca')).toBeTruthy();
+  expect(screen.queryByText('Line 3: Not a valid email')).toBeNull();
+  await press('2 lines will be skipped');
   expect(screen.getByText('Line 3: Not a valid email')).toBeTruthy();
-  expect(screen.getByText('Al · a@x.ca')).toBeTruthy();
-  expect(screen.getByLabelText('Import').props.accessibilityState?.disabled).toBeFalsy();
+  expect(screen.getByText('Line 4: Missing name')).toBeTruthy();
 });
 
-test('an unclosed quote is reported with its line', async () => {
+test('a list with no email column says so and cannot be imported', async () => {
   await render(<ImportScreen />);
-  await act(async () => paste('name,email\nAl,a@x.ca\n"Bo,b@x.ca\nCy,c@x.ca'));
-  expect(screen.getByText('1 member ready to import')).toBeTruthy();
-  expect(screen.getByText(/^Line 3: Unclosed quote/)).toBeTruthy();
+  await paste('name,phone\nAl,613');
+  expect(screen.getByText('Nobody to import. Line 1: No email column.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
 });
 
-test('only the first 10 rows are previewed', async () => {
+test('shows the first few rows and how many more there are', async () => {
   await render(<ImportScreen />);
-  const lines = Array.from({ length: 12 }, (_, i) => `N${i},e${i}@x.ca`).join('\n');
-  await act(async () => paste(`name,email\n${lines}`));
-  expect(screen.getByText('12 members ready to import')).toBeTruthy();
-  expect(screen.getByText('N9 · e9@x.ca')).toBeTruthy();
-  expect(screen.queryByText('N10 · e10@x.ca')).toBeNull();
+  await paste(`name,email\n${Array.from({ length: 12 }, (_, i) => `N${i},e${i}@x.ca`).join('\n')}`);
+  expect(screen.getByText('e4@x.ca')).toBeTruthy();
+  expect(screen.queryByText('e5@x.ca')).toBeNull();
+  expect(screen.getByText('and 7 more')).toBeTruthy();
 });
 
-test('Import calls importMembers and shows the result', async () => {
+test('asks first, and Cancel imports nothing', async () => {
   await render(<ImportScreen />);
-  await act(async () => paste('name,email\nAl,a@x.ca\nBo,b@x.ca'));
-  await act(async () => fireEvent.press(screen.getByLabelText('Import')));
-  expect(importMembers).toHaveBeenCalledWith([{ name: 'Al', email: 'a@x.ca' }, { name: 'Bo', email: 'b@x.ca' }], year);
-  expect(await screen.findByText('Added 2 · Renewed 3 (from an earlier year) · Skipped 1 (already imported)')).toBeTruthy();
+  await paste('name,email\nAl,a@x.ca\nBo,b@x.ca');
+  await press('Import 2 people');
+  expect(screen.getByText(`Import 2 people for ${label}?`)).toBeTruthy();
+  await press('Cancel');
+  expect(mockImport).not.toHaveBeenCalled();
+  expect(screen.queryByText(`Import 2 people for ${label}?`)).toBeNull();
 });
 
-test('shows an error when the import fails', async () => {
-  (importMembers as jest.Mock).mockRejectedValueOnce(new Error('x'));
+test('imports as the signed-in exec and leaves a summary up', async () => {
+  mockImport.mockResolvedValue(report({ imported: 1, renewed: 1, linked: 1, skipped: 4 }));
+  await importTwo();
+  expect(mockImport.mock.calls[0][0]).toEqual([{ name: 'Al', email: 'a@x.ca' }, { name: 'Bo', email: 'b@x.ca' }]);
+  expect(mockImport.mock.calls[0][1]).toMatchObject({ execUid: 'exec1', execName: 'Exec One', year });
+  expect(await screen.findByText(`Imported 2 people for ${label}.`)).toBeTruthy();
+  expect(screen.getByLabelText('New: 1')).toBeTruthy();
+  expect(screen.getByLabelText('Renewed: 1')).toBeTruthy();
+  expect(screen.getByLabelText('Already listed: 4')).toBeTruthy();
+  expect(screen.getByText(/^1 person already had an account matched last year/)).toBeTruthy();
+  await press('Import another list');
+  expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
+});
+
+test("next year's list can be loaded early", async () => {
+  const next = shiftYear(year, 1);
   await render(<ImportScreen />);
-  await act(async () => paste('name,email\nAl,a@x.ca'));
-  await act(async () => fireEvent.press(screen.getByLabelText('Import')));
-  expect(await screen.findByText('Import did not finish. Check your connection and press Import again. Anyone already imported will be skipped.')).toBeTruthy();
+  await fireEvent.press(screen.getByText(`Next year, ${formatYear(next)}`));
+  await paste('name,email\nAl,a@x.ca');
+  await press('Import 1 person');
+  expect(screen.getByText(`Import 1 person for ${formatYear(next)}?`)).toBeTruthy();
+  await press('Import');
+  expect(mockImport.mock.calls[0][1].year).toBe(next);
 });
 
-test('a picked file is read as text into the preview', async () => {
+test('counts up while groups are saved', async () => {
+  let finish!: (r: object) => void;
+  mockImport.mockReturnValue(new Promise((r) => (finish = r)));
+  await importTwo();
+  expect(screen.getByText(/^Importing. 0 saved so far/)).toBeTruthy();
+  await act(async () => mockImport.mock.calls[0][1].onChunk({ imported: 90, renewed: 10, linked: 0, failed: [], reason: null }));
+  expect(screen.getByText(/^Importing. 100 saved so far/)).toBeTruthy();
+  await act(async () => finish(report({ imported: 100 })));
+  expect(screen.queryByText(/^Importing/)).toBeNull();
+});
+
+test('names who failed and why, and tries only them again', async () => {
+  const bo = { name: 'Bo', email: 'b@x.ca' };
+  mockImport.mockResolvedValueOnce(report({ imported: 1, failed: [bo], chunks: [{ imported: 0, renewed: 0, linked: 0, failed: [bo], reason: 'No connection.' }] }));
+  await importTwo();
+  expect(await screen.findByText("1 person couldn't be imported. The other 1 person went through.")).toBeTruthy();
+  expect(screen.getByText('No connection.')).toBeTruthy();
+  expect(screen.getByText('Bo (b@x.ca)')).toBeTruthy();
+  mockImport.mockResolvedValueOnce(report({ imported: 1 }));
+  await press('Try 1 person again');
+  expect(mockImport.mock.calls[1][0]).toEqual([bo]);
+  expect(screen.getByText(`Imported 2 people for ${label}.`)).toBeTruthy();
+  expect(screen.queryByText('Bo (b@x.ca)')).toBeNull();
+});
+
+test('keeps the list when the import could not start', async () => {
+  mockImport.mockRejectedValue(new Error('offline'));
+  await importTwo();
+  expect(await screen.findByText(/^Couldn't start the import, so nothing was saved/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Import 2 people' })).toBeEnabled();
+});
+
+test('a picked file goes into the preview', async () => {
   (DocumentPicker.getDocumentAsync as jest.Mock).mockResolvedValue({
     canceled: false,
     assets: [{ uri: 'blob:x', name: 'list.csv', file: { text: async () => 'Name,Email\nDee,d@x.ca' } }],
   });
   await render(<ImportScreen />);
-  await act(async () => fireEvent.press(screen.getByLabelText('Choose CSV file')));
-  expect(await screen.findByText('1 member ready to import')).toBeTruthy();
+  await press('Choose CSV file');
+  expect(await screen.findByText('list.csv')).toBeTruthy();
+  expect(screen.getByText('d@x.ca')).toBeTruthy();
 });
 
-test('Back to members with no history (Members tab opened here) goes to the members list', async () => {
+test('goes back to More', async () => {
   await render(<ImportScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Back to members' }));
-  expect(mockRouter.back).not.toHaveBeenCalled();
-  expect(mockRouter.replace).toHaveBeenCalledWith('/members');
+  await press('Back to More');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/more');
 });

@@ -1,108 +1,148 @@
-import { useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
+import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { importMembers, type ImportResult } from '@/data/imports';
+import { useSession } from '@/auth/useSession';
+import { importMemberList, type ImportReport, type MemberToImport } from '@/data/imports';
 import { parseMemberCsv } from '@/domain/csv';
-import { formatYear, membershipYear } from '@/domain/membershipYear';
+import { formatYear, membershipYear, shiftYear } from '@/domain/membershipYear';
+import { serverDate } from '@/domain/serverClock';
+import { ImportPreview } from '@/exec/ImportPreview';
+import { ImportSummary, mergeReports } from '@/exec/ImportSummary';
+import { useSaving } from '@/exec/useSaving';
 import { Button, Field } from '@/ui/form';
-import { goBack } from '@/ui/goBack';
-import { Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
+import { Chip, ConfirmSheet, Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
 import { color, space, type } from '@/ui/theme';
 
-const PREVIEW_ROWS = 10;
+const NOTHING = { rows: [], errors: [] };
 
 export default function ImportScreen() {
   const router = useRouter();
-  const year = membershipYear(new Date());
+  const { uid, user } = useSession();
+  const thisYear = membershipYear(serverDate());
+  const [next, setNext] = useState(false);
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ImportResult | null>(null);
-  const parsed = useMemo(() => (text.trim() ? parseMemberCsv(text) : { rows: [], errors: [] }), [text]);
+  const [done, setDone] = useState(0);
+  const [report, setReport] = useState<ImportReport | null>(null);
+  const { busy, run } = useSaving();
+
+  const year = next ? shiftYear(thisYear, 1) : thisYear;
+  const parsed = useMemo(() => (text.trim() ? parseMemberCsv(text) : NOTHING), [text]);
   const n = parsed.rows.length;
+  const people = n === 1 ? '1 person' : `${n} people`;
 
   const pick = async () => {
     setError(null);
     try {
       const res = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'text/plain'], copyToCacheDirectory: true });
-      if (res.canceled || !res.assets?.[0]) return;
-      const asset = res.assets[0];
-      const content = asset.file ? await asset.file.text() : await (await fetch(asset.uri)).text();
-      setResult(null);
-      setText(content);
+      const file = res.canceled ? null : res.assets?.[0];
+      if (!file) return;
+      setText(file.file ? await file.file.text() : await (await fetch(file.uri)).text());
+      setFileName(file.name);
     } catch {
-      setError('Could not read that file.');
+      setError("Couldn't read that file. Save it as a CSV and try again.");
     }
   };
 
-  const run = async () => {
-    setBusy(true);
+  const save = (rows: MemberToImport[], forYear: string, before: ImportReport | null) =>
+    run('import', async () => {
+      setAsking(false);
+      setError(null);
+      setDone(0);
+      if (!uid) return setError('Sign in again to import the list.');
+      try {
+        const result = await importMemberList(rows, {
+          execUid: uid,
+          execName: user?.name,
+          year: forYear,
+          onChunk: (c) => setDone((d) => d + c.imported + c.renewed),
+        });
+        setReport(before ? mergeReports(before, result) : result);
+      } catch {
+        setError("Couldn't start the import, so nothing was saved. Check your connection and try again.");
+      }
+    });
+
+  const startOver = () => {
+    setReport(null);
+    setText('');
+    setFileName(null);
     setError(null);
-    try {
-      setResult(await importMembers(parsed.rows, year));
-      setText('');
-    } catch {
-      setError('Import did not finish. Check your connection and press Import again. Anyone already imported will be skipped.');
-    } finally {
-      setBusy(false);
-    }
   };
+
+  const header = <ScreenHeader title="Import list" back={{ label: 'Back to More', onPress: () => router.dismissTo('/more') }} />;
+  const progress = busy ? (
+    <View accessibilityLiveRegion="polite">
+      <Notice>{`Importing. ${done} saved so far. Keep this page open.`}</Notice>
+    </View>
+  ) : null;
+  const problem = error ? <Notice tone="error">{error}</Notice> : null;
+
+  if (report) {
+    return (
+      <ScrollPage>
+        {header}
+        {progress}
+        {problem}
+        <ImportSummary report={report} busy={busy !== null} onRetry={() => void save(report.failed, report.year, report)} onAgain={startOver} />
+      </ScrollPage>
+    );
+  }
 
   return (
-    <ScrollPage max={640}>
-      <ScreenHeader title="Import list" back={{ label: 'Back to members', onPress: () => goBack(router) }} />
-      <Text style={styles.year}>Importing for {formatYear(year)}</Text>
-      <Text style={styles.note}>CSV with name and email columns. People on the list are activated when they sign up with that email.</Text>
-      <Button label="Choose CSV file" secondary onPress={pick} />
+    <ScrollPage>
+      {header}
+      <Text style={styles.note}>For people who already paid somewhere else. Their card turns active when they join with the same email.</Text>
+      <View style={styles.block}>
+        <Text style={styles.label}>Membership year</Text>
+        <View style={styles.years}>
+          <Chip label={`This year, ${formatYear(thisYear)}`} selected={!next} onPress={() => !busy && setNext(false)} />
+          <Chip label={`Next year, ${formatYear(shiftYear(thisYear, 1))}`} selected={next} onPress={() => !busy && setNext(true)} />
+        </View>
+      </View>
+      <View style={styles.block}>
+        <Button label="Choose CSV file" icon="upload" variant="secondary" disabled={busy !== null} onPress={() => void pick()} />
+        {fileName ? <Text style={styles.note}>{fileName}</Text> : null}
+      </View>
       <Field
-        label="CSV"
+        label="Or paste the list"
+        accessibilityLabel="Or paste the list"
         value={text}
         onChangeText={(t) => {
-          setResult(null);
           setText(t);
+          setFileName(null);
+          setError(null);
         }}
-        placeholder="Paste CSV here (name,email)"
+        editable={busy === null}
+        placeholder={'name,email\nAnn Lee,ann@example.com'}
+        hint="The first line has to name the columns, with one for the name and one for the email."
         multiline
-        numberOfLines={6}
+        numberOfLines={5}
         autoCapitalize="none"
         autoCorrect={false}
-        style={styles.area}
       />
-      {text.trim() ? (
-        <View style={styles.block}>
-          <Text style={styles.count}>{n === 1 ? '1 member ready to import' : `${n} members ready to import`}</Text>
-          {parsed.errors.length ? (
-            <View style={styles.block}>
-              <Text style={styles.errorHead}>{parsed.errors.length === 1 ? '1 problem (skipped)' : `${parsed.errors.length} problems (skipped)`}</Text>
-              {parsed.errors.map((e, i) => (
-                <Notice key={i} tone="error">Line {e.line}: {e.message}</Notice>
-              ))}
-            </View>
-          ) : null}
-          {parsed.rows.slice(0, PREVIEW_ROWS).map((r) => (
-            <Text key={r.email} style={styles.row}>{r.name} · {r.email}</Text>
-          ))}
-          {n > PREVIEW_ROWS ? <Text style={styles.note}>…and {n - PREVIEW_ROWS} more</Text> : null}
-        </View>
-      ) : null}
-      {error ? <Notice tone="error">{error}</Notice> : null}
-      {result ? (
-        <Notice>
-          Added {result.added} · Renewed {result.renewed} (from an earlier year) · Skipped {result.skipped} (already imported)
-        </Notice>
-      ) : null}
-      <Button label="Import" disabled={busy || n === 0} onPress={run} />
+      {text.trim() ? <ImportPreview rows={parsed.rows} errors={parsed.errors} /> : null}
+      {problem}
+      {progress}
+      <Button label={n ? `Import ${people}` : 'Import'} busy={busy !== null} disabled={n === 0} onPress={() => setAsking(true)} />
+      <ConfirmSheet
+        visible={asking}
+        title={`Import ${people} for ${formatYear(year)}?`}
+        body="They count as paid once they join with the email on this list. Anyone already on that year's list is left as they are. You can't undo an import in the app."
+        confirmLabel="Import"
+        onConfirm={() => void save(parsed.rows, year, null)}
+        onCancel={() => setAsking(false)}
+      />
     </ScrollPage>
   );
 }
 
 const styles = StyleSheet.create({
-  year: { ...type.heading, color: color.ink },
   note: { ...type.body, color: color.muted },
-  area: { minHeight: 132, textAlignVertical: 'top' },
   block: { gap: space.sm },
-  count: { ...type.heading, color: color.ink },
-  errorHead: { ...type.bodyStrong, color: color.bad },
-  row: { ...type.body, color: color.ink, paddingVertical: 2, fontVariant: ['tabular-nums'] },
+  label: { ...type.smallStrong, color: color.ink },
+  years: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
 });
