@@ -2,37 +2,63 @@
 
 [![CI](https://github.com/jesthanpham/acac-membership/actions/workflows/ci.yml/badge.svg)](https://github.com/jesthanpham/acac-membership/actions/workflows/ci.yml)
 
-A digital membership card for the Asian Canadians Association Carleton (ACAC), replacing the club's plastic cards for about 150 members. Members show it at partner stores for a discount and at ACAC events to pay the member price. It has to pass a two-second look from a cashier, and a screenshot of someone else's card must not pass.
+A digital membership card for the Asian Canadians Association Carleton (ACAC), replacing the club's plastic cards for about 150 members. Members show it at partner stores for a discount and at ACAC events to pay the member price.
 
-Status: built and tested, launching in January 2027 (winter term). A pre-launch build is online, but it hasn't been tested on real phones yet. [`docs/LAUNCH.md`](docs/LAUNCH.md) is the launch checklist.
+<!-- screenshots go here -->
 
-It's an Expo (React Native) app exported as a website, so a student scans a QR code at the booth and signs up in the browser with nothing to install. The same code can be built for the App Store and Google Play later.
+Status: built and tested, launching in January 2027 (winter term). A pre-launch build is online, but I haven't tested it on real phones yet. What's left is in the [launch checklist](docs/LAUNCH.md).
 
-Members sign up, take a selfie, show a live card and browse partner discounts. Execs can do all of that, plus mark payments (cash or e-transfer), approve photos, scan cards at the door, import the paid list, edit events and partners, and promote other members to exec.
+It's a web app, made with Expo (React Native) and exported as a website, so a student scans a QR code at the booth and signs up in the browser with nothing to install. An app store version would need more work: the native scanner is untested, and the offline card, service worker and install prompt only exist on the web.
 
-## How the card resists faking
+There are three roles:
 
-- Screenshots: the card shows a ticking clock and a shimmering frame. A screenshot is frozen, so it looks wrong at a glance.
-- Changing the phone's clock: the clock uses server time. The `getServerTime` Cloud Function returns it, and the app works out the offset from the round-trip midpoint (`src/domain/clock.ts`).
-- Self-activation: only execs can create membership records, and Firestore rules check that `markedBy` is the exec making the change.
-- A friend's photo: a new photo stays pending and the card keeps the old one until an exec approves it. Rules stop members from writing `photoPath` themselves.
-- Copied QR codes: the code only holds the member's ID, and the scanner pulls the photo from the database, so a copy still shows the real owner's face.
-- Passing a phone back at the door: check-ins are keyed by member, so a second scan at the same event shows when that card was first scanned.
-- Self-promotion: execs can change other people's roles but never their own, and members can't touch `role` at all.
+- Member: sign up, show the card, browse partner discounts, send a new photo.
+- Exec: everything a member can do, plus mark payments (cash or e-transfer) and undo them, approve or reject photos, scan cards at the door, import the paid list, edit events and partners, and make a member an exec.
+- Owner: everything an exec can do, plus take exec away from someone and delete events. An owner can only be set by hand in the Firebase console.
 
-## Booth sign-up and the paid list
+## What the card shows
 
-A student scans the QR code on the table, creates an account and takes a selfie. Their card shows Pending payment with a QR code. After they pay, an exec scans the code, checks the selfie against their face and taps Paid · cash or Paid · e-transfer. The card goes active on their phone within seconds.
+| Card says | Meaning |
+|---|---|
+| Active | Paid for this year, and an exec approved the photo |
+| Paid, "Photo not approved yet. Show photo ID." | Paid, but the card alone doesn't prove who this is |
+| Not paid yet | No payment on record, or it was undone |
+| Expired | Paid for an earlier year only |
+| Out of date | Offline too long to trust. Go online to refresh it |
 
-About 150 people paid for 2026-27 before the app existed. An exec imports that list as a CSV. When someone on it signs up with the same, verified email, the `claimImportedMembership` Cloud Function activates them in a transaction. Their selfie still waits for an exec's approval.
+## What stops a fake card
 
-A membership covers one school year (Sept 1 to Aug 31, Toronto time). Every cash or e-transfer payment records who marked it, when, and how it was paid, so the treasurer can reconcile. On the Members screen, Export payments downloads this year's payments as a CSV (name, email, method, when paid in Toronto time, who recorded it, membership year). A paid member with no user record stays in the file, marked in its Note column. Someone on the imported list who hasn't signed up yet is not in it.
+At a store, a cashier only glances at the card. The ticking clock and moving sheen give away a still screenshot, but a screen recording or a fake page would pass. They're a deterrent, not proof.
+
+What actually enforces membership:
+
+- The door scanner reads the member's record and photo from the database, whatever their screen says. The QR code only holds the member's ID, so a copied code still brings up the real owner's face.
+- Only execs can record a payment. The database rules check this, not just the app.
+- A new photo waits until an exec approves it, next to the current one. The card keeps the old photo until then.
+- A second scan of the same card at one event shows when it was first scanned.
+
+Online, the clock uses server time and checks it again each time the app comes back to the front, so changing the phone's clock doesn't help. Offline, the card says when it was last checked. It stops showing Active after 7 days offline, or if the phone's clock is set back to before that last check.
+
+## Payments and the paid list
+
+At the booth, a student signs up and their card says Not paid yet. They pay, an exec scans the card, checks the photo against their face and taps Mark paid: cash or Mark paid: e-transfer. The card changes on their phone without a reload. A photo can also be added after sign-up.
+
+About 150 people paid for 2026-27 before the app existed. An exec imports that list as a CSV. When someone on it signs up with the same email and confirms it, the `claimImportedMembership` Cloud Function (code that runs on Firebase's servers) marks them paid. An exec still has to approve their photo.
+
+A membership covers one school year (Sept 1 to Aug 31, Toronto time). Undo payment keeps the record, marked as voided with who undid it. Marking that person paid again for the same year replaces it. Export payments saves one year as a CSV for the treasurer, including undone payments and people on the imported list who haven't signed up.
 
 ## At the door
 
-An exec opens an event's scanner on their phone. Members get a green Member price screen with their photo, and their attendance is recorded. Pending or expired cards get an amber "Not a member: regular price" screen; nobody is turned away. Non-members are counted with a +1 non-member button, without names. Several execs can scan the same event at once.
+An exec opens an event's scanner on their phone:
 
-Campus doors often have bad signal, so the app is a PWA with a service worker (Workbox). It saves the last verified card, its photo and the clock offset on the phone. If the network is down, the card still opens and keeps moving, then refreshes its status when the phone is back online.
+- Green "Member price", with their photo. Attendance is saved.
+- Amber "Paid, no approved photo. Check ID." Attendance is saved.
+- "Already checked in at 7:42 pm" for a repeat scan.
+- "Not paid: regular price". Nobody is turned away.
+
+Execs can also check someone in by name, and count non-members with +1 and −1 (no names). Several execs can scan the same event at once.
+
+Campus doors often have bad signal, so the app is a PWA (a website that can be added to the home screen and open offline). It keeps the last checked card and photo on the phone. The scanner itself needs a connection. When a new version is out, an "Update ready" bar offers a reload.
 
 ## Stack
 
@@ -64,15 +90,15 @@ flowchart TB
   sw -->|downloads app files| hosting
   app <-->|last card| snap
   app -->|sign up, sign in| auth
-  app -->|server clock| time
-  app -->|ID token| claim
+  app -->|asks for the time| time
+  app -->|"sign-in token: am I on the paid list?"| claim
   app -->|reads and writes| fsrules --> db
-  app -->|photo uploads and reads| strules --> photos
-  strules -.->|is this an exec?| db
+  app -->|"photos: upload, read, delete"| strules --> photos
+  strules -.->|exec or owner?| db
   claim -->|Admin SDK, skips the rules| db
 ```
 
-The trust boundary is the edge of the phone. The app hides exec screens from members, but that is only for convenience: anyone can call Firebase without the app, so the rules check every Firestore and Storage request. `claimImportedMembership` skips the rules, so it does its own check: the email in the caller's ID token must be verified and on this year's imported list. The offline snapshot only changes what its own phone shows. An edited one could fool a cashier's glance, but the door scanner reads the member's record from Firestore.
+The app hides exec screens from members, but only for convenience: anyone can call Firebase without the app, so the rules check every Firestore and Storage request. `claimImportedMembership` skips the rules, so it does its own check: the email in the caller's sign-in token must be confirmed and on this year's list. The offline copy only changes what its own phone shows. An edited one could fool a cashier, but not the door scanner.
 
 ## Run it locally
 
@@ -84,10 +110,10 @@ npm --prefix functions run build
 npx firebase emulators:start --only auth,firestore,storage,functions --project demo-acac
 ```
 
-In a second terminal, fill the emulators with demo accounts (a member, a pending member and an exec; the password is at the top of the script):
+In a second terminal, fill the emulators with demo accounts (a paid member, an unpaid member with a photo waiting, an exec and an owner). The emails and password are at the top of `scripts/seed-emulators.mjs`.
 
 ```bash
-NODE_PATH=functions/node_modules node scripts/seed-emulators.mjs
+node scripts/seed-emulators.mjs
 ```
 
 Then start the app at http://localhost:8081:
@@ -107,23 +133,24 @@ npm run typecheck
 npm run lint
 ```
 
-CI runs all four on every pull request and every push to `main`, and builds the web app. It has no secrets and doesn't deploy.
+CI runs all four on every pull request and every push to `main`, and checks that the web app builds with its offline files. It has no secrets and doesn't deploy.
 
-The emulator suite attacks the rules directly, not through the app: members marking themselves paid, promoting themselves, approving their own photo, editing another user's profile, and so on.
+The emulator tests attack the rules directly, not through the app: members marking themselves paid, promoting themselves, approving their own photo, editing someone else's profile, and so on.
 
 ## Layout
 
 ```
-app/(auth)/      sign in, sign up, password reset
-app/(member)/    the card, partners, new photo
-app/(exec)/      members, payments, photo approval, events and door scanner, import, partners
-src/card/        the card, the server clock, the offline snapshot
-src/domain/      pure logic: membership year, QR format, check-in rules, CSV parsing
+app/(auth)/      welcome, sign in, join, password reset
+app/(member)/    the card, partners, change photo
+app/(exec)/      members, payments, photos, events and door scanner, import, partners
+src/card/        the card, the server clock, the offline copy
+src/pwa/         updates, install prompt, service worker
+src/domain/      pure logic: membership year, QR format, check-in outcomes, CSV
 src/data/        Firestore and Storage reads and writes
 functions/       Cloud Functions: server time, claiming an imported membership
-scripts/         seed and build helpers, plus the owner's by-hand scripts delete-member and orphan-photos
+scripts/         seed and build helpers, plus two I run by hand: delete-member and orphan-photos
 tests/           screen tests (tests/app), rules, functions and script tests (tests/rules, tests/functions, tests/scripts)
 docs/            design doc, launch checklist, data inventory
 ```
 
-More in `docs/`: the [design spec](docs/design.md) (goals, non-goals and the threats above), [what data is stored](docs/DATA.md) (who can read each store, how a member is deleted, copies on phones, open questions for the owner), and the [launch checklist](docs/LAUNCH.md) (Firebase project, deploy, first exec, importing the list, booth rehearsal, real-phone test).
+More in `docs/`: the [design doc](docs/design.md) (goals, non-goals, threats), [what data is stored](docs/DATA.md) (who can read it, how a member is deleted, open decisions) and the [launch checklist](docs/LAUNCH.md).
