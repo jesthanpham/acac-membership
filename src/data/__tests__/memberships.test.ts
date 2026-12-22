@@ -73,6 +73,32 @@ describe('markPaid', () => {
   });
 });
 
+describe('the member number', () => {
+  it('comes with the first payment, counts up, and survives an undo and a new payment', async () => {
+    resetFake({ 'users/u1': user('Ann'), 'users/u2': user('Bo') });
+    await markPaid('u1', 'cash', 'exec1', null);
+    await markPaid('u2', 'cash', 'exec1', null);
+    expect([store.get('users/u1')!.memberNo, store.get('users/u2')!.memberNo]).toEqual([1, 2]);
+    await voidMembership('u1', YEAR, 'exec1');
+    expect(store.get('users/u1')!.memberNo).toBe(1);
+    await markPaid('u1', 'cash', 'exec1', null);
+    expect(store.get('users/u1')!.memberNo).toBe(1);
+    expect(store.get('counters/members')).toEqual({ next: 3, lastUid: 'u2' });
+  });
+  it('is asked for again when another exec took it first, but not for ever', async () => {
+    const refused = () => Object.assign(new Error('taken'), { code: 'permission-denied' });
+    resetFake({ 'users/u1': user('Ann') });
+    transactions.failSave = [refused()];
+    await markPaid('u1', 'cash', 'exec1', null);
+    expect(store.get('users/u1')!.memberNo).toBe(1);
+    resetFake({ 'users/u1': user('Ann') });
+    transactions.failSave = Array.from({ length: 9 }, refused);
+    await expect(markPaid('u1', 'cash', 'exec1', null)).rejects.toThrow('taken');
+    expect(transactions.failSave).toHaveLength(4);
+    expect(store.has(`memberships/${YEAR}_u1`)).toBe(false);
+  });
+});
+
 describe('markPaid when what the exec saw is not what is there', () => {
   const waiting = { pendingPhotoPath: 'photos/u1/1.jpg' };
   beforeEach(() => resetFake({ 'users/u1': user('Ann', waiting) }));
@@ -189,12 +215,12 @@ describe('listPayments', () => {
 
   it('joins names, emails and the recording exec, for one year', async () => {
     resetFake({
-      ...exec, 'users/u1': user('Ann'), [`memberships/${YEAR}_u1`]: payment('u1'), 'memberships/2025-26_u1': payment('u1', { year: '2025-26' }),
+      ...exec, 'users/u1': user('Ann', { memberNo: 142 }), [`memberships/${YEAR}_u1`]: payment('u1'), 'memberships/2025-26_u1': payment('u1', { year: '2025-26' }),
     });
     expect(await listPayments(YEAR)).toEqual({
       truncated: false,
       rows: [{
-        name: 'Ann', email: 'ann@x.ca', method: 'cash', paidAt: new Date('2026-10-05T18:30:00Z'), recordedBy: 'Exec One', year: YEAR, note: '', voided: null,
+        name: 'Ann', email: 'ann@x.ca', method: 'cash', paidAt: new Date('2026-10-05T18:30:00Z'), recordedBy: 'Exec One', year: YEAR, memberNo: 142, note: '', voided: null,
       }],
     });
   });

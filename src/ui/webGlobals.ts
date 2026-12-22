@@ -17,7 +17,7 @@ export function installWebGlobals() {
     :focus-visible { outline: 2px solid ${color.focus} !important; outline-offset: 2px !important; box-shadow: 0 0 0 2px ${color.white} !important; }
     input:focus-visible, textarea:focus-visible { outline-offset: -1px !important; box-shadow: none !important; }
     input[aria-invalid="true"]:focus-visible, textarea[aria-invalid="true"]:focus-visible { outline-color: ${color.error} !important; }
-    ::selection { background: ${color.mint}; color: ${color.forest}; }
+    ::selection { background: ${color.successBg}; color: ${color.ink}; }
     a { text-underline-offset: 3px; }
   `;
   document.head.appendChild(el);

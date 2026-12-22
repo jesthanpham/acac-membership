@@ -138,6 +138,33 @@ describe('claimImportedMembership', () => {
     });
   });
 
+  it('gives a first-time member the next number, once', async () => {
+    await writeDoc('counters/members', { next: 142, lastUid: 'x' });
+    await seed('a@example.com');
+    const { fns, uid } = await signUp('a@example.com', true);
+    await writeDoc(`users/${uid}`, { name: 'Ann', role: 'member' });
+    expect(await claim(fns)).toEqual({ claimed: true });
+    expect(await claim(fns)).toEqual({ claimed: true });
+    expect(await readDoc(`users/${uid}`)).toEqual({ name: 'Ann', role: 'member', memberNo: 142 });
+    expect(await readDoc('counters/members')).toEqual({ next: 143, lastUid: uid });
+  });
+
+  it('starts at 1, keeps a number they already have, and gives none when not on the list', async () => {
+    const a = await signUp('a@example.com', true);
+    await writeDoc(`users/${a.uid}`, { name: 'Ann' });
+    expect(await claim(a.fns)).toEqual({ claimed: false, reason: 'not-on-list' });
+    expect(await readDoc(`users/${a.uid}`)).toEqual({ name: 'Ann' });
+    await seed('a@example.com');
+    await claim(a.fns);
+    expect(await readDoc(`users/${a.uid}`)).toEqual({ name: 'Ann', memberNo: 1 });
+    await seed('b@example.com');
+    const b = await signUp('b@example.com', true);
+    await writeDoc(`users/${b.uid}`, { name: 'Bo', memberNo: 77 });
+    await claim(b.fns);
+    expect(await readDoc(`users/${b.uid}`)).toEqual({ name: 'Bo', memberNo: 77 });
+    expect(await readDoc('counters/members')).toEqual({ next: 2, lastUid: a.uid });
+  });
+
   it('is idempotent for the same user', async () => {
     await seed('a@example.com');
     const { fns } = await signUp('a@example.com', true);

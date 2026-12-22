@@ -10,7 +10,7 @@ import { useImportClaim } from '@/member/useImportClaim';
 import { VerifyEmail } from '@/member/VerifyEmail';
 import { AddToHomeScreen } from '@/pwa/AddToHomeScreen';
 import { useWakeLock } from '@/pwa/useWakeLock';
-import { CardSkeleton, EmptyState, MenuRow, ScrollPage, useWide } from '@/ui/kit';
+import { CardSkeleton, EmptyState, MenuGroup, MenuRow, ScrollPage, useWide } from '@/ui/kit';
 import { color, space, type, width } from '@/ui/theme';
 import { E_TRANSFER } from '@/ui/words';
 
@@ -35,7 +35,7 @@ function Card({ onRetry }: { onRetry: () => void }) {
   const owes = card?.status === 'pending' || card?.status === 'expired';
 
   return (
-    <ScrollPage center max={wide ? width.wide : width.form}>
+    <ScrollPage card center={wide} max={wide ? width.wide : width.form}>
       <View style={[styles.layout, wide && styles.layoutWide]}>
         <View style={styles.card}>
           {card ? (
@@ -51,12 +51,12 @@ function Card({ onRetry }: { onRetry: () => void }) {
           {user?.pendingPhotoPath ? <Text style={styles.line}>Photo waiting for approval.</Text> : null}
           {owes && !verification.verified ? <VerifyEmail address={user?.email} verification={verification} /> : null}
           {card ? <AddToHomeScreen /> : null}
-          <View>
-            <MenuRow icon="search" label="Partners and discounts" href={'/partners' as Href} />
+          <MenuGroup>
+            <MenuRow label="Partners and discounts" href={'/partners' as Href} />
             {card ? (
-              <MenuRow icon="camera" label="Change photo" href="/photo" hint={user && !user.photoPath && !user.pendingPhotoPath ? 'Your card has no photo yet. Add one here.' : undefined} />
+              <MenuRow label="Change photo" href="/photo" hint={user && !user.photoPath && !user.pendingPhotoPath ? 'Your card has no photo yet. Add one here.' : undefined} />
             ) : null}
-          </View>
+          </MenuGroup>
           <SignOut />
         </View>
       </View>
@@ -65,11 +65,11 @@ function Card({ onRetry }: { onRetry: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  layout: { width: '100%', gap: space.lg },
+  layout: { width: '100%', gap: space.md },
   layoutWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xxxl },
   card: { width: '100%', maxWidth: width.card, alignSelf: 'center' },
-  side: { width: '100%', maxWidth: width.card, alignSelf: 'center', gap: space.lg },
+  side: { width: '100%', maxWidth: width.card, alignSelf: 'center', gap: space.md },
   sideWide: { flex: 1 },
-  guidance: { ...type.lead, color: color.ink, textAlign: 'center' },
+  guidance: { ...type.body, color: color.ink, textAlign: 'center' },
   line: { ...type.body, color: color.muted, textAlign: 'center' },
 });

@@ -7,8 +7,8 @@ import { serverDate } from '../domain/serverClock';
 import { withTimeout } from '../domain/timeout';
 import type { ImportedMemberDoc, MembershipDoc, UserDoc } from '../types';
 import { db } from '../firebase';
-import { ALREADY_PAID, requireServerTime, setPayment } from './memberships';
-import { SaveTimeoutError, saveNow } from './saving';
+import { ALREADY_PAID, nextMemberNo, requireServerTime, saveWithNumber, setPayment, UNKNOWN_MEMBER, updateMember } from './memberships';
+import { SaveTimeoutError } from './saving';
 
 /** Entries per transaction: each one is a read and a write, and a retry repeats the whole group. */
 const CHUNK_SIZE = 100;
@@ -91,8 +91,8 @@ type ImportOptions = {
 };
 
 /** Write one group in a transaction, so a claim or another exec's import is never overwritten. */
-function importChunk(chunk: MemberToImport[], year: string, execUid: string, execName?: string | null) {
-  return withTimeout(
+async function importChunk(chunk: MemberToImport[], year: string, execUid: string, execName?: string | null) {
+  const { unnumbered, ...count } = await withTimeout(
     runTransaction(db, async (tx) => {
       const refs = chunk.map((r) => doc(db, 'importedMembers', r.email));
       const olds = (await Promise.all(refs.map((ref) => tx.get(ref)))).map((s) => (s.exists() ? (s.data() as StoredImport) : null));
@@ -111,7 +111,7 @@ function importChunk(chunk: MemberToImport[], year: string, execUid: string, exe
       ]);
 
       // Counted inside and returned, because a transaction may run more than once.
-      const count = { imported: 0, renewed: 0, linked: 0, kept: [] as KeptMember[] };
+      const count = { imported: 0, renewed: 0, linked: 0, kept: [] as KeptMember[], unnumbered: [] as string[] };
       const activated = new Set<string>();
       chunk.forEach(({ name, email }, k) => {
         const fresh: ImportedMemberDoc = { name, email, year, claimedBy: null, importedBy: execUid };
@@ -141,6 +141,7 @@ function importChunk(chunk: MemberToImport[], year: string, execUid: string, exe
           activated.add(link);
           setPayment(tx, { uid: link, year, method: 'imported', markedBy: execUid, markedByName: execName }, null);
           count.linked++;
+          if ((user?.memberNo ?? null) === null) count.unnumbered.push(link);
         }
       });
       return count;
@@ -148,6 +149,17 @@ function importChunk(chunk: MemberToImport[], year: string, execUid: string, exe
     CHUNK_TIMEOUT_MS,
     () => new SaveTimeoutError(true),
   );
+  // The rules allow one new member number per save. The group is saved by now, so a failure here must not report it as
+  // failed. Rarely needed: someone matched last year got a number then.
+  for (const uid of unnumbered) await giveMemberNo(uid).catch((e) => console.warn('could not give a member number', e));
+  return count;
+}
+
+async function giveMemberNo(uid: string): Promise<void> {
+  await saveWithNumber(async (tx) => {
+    const user = await tx.get(doc(db, 'users', uid));
+    if (user.exists()) updateMember(tx, uid, await nextMemberNo(tx, user.data() as UserDoc));
+  });
 }
 
 /**
@@ -227,12 +239,12 @@ export async function searchImports(q: string, year: string = membershipYear(ser
     .slice(0, SEARCH_LIMIT);
 }
 
-/** Manually link an imported entry to a signed-up member: records the membership and claims the entry. */
+/** Manually link an imported entry to a signed-up member: records the membership, claims the entry, and gives them a member number if it is their first. */
 export async function linkImport(email: string, uid: string, execUid: string, execName?: string | null): Promise<void> {
   await requireServerTime();
   const id = normalizeEmail(email);
   const year = membershipYear(serverDate());
-  await saveNow(async (tx) => {
+  await saveWithNumber(async (tx) => {
     const importRef = doc(db, 'importedMembers', id);
     const imp = await tx.get(importRef);
     if (!imp.exists()) throw new Error('Not on the imported list');
@@ -240,10 +252,13 @@ export async function linkImport(email: string, uid: string, execUid: string, ex
     // Their own link is fine: that is a payment that was undone and is being put back.
     if ((data.claimedBy ?? null) !== null && data.claimedBy !== uid) throw new Error('Already linked');
     if (data.year !== year) throw new Error('That list entry is for a different year');
-    const snap = await tx.get(doc(db, 'memberships', `${year}_${uid}`));
+    const [user, snap] = await Promise.all([tx.get(doc(db, 'users', uid)), tx.get(doc(db, 'memberships', `${year}_${uid}`))]);
+    if (!user.exists()) throw new Error(UNKNOWN_MEMBER);
     const current = snap.exists() ? (snap.data() as MembershipDoc) : null;
     if (isPaid(current)) throw new Error(ALREADY_PAID);
+    const memberNo = await nextMemberNo(tx, user.data() as UserDoc);
     setPayment(tx, { uid, year, method: 'imported', markedBy: execUid, markedByName: execName }, current);
+    updateMember(tx, uid, memberNo);
     tx.update(importRef, { claimedBy: uid, importedBy: execUid });
   });
 }

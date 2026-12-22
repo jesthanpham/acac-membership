@@ -58,7 +58,7 @@ const inputStyle: CSSProperties = {
   padding: `${space.sm}px ${space.md}px`,
   borderWidth: hairline,
   borderStyle: 'solid',
-  borderRadius: radius.sm,
+  borderRadius: radius.md,
   backgroundColor: color.surface,
   color: color.ink,
   fontFamily: type.body.fontFamily,

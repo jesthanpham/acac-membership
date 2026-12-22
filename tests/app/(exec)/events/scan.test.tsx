@@ -166,6 +166,21 @@ describe('each answer', () => {
     expect(screen.getByRole('button', { name: 'Scan next' })).toBeTruthy();
   });
 
+  test('a saved check-in says when, with the event and the counts around it', async () => {
+    jest.setSystemTime(new Date('2026-12-18T00:42:00Z')); // 19:42 in Ottawa
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    expect(answer().getByText('Checked in 7:42 pm')).toBeTruthy();
+    expect(screen.getByText('Lunar New Year')).toBeTruthy();
+    expect(screen.getByText('Members: 12 · Non-members: 3')).toBeTruthy();
+    await next();
+    mockCheckIn.mockResolvedValue(notMember);
+    await scan('acac:m:bob');
+    expect(answer().getByText('No photo')).toBeTruthy();
+    expect(screen.queryByText(/^Checked in/)).toBeNull();
+  });
+
   test('member, no photo, duplicate, not paid and error all have their own colour', async () => {
     await render(<EventScan />);
     const seen: (string | undefined)[] = [];

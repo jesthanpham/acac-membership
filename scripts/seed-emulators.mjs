@@ -6,7 +6,7 @@
  *   node scripts/seed-emulators.mjs
  *
  * Demo accounts (emulator only, fake addresses):
- *   member  mei.chen@example.com     (ACTIVE, approved photo)
+ *   member  benz.pham@example.com    (ACTIVE, approved photo)
  *   member  daniel.wong@example.com  (Pending payment, photo waiting)
  *   exec    demo.exec@example.com    (exec, ACTIVE)
  *   owner   demo.owner@example.com   (owner, ACTIVE; can demote execs)
@@ -70,23 +70,29 @@ async function avatar(initials, colour) {
   return sharp(Buffer.from(svg)).jpeg({ quality: 70 }).toBuffer();
 }
 
-async function uploadPhoto(uid, initials, colour) {
+/** A real demo photo from scripts/demo, cropped to the card's portrait shape. */
+async function portrait(file) {
+  return sharp(new URL(`./demo/${file}`, import.meta.url).pathname).resize(480, 600, { fit: 'cover', position: 'centre' }).jpeg({ quality: 80 }).toBuffer();
+}
+
+/** `photo` is a file name in scripts/demo, or [initials, colour] for a drawn placeholder. */
+async function uploadPhoto(uid, photo) {
   const path = `photos/${uid}/${Date.now()}.jpg`;
-  await bucket.file(path).save(await avatar(initials, colour), {
+  await bucket.file(path).save(typeof photo === 'string' ? await portrait(photo) : await avatar(photo[0], photo[1]), {
     contentType: 'image/jpeg',
     metadata: { metadata: { firebaseStorageDownloadTokens: randomUUID() } },
   });
   return path;
 }
 
-async function person({ uid, name, email, role, photo, pending, paid }) {
+async function person({ uid, name, email, role, photo, pending, paid, memberNo }) {
   try { await auth.deleteUser(uid); } catch {}
   await auth.createUser({ uid, email, password: DEMO_PASSWORD, emailVerified: true, displayName: name });
-  const photoPath = photo ? await uploadPhoto(uid, photo[0], photo[1]) : null;
-  const pendingPhotoPath = pending ? await uploadPhoto(uid, pending[0], pending[1]) : null;
+  const photoPath = photo ? await uploadPhoto(uid, photo) : null;
+  const pendingPhotoPath = pending ? await uploadPhoto(uid, pending) : null;
   await db.doc(`users/${uid}`).set({
     name, searchName: name.toLowerCase(), email, role, photoPath, pendingPhotoPath,
-    createdAt: FieldValue.serverTimestamp(),
+    createdAt: FieldValue.serverTimestamp(), ...(memberNo ? { memberNo } : {}),
   });
   if (paid) {
     await db.doc(`memberships/${YEAR}_${uid}`).set({
@@ -96,10 +102,12 @@ async function person({ uid, name, email, role, photo, pending, paid }) {
   }
 }
 
-await person({ uid: 'demoexec', name: 'Demo Exec', email: 'demo.exec@example.com', role: 'exec', photo: ['DE', '#2f6f57'], paid: 'cash' });
-await person({ uid: 'demoowner', name: 'Demo Owner', email: 'demo.owner@example.com', role: 'owner', photo: ['DO', '#8a5a2b'], paid: 'cash' });
-await person({ uid: 'meichen', name: 'Mei Chen', email: 'mei.chen@example.com', role: 'member', photo: ['MC', '#3f8f74'], paid: 'etransfer' });
+await person({ uid: 'demoexec', name: 'Demo Exec', email: 'demo.exec@example.com', role: 'exec', photo: ['DE', '#2f6f57'], paid: 'cash', memberNo: 1 });
+await person({ uid: 'demoowner', name: 'Demo Owner', email: 'demo.owner@example.com', role: 'owner', photo: ['DO', '#8a5a2b'], paid: 'cash', memberNo: 2 });
+// 142 so that screenshots of her card match the design ("0142"). Daniel has not paid, so he has no number.
+await person({ uid: 'benzpham', name: 'Benz Pham', email: 'benz.pham@example.com', role: 'member', photo: 'benz-pham.jpg', paid: 'etransfer', memberNo: 142 });
 await person({ uid: 'danielwong', name: 'Daniel Wong', email: 'daniel.wong@example.com', role: 'member', pending: ['DW', '#7a5c99'] });
+await db.doc('counters/members').set({ next: 143, lastUid: 'benzpham' });
 
 const partners = [
   { name: 'Lotus Tea House', discount: '15% off any drink', category: 'Bubble tea & cafés', address: '123 Bank St', url: 'https://example.com/lotus' },
@@ -114,8 +122,8 @@ for (const [i, p] of partners.entries()) {
 await db.doc('events/demo-winter-social').set({
   name: 'Winter Social', date: EVENT_DAY, createdBy: 'demoexec', nonMemberCount: 7,
 });
-await db.doc('events/demo-winter-social/checkins/meichen').set({
-  uid: 'meichen', name: 'Mei Chen', scannedAt: Timestamp.fromDate(new Date(`${EVENT_DAY}T23:42:00Z`)), scannedBy: 'demoexec',
+await db.doc('events/demo-winter-social/checkins/demoowner').set({
+  uid: 'demoowner', name: 'Demo Owner', scannedAt: Timestamp.fromDate(new Date(`${EVENT_DAY}T23:42:00Z`)), scannedBy: 'demoexec',
 });
 await db.doc('events/demo-winter-social/checkins/demoexec').set({
   uid: 'demoexec', name: 'Demo Exec', scannedAt: Timestamp.fromDate(new Date(`${EVENT_DAY}T23:30:00Z`)), scannedBy: 'demoexec',

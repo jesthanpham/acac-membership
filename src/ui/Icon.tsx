@@ -8,33 +8,44 @@ const P = (d: string) => <Path d={d} />;
 const ICONS = {
   card: (
     <>
-      <Rect x={2.75} y={5} width={18.5} height={14} rx={2.5} />
-      <Circle cx={8} cy={11} r={2} />
-      {P('M5.5 16c.5-1.2 1.4-1.8 2.5-1.8s2 .6 2.5 1.8M14 10h4M14 14h4')}
+      <Rect x={2.5} y={5} width={19} height={14} rx={1.5} />
+      {P('M6 9h4v6H6zM13.5 10h5M13.5 14h5')}
     </>
   ),
   people: (
     <>
-      <Circle cx={9} cy={8} r={3.25} />
-      {P('M2.75 19.5c.5-3.4 2.9-5.25 6.25-5.25s5.75 1.85 6.25 5.25M15.5 5a3.25 3.25 0 0 1 0 6M18 14.75c1.8.8 2.9 2.4 3.25 4.75')}
+      <Circle cx={9} cy={8} r={3.5} />
+      {P('M2.5 20c0-4 2.5-6 6.5-6s6.5 2 6.5 6M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2.3.8 3.5 2.6 3.5 5.4')}
     </>
   ),
   calendar: (
     <>
-      <Rect x={3.5} y={5} width={17} height={15.5} rx={2.5} />
-      {P('M3.5 10h17M8 2.75V6.5M16 2.75V6.5')}
+      <Rect x={3} y={5} width={18} height={16} rx={1.5} />
+      {P('M3 10h18M8 2.5V7M16 2.5V7')}
     </>
   ),
-  more: (
-    <>
-      <Circle cx={5} cy={12} r={0.9} />
-      <Circle cx={12} cy={12} r={0.9} />
-      <Circle cx={19} cy={12} r={0.9} />
-    </>
-  ),
-  menu: P('M4 7h16M4 12h16M4 17h16'),
-  scan: P('M3.5 8V5.5a2 2 0 0 1 2-2H8M16 3.5h2.5a2 2 0 0 1 2 2V8M20.5 16v2.5a2 2 0 0 1-2 2H16M8 20.5H5.5a2 2 0 0 1-2-2V16M4 12h16'),
+  menu: P('M4 6h16M4 12h16M4 18h16'),
+  scan: P('M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M3 12h18'),
   check: P('M4.5 12.5l5 5 10-11'),
+  'check-circle': (
+    <>
+      <Circle cx={12} cy={12} r={9.5} />
+      {P('M7.5 12.5l3 3 6-6.5')}
+    </>
+  ),
+  'alert-circle': (
+    <>
+      <Circle cx={12} cy={12} r={9.5} />
+      {P('M12 7v6M12 16.6v.1')}
+    </>
+  ),
+  portrait: (
+    <>
+      <Rect x={3} y={4} width={18} height={16} rx={1} />
+      <Circle cx={12} cy={10.5} r={2.8} />
+      {P('M6.5 20c.5-3.5 2.5-5 5.5-5s5 1.5 5.5 5')}
+    </>
+  ),
   cross: P('M6 6l12 12M18 6L6 18'),
   warning: P('M12 4L2.75 20h18.5L12 4zM12 10v4.5M12 17.25v.1'),
   info: (
@@ -54,8 +65,8 @@ const ICONS = {
   share: P('M12 15V3.5M7.5 7.5L12 3l4.5 4.5M7 11H5.5v9.5h13V11H17'),
   search: (
     <>
-      <Circle cx={10.5} cy={10.5} r={6.75} />
-      {P('M15.5 15.5l5 5')}
+      <Circle cx={10.5} cy={10.5} r={7} />
+      {P('M16 16l5 5')}
     </>
   ),
   upload: P('M12 16V4.5M7.5 8.5L12 4l4.5 4.5M4 15.5V20h16v-4.5'),
@@ -82,9 +93,9 @@ export type IconName = keyof typeof ICONS;
  * - `name`: which icon
  * - `size`: px, default 24
  * - `tint`: stroke colour, default ink
- * - `weight`: stroke width on the 24px grid, default 1.75
+ * - `weight`: stroke width on the 24px grid, default 2
  */
-export function Icon({ name, size = 24, tint = color.ink, weight = 1.75 }: { name: IconName; size?: number; tint?: string; weight?: number }) {
+export function Icon({ name, size = 24, tint = color.ink, weight = 2 }: { name: IconName; size?: number; tint?: string; weight?: number }) {
   return (
     <Svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={tint} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round">
       {ICONS[name]}

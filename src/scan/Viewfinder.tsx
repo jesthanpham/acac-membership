@@ -4,7 +4,7 @@ import Svg, { Path } from 'react-native-svg';
 import { color, radius, space, type } from '@/ui/theme';
 
 const HINT = "Point at the member's QR code";
-const CORNERS = 'M2 24V10a8 8 0 0 1 8-8h14M76 2h14a8 8 0 0 1 8 8v14M98 76v14a8 8 0 0 1-8 8H76M24 98H10a8 8 0 0 1-8-8V76';
+const CORNERS = 'M2 24V2h22M76 2h22v22M98 76v22H76M24 98H2V76';
 
 /**
  * The frame around the camera.

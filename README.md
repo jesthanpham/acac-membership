@@ -33,7 +33,7 @@ There are three roles:
 
 ## What stops a fake card
 
-At a store, a cashier only glances at the card. The ticking clock and moving sheen give away a still screenshot, but a screen recording or a fake page would pass. They're a deterrent, not proof.
+At a store, a cashier only glances at the card. The ticking clock gives away a still screenshot, but a screen recording or a fake page would pass. They're a deterrent, not proof.
 
 What actually enforces membership:
 

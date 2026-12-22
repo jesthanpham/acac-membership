@@ -4,15 +4,14 @@ import { listPayments, listPaymentYears } from '@/data/memberships';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
 import { paymentsCsv } from '@/domain/paymentsCsv';
 import { serverDate } from '@/domain/serverClock';
-import { Button } from '@/ui/form';
-import { Chip, ConfirmSheet } from '@/ui/kit';
+import { ConfirmSheet, TextButton, TextTab, TextTabs } from '@/ui/kit';
 import { saveTextFile } from '@/ui/saveTextFile';
 import { color, space, touch, type } from '@/ui/theme';
 import { useSaving } from './useSaving';
 
 export type ExportNote = { tone: 'success' | 'warn'; text: string };
 
-/** The quiet "Export payments" button and its sheet, which asks for the year. `onNote`: what was saved, or null on opening. */
+/** The "Export payments" link and its sheet, which asks for the year. `onNote`: what was saved, or null on opening. */
 export function ExportPayments({ onNote }: { onNote: (note: ExportNote | null) => void }) {
   const [open, setOpen] = useState(false);
   const [years, setYears] = useState<string[] | null>(null);
@@ -61,7 +60,7 @@ export function ExportPayments({ onNote }: { onNote: (note: ExportNote | null) =
 
   return (
     <>
-      <Button label="Export payments" icon="download" variant="quiet" compact onPress={() => void show()} />
+      <TextButton label="Export payments" tone="tool" onPress={() => void show()} />
       <ConfirmSheet
         visible={open}
         title="Export payments"
@@ -74,18 +73,20 @@ export function ExportPayments({ onNote }: { onNote: (note: ExportNote | null) =
       >
         <View style={styles.years}>
           {years ? (
-            years.map((y) => (
-              <Chip
-                key={y}
-                label={formatYear(y)}
-                selected={y === year}
-                onPress={() => {
-                  if (busy) return;
-                  setYear(y);
-                  setError(null);
-                }}
-              />
-            ))
+            <TextTabs>
+              {years.map((y) => (
+                <TextTab
+                  key={y}
+                  label={formatYear(y)}
+                  selected={y === year}
+                  onPress={() => {
+                    if (busy) return;
+                    setYear(y);
+                    setError(null);
+                  }}
+                />
+              ))}
+            </TextTabs>
           ) : (
             <Text style={styles.note}>Loading years…</Text>
           )}
@@ -97,6 +98,6 @@ export function ExportPayments({ onNote }: { onNote: (note: ExportNote | null) =
 }
 
 const styles = StyleSheet.create({
-  years: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, minHeight: touch, alignItems: 'center', marginTop: space.sm },
+  years: { minHeight: touch, justifyContent: 'center' },
   note: { ...type.small, color: color.muted },
 });

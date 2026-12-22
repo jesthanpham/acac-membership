@@ -17,15 +17,17 @@ export const ease = Platform.OS === 'web' ? ({ transitionProperty: 'background-c
  * - `error`: message under the input; also turns the border red and is announced
  * - `hint`: quiet help under the input, replaced by `error` when there is one
  * - `icon`: a leading icon, e.g. "search"
+ * - `hideLabel`: keep the label for screen readers only; just for a search box, whose icon and placeholder say it
  */
 export function Field({
   label,
   error,
   hint,
   icon,
+  hideLabel,
   style,
   ...props
-}: TextInputProps & { ref?: Ref<TextInputInstance>; label?: string; error?: string | null; hint?: string; icon?: IconName }) {
+}: TextInputProps & { ref?: Ref<TextInputInstance>; label?: string; error?: string | null; hint?: string; icon?: IconName; hideLabel?: boolean }) {
   const [focused, setFocused] = useState(false);
   const noteId = useId();
   const shown = label ?? props.accessibilityLabel ?? props.placeholder;
@@ -35,7 +37,7 @@ export function Field({
   const aria = { 'aria-invalid': !!error, 'aria-describedby': note ? noteId : undefined } as object;
   return (
     <View style={styles.field}>
-      {shown ? (
+      {shown && !hideLabel ? (
         <Text aria-hidden style={styles.label}>
           {shown}
         </Text>
@@ -58,7 +60,7 @@ export function Field({
         />
         {icon ? (
           <View pointerEvents="none" style={styles.inputIcon}>
-            <Icon name={icon} size={20} tint={color.muted} />
+            <Icon name={icon} size={18} tint={color.muted} />
           </View>
         ) : null}
       </View>
@@ -77,7 +79,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'destructive';
 
 const LABEL = {
   primary: color.onDark,
-  secondary: color.brand,
+  secondary: color.ink,
   quiet: color.brand,
   destructive: color.onDark,
 } as const;
@@ -86,7 +88,7 @@ const LABEL = {
  * - `variant`: "primary" (default), "secondary" (outlined), "quiet" (text only) or "destructive" (red)
  * - `busy`: shows a spinner and ignores presses, but keeps its colour so it does not look unavailable
  * - `icon`: a leading icon
- * - `compact`: fits its label instead of filling the row. Still 48px tall.
+ * - `compact`: fits its label instead of filling the row. Still 44px tall.
  */
 export function Button({
   label,
@@ -129,7 +131,7 @@ export function Button({
         style,
       ]}
     >
-      {busy ? <ActivityIndicator size="small" color={tint} /> : icon ? <Icon name={icon} size={20} tint={tint} /> : null}
+      {busy ? <ActivityIndicator size="small" color={tint} /> : icon ? <Icon name={icon} size={18} tint={tint} /> : null}
       <Text style={[styles.buttonText, { color: tint }]}>{label}</Text>
     </Pressable>
   );
@@ -143,14 +145,14 @@ const styles = StyleSheet.create({
     minHeight: touch,
     borderWidth: hairline,
     borderColor: color.lineStrong,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     backgroundColor: color.surface,
     color: color.ink,
   },
   inputWithIcon: { paddingLeft: space.xxl },
-  inputIcon: { position: 'absolute', left: space.md, top: (touch - 20) / 2 },
+  inputIcon: { position: 'absolute', left: space.md, top: (touch - 18) / 2 },
   inputFocused: { borderColor: color.brand },
   inputError: { borderColor: color.error },
   multiline: { minHeight: 132, textAlignVertical: 'top' },
@@ -163,7 +165,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderWidth: hairline,
     borderColor: 'transparent',
     paddingHorizontal: space.lg,

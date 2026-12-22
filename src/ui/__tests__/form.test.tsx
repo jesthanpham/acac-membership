@@ -47,7 +47,6 @@ test('the theme text colours keep AA contrast on the grounds they are used on', 
     [color.muted, color.paper],
     [color.muted, color.surface],
     [color.onDark, color.forest],
-    [color.forest, color.mint],
     [color.onDark, color.brand],
     [color.warning, color.warningBg],
     [color.error, color.errorBg],
@@ -57,7 +56,6 @@ test('the theme text colours keep AA contrast on the grounds they are used on', 
     [color.onAmber, color.warningField],
     [color.onDark, color.error],
     [color.onDark, color.neutral],
-    [color.onJade, color.jade],
     [color.disabledText, color.disabledBg],
     [color.error, color.surface],
     [color.error, color.paper],
@@ -65,8 +63,15 @@ test('the theme text colours keep AA contrast on the grounds they are used on', 
     [color.neutral, color.sunken],
     [color.muted, color.sunken],
     [color.ink, color.hover],
-    [color.mintText, '#30604c'], // brightest part of the card ground (scripts/make-icons.mjs)
-    [color.forest, color.photoTint],
+    [color.ink, color.photo],
+    [color.ink, color.page],
+    [color.muted, color.page],
+    [color.success, color.surface], // status words in a list
+    [color.success, color.hover],
+    [color.warning, color.surface],
+    [color.warning, color.hover],
+    [color.muted, color.hover],
+    [color.forest, color.hover],
   ];
   for (const [fg, bg] of pairs) expect([fg, bg, contrast(fg, bg) >= 4.5]).toEqual([fg, bg, true]);
 });
@@ -88,6 +93,12 @@ test('a Field shows its error in place of the hint', async () => {
   await view.rerender(<Field placeholder="Email" hint="Use your school email" error="Enter an email." />);
   expect(screen.getByText('Enter an email.')).toBeTruthy();
   expect(screen.queryByText('Use your school email')).toBeNull();
+});
+
+test('a hidden label still names the field', async () => {
+  await render(<Field label="Search" hideLabel placeholder="Name or email" />);
+  expect(screen.getByLabelText('Search')).toBeTruthy();
+  expect(screen.queryByText('Search', { includeHiddenElements: true })).toBeNull();
 });
 
 test('a busy Button ignores presses and is announced as busy; a plain one works', async () => {

@@ -56,7 +56,7 @@ about 150 members. It's a web app built with React Native and Firebase.
 
 | Someone tries to | What happens |
 |---|---|
-| Show a screenshot at a store | The clock and sheen are frozen, which looks wrong. This only deters: a screen recording or a fake page passes a glance. |
+| Show a screenshot at a store | The clock is frozen, which looks wrong. This only deters: a screen recording or a fake page passes a glance. |
 | Show any of those at an event | The scanner reads the member's record and photo from the database, so the screen doesn't matter. |
 | Copy someone's QR code | It only holds a member ID. The scanner shows the real owner's face. |
 | Mark themselves paid or make themselves exec | The database rules refuse it, in the app or outside it. |
@@ -104,21 +104,40 @@ The app suggests "Add to Home Screen" afterwards so the card opens like an app n
 What a cashier sees:
 
 ```
-┌───────────────────────────┐
-│  ACAC                     │  ← sheen moves across an active card
-│  ┌──────┐  Mei Chen       │
-│  │photo │  2026–27        │
-│  └──────┘  ✓ Active       │
-│  14:32:07  Ottawa time    │  ← ticking clock
-│        [ QR code ]        │  ← only for execs
-└───────────────────────────┘
+┌────────────────────────────────┐
+│ (seal) ACAC                    │  ← forest green band
+│        Asian Canadians Assoc…  │
+├────────────────────────────────┤
+│ ┌───────┐  Benz Pham            │
+│ │       │  Member no.     0142 │
+│ │ photo │  Year        2026–27 │
+│ └───────┘  Valid   Aug 31, 2027│
+├────────────────────────────────┤
+│ ✓ Active   14:32:07 Ottawa time│  ← status bar with a ticking clock
+├────────────────────────────────┤
+│          [ QR code ]           │  ← only for execs
+│        Scan at the door        │
+└────────────────────────────────┘
 ```
 
-- Active: paid, photo approved. The only green card, and the only one with the moving sheen.
-- Paid, "Photo not approved yet. Show photo ID.": amber.
-- Not paid yet, Expired and Out of date each have their own look and icon, so nobody has to rely on colour.
+It is laid out like a student ID or a licence, because shop staff already know how to check one. The ticking clock is
+the only thing that moves.
+
+- Active: paid, photo approved. The only card with a solid green bar.
+- Paid, "Photo not approved yet. Show photo ID.": pale amber bar.
+- Not paid yet: pale amber bar, no member number yet, and "Starts when paid" where the last day would be.
+- Expired: dark grey bar, with the last year they paid for. Out of date: white bar with dark lines.
+- Every state has an icon and words, so nobody has to rely on colour.
+- No approved photo: a plain grey head and shoulders, the same for everyone.
 - Weak Wi-Fi: the phone keeps the last checked card and says "Offline. Last checked" with the time. After 7 days it
   says Out of date. It refreshes when the phone is back online.
+
+### How the rest looks
+
+The other screens follow the card: white ground, thin lines, nearly square corners, no shadows, and the phone's own
+font. Only the card screen has a pale grey-green ground, so the card stands out. Dark green is for the main button,
+links and the band at the top. Green, amber and red only ever mean a status. Photos are upright, like on an ID. In the
+member list each status is an icon and a word in its own column, so an exec can read down it to see who still owes.
 
 ### Paying and renewing
 
@@ -141,8 +160,8 @@ What a cashier sees:
 ### Event check-in
 
 - An exec creates an event (name and date) and opens the scanner on their phone.
-- Paid member: a big green screen with their photo, name, and "Member price". They're added to
-  the event's attendance list.
+- Paid member: the screen turns green with a big check, "Member price", their photo and name, and when they were
+  checked in. They're added to the event's attendance list.
 - Paid, but no approved photo: an amber screen saying to check ID. They're added to the list too.
 - Not paid or expired: "Not paid: regular price". Nobody is turned away.
 - Same card scanned twice at one event: a warning showing when it was first scanned. This catches a phone

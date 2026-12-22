@@ -11,6 +11,11 @@ export interface UserDoc {            // users/{uid}
   photoPath: string | null;           // approved photo, shown on the card
   pendingPhotoPath: string | null;    // awaiting exec approval
   createdAt: Timestamp;
+  memberNo: number | null;            // given with the first payment, then never changed or reused; missing until then
+}
+export interface MemberCounterDoc {   // counters/members
+  next: number;                       // the next member number to give out; no doc yet means 1
+  lastUid: string;                    // who got the last one, so the rules can check the two writes together
 }
 /** A payment that was undone and then replaced by a new one. */
 export interface UndonePayment {

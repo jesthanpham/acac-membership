@@ -24,7 +24,7 @@ const m = (name: string, o: object = {}) => {
 };
 const everyone = [m('Ann Lee'), m('Bo Tran', { paid: false }), m('Cy Park', { paid: false, pendingPhotoPath: 'photos/cy/1.jpg' })];
 const mockList = listMembers as jest.Mock;
-const chip = (name: string) => screen.getByRole('checkbox', { name });
+const filter = (name: string) => screen.getByRole('checkbox', { name });
 const names = () => everyone.map((p) => p.name).filter((n) => screen.queryByText(n));
 const search = (q: string) => fireEvent.changeText(screen.getByLabelText('Search'), q);
 
@@ -38,18 +38,19 @@ test('shows everyone at once with their paid status', async () => {
   await render(<Members />);
   expect(names()).toEqual(['Ann Lee', 'Bo Tran', 'Cy Park']);
   expect(screen.getAllByText('Active')).toHaveLength(1);
-  expect(screen.getAllByText('Not paid yet')).toHaveLength(3); // two people and the filter
+  expect(screen.getAllByText('Not paid yet')).toHaveLength(2);
   expect(screen.getAllByText('Photo waiting')).toHaveLength(1);
   await fireEvent.press(screen.getByText('Bo Tran'));
   expect(mockRouter.push).toHaveBeenCalledWith('/members/bo');
 });
 
-test('the chips carry counts and filter the list', async () => {
+test('the filters carry counts and filter the list', async () => {
   await render(<Members />);
-  expect(chip('All, 3')).toBeTruthy();
-  await fireEvent.press(chip('Not paid yet, 2'));
+  expect(filter('All, 3')).toBeChecked();
+  expect(screen.getByText('Not paid yet 2')).toBeTruthy();
+  await fireEvent.press(filter('Not paid yet, 2'));
   expect(names()).toEqual(['Bo Tran', 'Cy Park']);
-  await fireEvent.press(chip('Photos waiting, 1'));
+  await fireEvent.press(filter('Photos waiting, 1'));
   expect(names()).toEqual(['Cy Park']);
 });
 
@@ -59,7 +60,7 @@ test('search finds a last name or an email inside the chosen filter', async () =
   expect(names()).toEqual(['Bo Tran']);
   await search('ann@');
   expect(names()).toEqual(['Ann Lee']);
-  await fireEvent.press(chip('Not paid yet, 2'));
+  await fireEvent.press(filter('Not paid yet, 2'));
   expect(screen.getByText('Nobody matches “ann@”')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Search everyone' }));
   expect(names()).toEqual(['Ann Lee']);

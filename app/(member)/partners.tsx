@@ -54,7 +54,7 @@ export default function Partners() {
 }
 
 const styles = StyleSheet.create({
-  discount: { ...type.bodyStrong, color: color.brand },
+  discount: { ...type.body, color: color.ink },
   address: { ...type.small, color: color.muted },
   link: { ...type.bodyStrong, color: color.brand, textDecorationLine: 'underline', alignSelf: 'flex-start', minHeight: touch, paddingVertical: space.md },
 });

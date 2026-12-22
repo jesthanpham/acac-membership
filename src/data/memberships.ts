@@ -8,7 +8,7 @@ import { isPaid } from '../domain/cardStatus';
 import { isYearLabel, membershipYear } from '../domain/membershipYear';
 import type { PaymentRow } from '../domain/paymentsCsv';
 import { needServerTime, serverDate } from '../domain/serverClock';
-import type { ImportedMemberDoc, MembershipDoc, PaymentMethod, Role, UndonePayment, UserDoc } from '../types';
+import type { ImportedMemberDoc, MemberCounterDoc, MembershipDoc, PaymentMethod, Role, UndonePayment, UserDoc } from '../types';
 import { db, functions } from '../firebase';
 import { keepListening } from './keepListening';
 import { saveNow } from './saving';
@@ -156,6 +156,45 @@ export function setPayment(
   });
 }
 
+/** A failed write to redo because someone else took the member number first. */
+const NUMBER_TRIES = 5;
+
+/**
+ * saveNow for a write that may give out a member number. When two execs do that at once, the rules can refuse the
+ * second one, whose number is taken by then, and Firestore does not redo a refused transaction by itself.
+ */
+export async function saveWithNumber<T>(write: (tx: Transaction) => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    let numbered = false;
+    try {
+      return await saveNow(async (tx) => {
+        numbered = false;
+        const result = await write(tx);
+        numbered = true; // got as far as the save itself
+        return result;
+      });
+    } catch (e) {
+      if (!numbered || tries >= NUMBER_TRIES || (e as { code?: string } | null)?.code !== 'permission-denied') throw e;
+    }
+  }
+}
+
+const memberCounter = () => doc(db, 'counters', 'members');
+
+/** The number to give this member, or null if they have one. Reads, so call it before the transaction's first write. */
+export async function nextMemberNo(tx: Transaction, user: Pick<UserDoc, 'memberNo'>): Promise<number | null> {
+  if ((user.memberNo ?? null) !== null) return null;
+  const snap = await tx.get(memberCounter());
+  return snap.exists() ? (snap.data() as MemberCounterDoc).next : 1;
+}
+
+/** Update users/{uid} with `change` and, unless it is null, the number from nextMemberNo. */
+export function updateMember(tx: Transaction, uid: string, memberNo: number | null, change: Partial<UserDoc> = {}): void {
+  const fields = memberNo === null ? change : { ...change, memberNo };
+  if (Object.keys(fields).length > 0) tx.update(doc(db, 'users', uid), fields);
+  if (memberNo !== null) tx.set(memberCounter(), { next: memberNo + 1, lastUid: uid } satisfies MemberCounterDoc);
+}
+
 const checkName = (user: Pick<UserDoc, 'name'>, expected: string | undefined) => {
   if (expected !== undefined && user.name !== expected) throw new Error(NAME_CHANGED);
 };
@@ -164,7 +203,8 @@ const checkName = (user: Pick<UserDoc, 'name'>, expected: string | undefined) =>
  * Record a cash/e-transfer payment for the current year and approve the pending photo the exec saw
  * (`expectedPendingPath`, null if they saw none), in one transaction. If the pending photo changed since
  * (say, a friend's selfie was submitted), nothing is written and it throws PHOTO_CHANGED so the exec
- * looks again. A pending path outside the member's folder is left alone. A payment that was undone is replaced and
+ * looks again. A pending path outside the member's folder is left alone. A member's first payment also gives them their
+ * member number. A payment that was undone is replaced and
  * kept under `previous`; throws ALREADY_PAID over one that still counts. `execName` is kept with the payment for the
  * export.
  *
@@ -182,7 +222,7 @@ export async function markPaid(
   await requireServerTime();
   const year = membershipYear(serverDate());
   const userRef = doc(db, 'users', uid);
-  await saveNow(async (tx) => {
+  await saveWithNumber(async (tx) => {
     const [user, snap] = await Promise.all([tx.get(userRef), tx.get(doc(db, 'memberships', `${year}_${uid}`))]);
     if (!user.exists()) throw new Error(UNKNOWN_MEMBER);
     const current = snap.exists() ? (snap.data() as MembershipDoc) : null;
@@ -191,8 +231,9 @@ export async function markPaid(
     const approve = opts.approvePhoto ?? true;
     const pending = user.data().pendingPhotoPath ?? null;
     if (approve && pending !== expectedPendingPath) throw new Error(PHOTO_CHANGED);
+    const memberNo = await nextMemberNo(tx, user.data() as UserDoc);
     setPayment(tx, { uid, year, method, markedBy: execUid, markedByName: execName }, current);
-    if (approve && ownsPhoto(uid, pending)) tx.update(userRef, { photoPath: pending, pendingPhotoPath: null });
+    updateMember(tx, uid, memberNo, approve && ownsPhoto(uid, pending) ? { photoPath: pending, pendingPhotoPath: null } : {});
   });
 }
 
@@ -331,6 +372,7 @@ export async function listPayments(year: string): Promise<PaymentList> {
       paidAt: toDate(m.paidAt),
       recordedBy,
       year: m.year,
+      memberNo: member?.memberNo ?? null,
       note: notes.join('; '),
       voided: isPaid(m) ? null : { at: toDate(m.voidedAt), by: m.voidedBy ? (users.get(m.voidedBy)?.name ?? m.voidedBy) : null },
     } satisfies PaymentRow;

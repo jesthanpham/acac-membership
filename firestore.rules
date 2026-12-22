@@ -68,6 +68,15 @@ service cloud.firestore {
       return path is string && path.matches('photos/' + uid + '/[^/]+');
     }
 
+    function memberCounter() {
+      return /databases/$(database)/documents/counters/members;
+    }
+
+    // The next member number to give out, before this write.
+    function nextMemberNo() {
+      return exists(memberCounter()) ? get(memberCounter()).data.next : 1;
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isExec());
 
@@ -112,9 +121,20 @@ service cloud.firestore {
               && inOwnFolder(uid, request.resource.data.photoPath)));
       }
 
+      // A member number is given once, and only the next one, in the same write that moves the counter past it for
+      // this member. lastUid is what stops one write from giving the same number to two people.
+      function memberNoOk() {
+        return resource.data.get('memberNo', null) == null
+          && request.resource.data.memberNo is int
+          && request.resource.data.memberNo == nextMemberNo()
+          && getAfter(memberCounter()).data.next == request.resource.data.memberNo + 1
+          && getAfter(memberCounter()).data.lastUid == uid;
+      }
+
       // Someone else's doc. Renaming stays allowed because a member with an approved photo can't fix their own name.
       function execUpdateOk() {
-        return changed().hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName'])
+        return changed().hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName', 'memberNo'])
+          && (!('memberNo' in changed()) || memberNoOk())
           && (namesUnchanged() || namesOk())
           && roleChangeOk()
           && photoReviewOk();
@@ -122,8 +142,28 @@ service cloud.firestore {
 
       allow update: if signedIn() && (
         (request.auth.uid == uid && selfUpdateOk())
+        // An exec who records their own payment gets their number with it, under the same conditions.
+        || (request.auth.uid == uid && isExec() && changed().hasOnly(['memberNo']) && memberNoOk())
         || (request.auth.uid != uid && isExec() && execUpdateOk())
       );
+    }
+
+    match /counters/members {
+      allow read: if isExec();
+
+      // Moves only together with the number it gives out: lastUid had none before this write and has it after.
+      function numberGiven() {
+        return request.resource.data.keys().hasOnly(['next', 'lastUid'])
+          && request.resource.data.keys().hasAll(['next', 'lastUid'])
+          && request.resource.data.next is int
+          && text(request.resource.data.lastUid, 128)
+          && get(/databases/$(database)/documents/users/$(request.resource.data.lastUid)).data.get('memberNo', null) == null
+          && getAfter(/databases/$(database)/documents/users/$(request.resource.data.lastUid)).data.get('memberNo', null)
+            == request.resource.data.next - 1;
+      }
+
+      allow create: if isExec() && request.resource.data.next == 2 && numberGiven();
+      allow update: if isExec() && request.resource.data.next == resource.data.next + 1 && numberGiven();
     }
 
     match /memberships/{membershipId} {

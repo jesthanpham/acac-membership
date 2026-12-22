@@ -75,6 +75,15 @@ describe('the page', () => {
     expect(screen.getByText('Not paid yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Approve photo' })).toBeNull();
   });
+  test('shows the member number, or that there is none yet', async () => {
+    user.mockResolvedValue({ ...ann, memberNo: 142 });
+    const view = await render(<MemberDetail />);
+    expect(screen.getByText('Member no. 0142')).toBeTruthy();
+    await view.unmount();
+    user.mockResolvedValue({ ...ann, memberNo: null });
+    await render(<MemberDetail />);
+    expect(screen.getByText('Member no. None yet')).toBeTruthy();
+  });
   test('from the list it goes back to the list', async () => {
     await render(<MemberDetail />);
     await press('Back to members');

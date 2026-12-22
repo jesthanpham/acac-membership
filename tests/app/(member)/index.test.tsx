@@ -5,7 +5,7 @@ import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import { CLAIM_RETRY_MS, claimedFor, claiming } from '@/card/claimState';
 import { claimImport } from '@/data/memberships';
 import { photoDataUrl } from '@/data/photos';
-import { membershipYear, shiftYear } from '@/domain/membershipYear';
+import { formatYear, membershipYear, shiftYear } from '@/domain/membershipYear';
 import { fakeMemberships } from '@/member/__tests__/fakeMemberships';
 import { CHECKING_MS, NO_ANSWER_MS, PHOTO_RETRY_MS } from '@/member/useCardData';
 import MemberHome from '../../../app/(member)/index';
@@ -107,6 +107,32 @@ describe('with nothing saved', () => {
     expect(cantLoad()).toBeNull();
     expect(screen.getByText('Active')).toBeTruthy();
   });
+});
+
+describe('the member number', () => {
+  test('is on the card, and saved with it for next time', async () => {
+    signedIn({ memberNo: 142 });
+    await render(<MemberHome />);
+    await push(PAID);
+    expect(screen.getByText('0142')).toBeTruthy();
+    expect(savedCard().memberNo).toBe(142);
+  });
+
+  test('comes from the saved card until the server answers', async () => {
+    (useSession as jest.Mock).mockReturnValue({ status: 'loading', uid: 'u1', user: null });
+    saveCard({ memberNo: 7 });
+    await render(<MemberHome />);
+    expect(screen.getByText('0007')).toBeTruthy();
+  });
+});
+
+test('an expired card is about the last year they paid for, not the one going on now', async () => {
+  const last = shiftYear(thisYear, -1);
+  await render(<MemberHome />);
+  await push([{ year: shiftYear(thisYear, -2) }, { year: last }]);
+  expect(screen.getByText('Expired')).toBeTruthy();
+  expect(screen.getByText(formatYear(last))).toBeTruthy();
+  expect(savedCard().year).toBe(last);
 });
 
 describe('the saved card', () => {

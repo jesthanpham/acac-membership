@@ -33,7 +33,7 @@ test('exec screens', async ({ phone }) => {
   await signIn(phone, DEMO.exec);
 
   await phone.goto('/members');
-  for (const name of ['Demo Exec', 'Demo Owner', 'Mei Chen']) {
+  for (const name of ['Demo Exec', 'Demo Owner', 'Benz Pham']) {
     await expect(phone.getByRole('button', { name }).locator('img')).toBeVisible();
   }
   await save(phone, 'members');
@@ -43,9 +43,9 @@ test('exec screens', async ({ phone }) => {
   await save(phone, 'member-photo-approval');
 
   await phone.goto('/events/demo-winter-social/scan');
-  await checkInByName(phone, 'Demo Owner');
+  await checkInByName(phone, 'Benz Pham');
   await expect(phone.getByRole('alert').filter({ hasText: 'Member price' })).toBeVisible();
-  await expect(image(phone, 'Photo of Demo Owner')).toBeVisible();
+  await expect(image(phone, 'Photo of Benz Pham')).toBeVisible();
   await expect(phone.getByLabel('Name or email')).toHaveCount(0); // the name list is gone
   await save(phone, 'scan-result');
 });

@@ -1,30 +1,40 @@
 import { Link, type Href } from 'expo-router';
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { BrandBand } from './BrandBand';
 import { Button, ease, type PressState } from './form';
 import { Icon, type IconName } from './Icon';
-import { breakpoint, color, hairline, radius, shadow, space, touch, type, width } from './theme';
+import { breakpoint, color, hairline, radius, space, touch, type, width } from './theme';
 
 // Avatar is not re-exported: it loads photos, and importing Firebase from here would pull it into every screen.
 export { ConfirmSheet } from './ConfirmSheet';
 export { Icon, type IconName } from './Icon';
 export { LiveRegion } from './LiveRegion';
 export { CardSkeleton, Skeleton, SkeletonGroup, SkeletonRows } from './Skeleton';
-export { Chip, Stat, StatusBadge, type BadgeStatus } from './Status';
+export { Stat, StatusBadge, TextTab, TextTabs, type BadgeStatus } from './Status';
 
 /** True on a window wide enough for the two-column layouts (a desktop browser, or a tablet). */
 export function useWide() {
   return useWindowDimensions().width >= breakpoint;
 }
 
-/** Keeps content clear of a notch in the home-screen app. 24px is the normal top padding. */
-const safeTop = Platform.OS === 'web' ? ({ paddingTop: 'calc(24px + env(safe-area-inset-top))' } as object) : null;
-const safeTopBand = Platform.OS === 'web' ? ({ paddingTop: 'calc(16px + env(safe-area-inset-top))' } as object) : null;
+/** Keeps content clear of a notch in the home-screen app. `base` is the normal top padding. */
+const safeTop = (base: number) => (Platform.OS === 'web' ? ({ paddingTop: `calc(${base}px + env(safe-area-inset-top))` } as object) : { paddingTop: base });
+const pageTop = safeTop(space.lg);
+const cardTop = safeTop(space.sm);
+const bandTop = safeTop(space.sm);
 
-/** A scrolling screen: paper ground, content in one centred column. `max` is one of the `width` tokens. */
-export function ScrollPage({ children, max = width.list, gap = space.lg, center }: { children: ReactNode; max?: number; gap?: number; center?: boolean }) {
+/**
+ * A scrolling screen: content in one centred column. `max` is one of the `width` tokens.
+ * - `card`: the card screen, on its grey-green ground and with less space around it, so the whole card fits a small phone
+ */
+export function ScrollPage({ children, max = width.list, gap = space.lg, center, card }: { children: ReactNode; max?: number; gap?: number; center?: boolean; card?: boolean }) {
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={[styles.pageContent, styles.scrollEnd, safeTop, { maxWidth: max, gap }, center && styles.centered]} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={[styles.fill, card && styles.cardGround]}
+      contentContainerStyle={[styles.pageContent, card ? styles.cardContent : styles.scrollEnd, card ? cardTop : pageTop, { maxWidth: max, gap }, center && styles.centered]}
+      keyboardShouldPersistTaps="handled"
+    >
       {children}
     </ScrollView>
   );
@@ -34,7 +44,7 @@ export function ScrollPage({ children, max = width.list, gap = space.lg, center 
 export function Page({ children, max = width.list, gap = space.md, style }: { children: ReactNode; max?: number; gap?: number; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={styles.fill}>
-      <View style={[styles.fill, styles.pageContent, safeTop, { maxWidth: max, gap }, style]}>{children}</View>
+      <View style={[styles.fill, styles.pageContent, pageTop, { maxWidth: max, gap }, style]}>{children}</View>
     </View>
   );
 }
@@ -43,12 +53,12 @@ export function Page({ children, max = width.list, gap = space.md, style }: { ch
  * Two columns on a wide window, one stack on a phone (`side` first).
  * - `side`: the narrow column (a form, filters, totals); `main`: the wide one (a list)
  * - `sideWidth`: px, default 300
- * - `fill`: take the remaining height, for a `main` that scrolls by itself inside a `Page`
+ * - `fill`: take the remaining height, for a `main` that scrolls by itself inside a `Page`; no gap above it on a phone
  */
 export function TwoColumn({ side, main, sideWidth = 300, fill }: { side: ReactNode; main: ReactNode; sideWidth?: number; fill?: boolean }) {
   const wide = useWide();
   return (
-    <View style={[wide ? styles.columns : styles.stack, fill && styles.grow]}>
+    <View style={[wide ? styles.columns : fill ? styles.stackTight : styles.stack, fill && styles.grow]}>
       <View style={[styles.column, wide && { width: sideWidth }]}>{side}</View>
       <View style={[styles.column, wide && styles.columnMain, fill && styles.columnFill]}>{main}</View>
     </View>
@@ -56,7 +66,6 @@ export function TwoColumn({ side, main, sideWidth = 300, fill }: { side: ReactNo
 }
 
 const seal = require('../../assets/brand/seal.png');
-const sealMark = require('../../assets/brand/seal-mark.png');
 
 /**
  * Sign-in, sign-up and the other single-task forms. On a phone: a forest band with the club name
@@ -88,13 +97,7 @@ export function FormScreen({ title, children, intro }: { title: string; children
   }
   return (
     <ScrollView style={styles.fill} contentContainerStyle={styles.phoneForm} keyboardShouldPersistTaps="handled">
-      <View style={[styles.band, safeTopBand]}>
-        <Image source={sealMark} style={styles.sealSmall} alt="" />
-        <View style={styles.bandText}>
-          <Text style={styles.bandName}>ACAC</Text>
-          <Text style={styles.bandSub}>Asian Canadians Association Carleton</Text>
-        </View>
-      </View>
+      <BrandBand style={[styles.band, bandTop]} />
       {form}
     </ScrollView>
   );
@@ -102,18 +105,20 @@ export function FormScreen({ title, children, intro }: { title: string; children
 
 /** The back arrow. For other icons use `Icon`. */
 export function Chevron({ size = 20, tint = color.brand }: { size?: number; tint?: string }) {
-  return <Icon name="chevron-left" size={size} tint={tint} weight={2} />;
+  return <Icon name="chevron-left" size={size} tint={tint} />;
 }
 
-/** Title row at the top of a screen. `back` adds a "Back to ..." link above it; `right` sits beside the title. */
+/** Title row at the top of a screen. `back` adds a "Back to ..." link above it; `sub` and `sub2` are quiet lines under it; `right` sits beside it. */
 export function ScreenHeader({
   title,
   sub,
+  sub2,
   back,
   right,
 }: {
   title: string;
   sub?: string;
+  sub2?: string;
   back?: { label: string; onPress: () => void };
   right?: ReactNode;
 }) {
@@ -131,6 +136,7 @@ export function ScreenHeader({
             {title}
           </Text>
           {sub ? <Text style={styles.sub}>{sub}</Text> : null}
+          {sub2 ? <Text style={styles.sub}>{sub2}</Text> : null}
         </View>
         {right}
       </View>
@@ -160,7 +166,7 @@ export function Notice({ tone = 'info', children, style }: { tone?: keyof typeof
   return (
     <View accessibilityRole={tone === 'error' ? 'alert' : undefined} style={[styles.notice, { backgroundColor: t.bg }, style]}>
       <View style={styles.noticeIcon}>
-        <Icon name={t.icon} size={20} tint={t.text} weight={2} />
+        <Icon name={t.icon} size={20} tint={t.text} />
       </View>
       <Text style={[styles.noticeText, { color: t.text }]}>{children}</Text>
     </View>
@@ -199,7 +205,7 @@ export function Banner({
   );
 }
 
-/** A navigation link: underlined, brand colour, 48px tall. For a full-width line use `MenuRow`. */
+/** A navigation link: underlined, brand colour, 44px tall. For a full-width line use `MenuRow`. */
 export function TextLink({ href, children, align = 'center' }: { href: Href; children: string; align?: 'center' | 'flex-start' }) {
   return (
     <Link href={href} style={[styles.link, { textAlign: align === 'center' ? 'center' : 'left' }]}>
@@ -208,63 +214,49 @@ export function TextLink({ href, children, align = 'center' }: { href: Href; chi
   );
 }
 
-/** A text-only action that is not navigation (Not now, Sign out). Same as `<Button variant="quiet">`, plus a muted tone. */
-export function TextButton({ label, onPress, tone = 'brand' }: { label: string; onPress: () => void; tone?: 'brand' | 'muted' }) {
+/** A text-only action that is not navigation (Not now, Sign out). Same as `<Button variant="quiet">`, plus other tones: "muted", and "tool" for the end of a tool row above a list. */
+export function TextButton({ label, onPress, tone = 'brand' }: { label: string; onPress: () => void; tone?: 'brand' | 'muted' | 'tool' }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed, hovered }: PressState) => [styles.textButton, ease, (pressed || hovered) && styles.active]}
+      style={({ pressed, hovered }: PressState) => [styles.textButton, tone === 'tool' && styles.textButtonTool, ease, (pressed || hovered) && styles.active]}
     >
-      <Text style={[styles.textButtonText, tone === 'muted' && { color: color.muted }]}>{label}</Text>
+      <Text style={[styles.textButtonText, tone === 'muted' && styles.textButtonMuted, tone === 'tool' && styles.textButtonSmall]}>{label}</Text>
     </Pressable>
   );
 }
 
+/** `MenuRow`s in one bordered white box, with a hairline between them. */
+export function MenuGroup({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.group}>
+      {Children.toArray(children).map((row, i) => (
+        <View key={i} style={i > 0 && styles.groupLine}>
+          {row}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /**
- * One line of a settings-style menu. Give it `href` to navigate (a real link) or `onPress` for an action.
+ * One line of a `MenuGroup`. Give it `href` to navigate (a real link) or `onPress` for an action.
  * - `label`
- * - `icon`: leading icon
  * - `hint`: a quiet second line
- * - `trailing`: a badge or value before the chevron
- * - `chevron`: default on for `href`, off for `onPress`
- * - `destructive`: red label and icon
  */
-export function MenuRow({
-  label,
-  href,
-  onPress,
-  icon,
-  hint,
-  trailing,
-  chevron = !!href,
-  destructive,
-}: {
-  label: string;
-  href?: Href;
-  onPress?: () => void;
-  icon?: IconName;
-  hint?: string;
-  trailing?: ReactNode;
-  chevron?: boolean;
-  destructive?: boolean;
-}) {
-  const tint = destructive ? color.error : color.ink;
+export function MenuRow({ label, href, onPress, hint }: { label: string; href?: Href; onPress?: () => void; hint?: string }) {
   // The look is on an inner view because Link's `asChild` drops a style function on its child.
   const row = (
     <Pressable accessibilityRole={href ? 'link' : 'button'} accessibilityLabel={hint ? `${label}. ${hint}` : label} onPress={onPress}>
       {({ pressed, hovered }: PressState) => (
-        <View style={styles.row}>
-          <View style={[styles.rowMain, styles.menuRow, ease, (pressed || hovered) && styles.active]}>
-            {icon ? <Icon name={icon} size={22} tint={destructive ? color.error : color.brand} /> : null}
-            <View style={styles.rowText}>
-              <Text style={[styles.menuLabel, { color: tint }]}>{label}</Text>
-              {hint ? <Text style={styles.rowMeta}>{hint}</Text> : null}
-            </View>
-            {trailing}
-            {chevron ? <Icon name="chevron-right" size={18} tint={color.muted} weight={2} /> : null}
+        <View style={[styles.menuRow, ease, (pressed || hovered) && styles.active]}>
+          <View style={styles.rowText}>
+            <Text style={styles.menuLabel}>{label}</Text>
+            {hint ? <Text style={styles.rowMeta}>{hint}</Text> : null}
           </View>
+          {href ? <Icon name="chevron-right" size={18} tint={color.muted} /> : null}
         </View>
       )}
     </Pressable>
@@ -280,7 +272,7 @@ export function MenuRow({
 
 /**
  * One row of a work list: a primary line, a quieter second line. Rows are divided by a hairline, not boxed.
- * - `leading`: an `Avatar` or icon, inside the tap target
+ * - `leading`: an icon, inside the tap target
  * - `status`: a `StatusBadge` or value on the right, inside the tap target
  * - `trailing`: a separate control on the right, such as a button, beside the tap target
  * - `chevron`: shows that the row opens something
@@ -315,7 +307,7 @@ export function ListRow({
         {children}
       </View>
       {status ? <View>{status}</View> : null}
-      {chevron ? <Icon name="chevron-right" size={18} tint={color.muted} weight={2} /> : null}
+      {chevron ? <Icon name="chevron-right" size={18} tint={color.muted} /> : null}
     </>
   );
   return (
@@ -356,9 +348,7 @@ export function EmptyNote({ children }: { children: string }) {
 export function EmptyState({ icon, title, hint, actionLabel, onAction }: { icon: IconName; title: string; hint?: string; actionLabel?: string; onAction?: () => void }) {
   return (
     <View style={styles.emptyState}>
-      <View style={styles.emptyIcon}>
-        <Icon name={icon} size={28} tint={color.brand} />
-      </View>
+      <Icon name={icon} size={28} tint={color.muted} />
       <Text style={styles.emptyTitle}>{title}</Text>
       {hint ? <Text style={styles.emptyHint}>{hint}</Text> : null}
       {actionLabel && onAction ? <Button label={actionLabel} variant="secondary" onPress={onAction} style={styles.emptyAction} /> : null}
@@ -380,10 +370,13 @@ const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: color.paper },
   centered: { justifyContent: 'center' },
   pageContent: { flexGrow: 1, width: '100%', alignSelf: 'center', paddingHorizontal: space.lg, paddingVertical: space.xl },
+  cardGround: { backgroundColor: color.page },
+  cardContent: { paddingHorizontal: space.md, paddingBottom: space.lg },
   scrollEnd: { paddingBottom: space.xxl }, // so the last control clears the tab bar
   active: { backgroundColor: color.hover },
 
   stack: { gap: space.lg },
+  stackTight: { gap: 0 }, // the list below brings its own first line
   columns: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xxxl },
   grow: { flex: 1 },
   column: { gap: space.md },
@@ -391,11 +384,7 @@ const styles = StyleSheet.create({
   columnFill: { flex: 1, alignSelf: 'stretch' },
 
   phoneForm: { flexGrow: 1 },
-  band: { backgroundColor: color.forest, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.lg },
-  sealSmall: { width: 56, height: 56 },
-  bandText: { flex: 1 },
-  bandName: { ...type.heading, color: color.onDark },
-  bandSub: { ...type.small, color: color.mintText },
+  band: { paddingBottom: space.sm },
   formColumn: { width: '100%', maxWidth: width.form, alignSelf: 'center', padding: space.lg, paddingTop: space.xl, gap: space.lg },
   formColumnWide: { padding: 0, paddingTop: 0 },
 
@@ -414,34 +403,39 @@ const styles = StyleSheet.create({
   section: { ...type.heading, color: color.ink, marginTop: space.md },
 
   notice: { flexDirection: 'row', gap: space.sm, borderRadius: radius.md, padding: space.md },
-  noticeIcon: { height: 24, justifyContent: 'center' },
+  noticeIcon: { height: type.body.lineHeight, justifyContent: 'center' },
   noticeText: { ...type.body, flex: 1 },
 
-  banner: { ...shadow, flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.ink, borderRadius: radius.md, paddingLeft: space.md, paddingRight: space.xs, minHeight: touch },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.ink, borderRadius: radius.md, paddingLeft: space.md, paddingRight: space.xs, minHeight: touch },
   bannerText: { ...type.body, color: color.onDark, flex: 1, paddingVertical: space.sm },
   bannerButton: { minHeight: touch, minWidth: touch, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.sm },
   bannerButtonOn: { backgroundColor: 'rgba(255,255,255,0.14)' },
-  bannerAction: { ...type.bodyStrong, color: color.mint },
+  bannerAction: { ...type.bodyStrong, color: color.onDark, textDecorationLine: 'underline' },
 
-  link: { ...type.bodyStrong, color: color.brand, textDecorationLine: 'underline', paddingVertical: space.md },
+  link: { ...type.bodyStrong, color: color.brand, textDecorationLine: 'underline', paddingVertical: space.md, minHeight: touch },
   textButton: { minHeight: touch, justifyContent: 'center', paddingHorizontal: space.sm, alignSelf: 'center', borderRadius: radius.sm },
   textButtonText: { ...type.bodyStrong, color: color.brand },
 
-  menuRow: { minHeight: 56 },
-  menuLabel: { ...type.body },
+  textButtonTool: { marginRight: -space.sm }, // its words line up with the edge of the page
+  textButtonSmall: { ...type.tabStrong },
+  textButtonMuted: { ...type.body, color: color.muted },
+
+  group: { backgroundColor: color.surface, borderWidth: hairline, borderColor: color.lineCard, borderRadius: radius.lg, overflow: 'hidden' },
+  groupLine: { borderTopWidth: hairline, borderTopColor: color.line },
+  menuRow: { minHeight: touch, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.card, paddingVertical: space.xs },
+  menuLabel: { ...type.body, color: color.ink },
 
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderBottomWidth: hairline, borderBottomColor: color.line },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingVertical: space.sm, paddingHorizontal: space.sm, marginHorizontal: -space.sm },
   rowText: { flex: 1 },
-  rowTitle: { ...type.lead, color: color.ink },
+  rowTitle: { ...type.bodyStrong, color: color.ink },
   rowMeta: { ...type.small, color: color.muted },
   rowTrailing: { alignItems: 'flex-end' },
   flag: { ...type.smallStrong, color: color.warning },
 
   empty: { ...type.body, color: color.muted, paddingVertical: space.lg },
   emptyState: { alignItems: 'center', paddingVertical: space.xxl, paddingHorizontal: space.lg, gap: space.xs },
-  emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: color.photoTint, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm },
-  emptyTitle: { ...type.lead, color: color.ink, textAlign: 'center' },
+  emptyTitle: { ...type.lead, color: color.ink, textAlign: 'center', marginTop: space.xs },
   emptyHint: { ...type.body, color: color.muted, textAlign: 'center', maxWidth: 320 },
   emptyAction: { marginTop: space.md },
 });

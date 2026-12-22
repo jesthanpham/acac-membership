@@ -2,6 +2,8 @@ export type CardSnapshot = {
   name: string;
   status: 'active' | 'pending' | 'expired';
   year: string;
+  /** Null if they have none yet, or the card was saved before there were member numbers. */
+  memberNo: number | null;
   /** Storage path of the approved photo; null means the member has no approved photo. */
   photoPath: string | null;
   /** The approved photo's bytes as a data URL; null if not captured (show a neutral placeholder). */
@@ -54,6 +56,7 @@ export function loadSnapshot(): CardSnapshot | null {
       name: s.name,
       status: s.status,
       year: s.year,
+      memberNo: typeof s.memberNo === 'number' ? s.memberNo : null,
       photoPath: typeof s.photoPath === 'string' ? s.photoPath : null,
       photoDataUrl: typeof s.photoDataUrl === 'string' ? s.photoDataUrl : null,
       qrValue: s.qrValue,

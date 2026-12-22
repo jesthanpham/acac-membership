@@ -1,11 +1,12 @@
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/ui/form';
-import { Icon, Notice } from '@/ui/kit';
-import { color, space, type } from '@/ui/theme';
+import { Notice } from '@/ui/kit';
+import { NoPhoto } from '@/ui/NoPhoto';
+import { color, photo as photoSize, radius, space, type } from '@/ui/theme';
 import type { useSelfie } from '@/ui/useSelfie';
 
 /**
- * The picked photo (or an empty avatar), with the camera and the library as two ways to get one.
+ * The picked photo (or the grey head and shoulders), with the camera and the library as two ways to get one.
  * - `hint`: a quiet line under the picture
  * - `error`: what is wrong with leaving it like this; a problem with the camera or file is shown by itself
  */
@@ -17,8 +18,8 @@ export function SelfieField({ selfie, disabled, hint, error }: { selfie: ReturnT
       {photo ? (
         <Image source={{ uri: photo.uri }} style={styles.picture} resizeMode="cover" accessibilityLabel="Your new photo" />
       ) : (
-        <View aria-hidden style={[styles.picture, styles.empty]}>
-          <Icon name="camera" size={40} tint={color.brand} />
+        <View aria-hidden style={styles.picture}>
+          <NoPhoto />
         </View>
       )}
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
@@ -29,10 +30,8 @@ export function SelfieField({ selfie, disabled, hint, error }: { selfie: ReturnT
   );
 }
 
-const SIZE = 128;
 const styles = StyleSheet.create({
   field: { gap: space.sm },
-  picture: { width: SIZE, height: SIZE, borderRadius: SIZE / 2, alignSelf: 'center', backgroundColor: color.photoTint },
-  empty: { alignItems: 'center', justifyContent: 'center' },
+  picture: { ...photoSize.card, borderRadius: radius.photo, alignSelf: 'center', overflow: 'hidden' },
   hint: { ...type.small, color: color.muted, textAlign: 'center', marginBottom: space.xs },
 });

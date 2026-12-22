@@ -85,6 +85,13 @@ describe('importMemberList', () => {
       expect(await importMemberList([al], opts)).toMatchObject({ renewed: 1, linked: 1 });
       expect(store.get('importedMembers/a@x.ca')).toMatchObject({ claimedBy: 'u1', previousYears: { '2025-26': { claimedBy: 'u1' } } });
       expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ uid: 'u1', method: 'imported', markedBy: 'exec1', markedByName: 'Exec One' });
+      expect(store.get('users/u1')).toMatchObject({ memberNo: 1 });
+    });
+    it('keeps the member number they have', async () => {
+      resetFake(lastYear({ 'users/u1': { name: 'Al', email: 'other@x.ca', memberNo: 5 } }));
+      expect(await importMemberList([al], opts)).toMatchObject({ linked: 1 });
+      expect(store.get('users/u1')).toMatchObject({ memberNo: 5 });
+      expect(store.has('counters/members')).toBe(false);
     });
     it('is not needed when the account has the listed email: they claim it themselves', async () => {
       resetFake(lastYear({ 'users/u1': { name: 'Al', email: 'a@x.ca' } }));
@@ -132,16 +139,19 @@ describe('importMemberList', () => {
 
 describe('linkImport', () => {
   it('records the payment and claims the entry', async () => {
-    resetFake({ 'importedMembers/a@x.ca': entry() });
+    resetFake({ 'importedMembers/a@x.ca': entry(), 'users/u1': { name: 'Al' }, 'counters/members': { next: 7, lastUid: 'u0' } });
     await linkImport('A@x.ca ', 'u1', 'exec1', 'Exec One');
     expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ uid: 'u1', method: 'imported', markedBy: 'exec1', markedByName: 'Exec One', voidedAt: null });
     expect(store.get('importedMembers/a@x.ca')).toMatchObject({ claimedBy: 'u1', importedBy: 'exec1' });
+    expect(store.get('users/u1')).toEqual({ name: 'Al', memberNo: 7 });
+    expect(store.get('counters/members')).toEqual({ next: 8, lastUid: 'u1' });
   });
   it.each([
     ['is missing', {}, 'Not on the imported list'],
     ['belongs to someone else', { 'importedMembers/a@x.ca': entry({ claimedBy: 'u9' }) }, 'Already linked'],
     ['is for another year', { 'importedMembers/a@x.ca': entry({ year: '2025-26' }) }, 'That list entry is for a different year'],
-    ['is for a member who paid', { 'importedMembers/a@x.ca': entry(), [`memberships/${YEAR}_u1`]: { uid: 'u1', year: YEAR, method: 'cash' } }, 'Already paid for this year'],
+    ['is matched to nobody', { 'importedMembers/a@x.ca': entry() }, 'Unknown member'],
+    ['is for a member who paid', { 'importedMembers/a@x.ca': entry(), 'users/u1': { name: 'Al' }, [`memberships/${YEAR}_u1`]: { uid: 'u1', year: YEAR, method: 'cash' } }, 'Already paid for this year'],
   ])('changes nothing when the entry %s', async (_n, docs, message) => {
     resetFake(docs);
     const before = [...store];
@@ -151,10 +161,12 @@ describe('linkImport', () => {
   it('puts back an undone payment for the member who holds the entry', async () => {
     resetFake({
       'importedMembers/a@x.ca': entry({ claimedBy: 'u1' }),
+      'users/u1': { name: 'Al', memberNo: 3 },
       [`memberships/${YEAR}_u1`]: { uid: 'u1', year: YEAR, method: 'imported', paidAt: timestamp(NOW), voidedAt: timestamp(NOW), voidedBy: 'e' },
     });
     await linkImport('a@x.ca', 'u1', 'exec1');
     expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ voidedAt: null, voidedBy: null, previous: [{ method: 'imported', voidedBy: 'e' }] });
+    expect(store.get('users/u1')!.memberNo).toBe(3);
   });
 });
 

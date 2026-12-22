@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
 import { isPaid } from '@/domain/cardStatus';
+import { formatMemberNo } from '@/domain/memberNo';
 import { isExecRole } from '@/domain/roles';
 import { MemberPayment } from '@/exec/MemberPayment';
 import { MemberPhotos, useShownPhoto } from '@/exec/MemberPhotos';
@@ -87,6 +88,7 @@ function Body({ back, membership, year, outdated, onReload, onRetryPhoto, ...sha
       <ScreenHeader
         title={member.name}
         sub={member.email}
+        sub2={`Member no. ${formatMemberNo(member.memberNo) ?? 'None yet'}`}
         back={back}
         right={
           <View style={styles.badges}>
@@ -112,5 +114,5 @@ function Body({ back, membership, year, outdated, onReload, onRetryPhoto, ...sha
 }
 
 const styles = StyleSheet.create({
-  badges: { alignItems: 'flex-end', gap: space.xs },
+  badges: { gap: space.xs },
 });

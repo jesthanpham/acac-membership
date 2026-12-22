@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Image, Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import { formatYear } from '@/domain/membershipYear';
+import { formatMemberNo } from '@/domain/memberNo';
+import { formatValidUntil, formatYear } from '@/domain/membershipYear';
+import { BrandBand } from '@/ui/BrandBand';
 import { Icon, type IconName } from '@/ui/Icon';
-import { initials } from '@/ui/initials';
-import { color, hairline, radius, space, type, width } from '@/ui/theme';
+import { NoPhoto } from '@/ui/NoPhoto';
+import { color, hairline, photo, radius, space, type, width } from '@/ui/theme';
 import { LiveClock } from './LiveClock';
-import { Shimmer, useSheen } from './Shimmer';
 
 /**
  * - active: paid, photo approved
@@ -19,8 +20,11 @@ export type CardState = 'active' | 'active-unverified' | 'pending' | 'expired' |
 
 export type MembershipCardProps = {
   name: string;
+  /** Null until their first payment. */
+  memberNo: number | null;
   photoUri: string | null;
   status: CardState;
+  /** The year they paid for; for a card that was never paid, the year they would pay for. */
   year: string;
   /** No approved photo yet. An "active" card then shows as "active-unverified". */
   photoPending: boolean;
@@ -37,71 +41,31 @@ export type MembershipCardProps = {
 
 type Look = {
   word: string;
-  /** Second line in the status block, for every state a cashier should turn away. */
-  sub?: string;
-  note?: string;
   icon: IconName;
-  card: ViewStyle;
-  block: ViewStyle;
+  bar: ViewStyle;
   tint: string;
+  /** What to do about it, under the QR code in place of "Scan at the door". */
+  note?: string;
+  /** Said instead of a last day, when a date would read as a promise. */
+  validUntil?: string;
 };
 
 /**
- * What each state looks like. They differ in ground, block and icon as well as colour, so a glance across a
- * counter can't mistake one for another:
- *   active             forest card, moving sheen, mint block
- *   active-unverified  white card, solid amber block
- *   pending            white card, outlined block
- *   expired            grey card, solid dark block, photo in grey
- *   stale              grey card, outlined block, photo in grey
+ * What each state looks like. The bars differ in icon and lightness as well as colour, so a glance across a counter
+ * can't mistake one for another:
+ *   active                      solid green
+ *   active-unverified, pending  pale amber
+ *   expired                     solid dark grey, photo in grey
+ *   stale                       white between two dark lines, photo in grey
  */
-const outlined: ViewStyle = { backgroundColor: color.surface, borderColor: color.ink };
+const amber: ViewStyle = { backgroundColor: color.warningBg, borderColor: color.warningBg };
 const LOOKS: Record<CardState, Look> = {
-  active: {
-    word: 'Active',
-    icon: 'check',
-    card: { backgroundColor: color.forest, borderColor: color.forest },
-    block: { backgroundColor: color.mint, borderColor: color.mint },
-    tint: color.forestDeep,
-  },
-  'active-unverified': {
-    word: 'Paid',
-    note: 'Photo not approved yet. Show photo ID.',
-    icon: 'warning',
-    card: { backgroundColor: color.surface, borderColor: color.warningField },
-    block: { backgroundColor: color.warningField, borderColor: color.warningField },
-    tint: color.onAmber,
-  },
-  pending: {
-    word: 'Not paid yet',
-    sub: 'Not active',
-    note: 'Show this to an exec to pay.',
-    icon: 'clock',
-    card: { backgroundColor: color.surface, borderColor: color.lineStrong },
-    block: outlined,
-    tint: color.ink,
-  },
-  expired: {
-    word: 'Expired',
-    sub: 'Not active',
-    note: 'Show this to an exec to renew.',
-    icon: 'ban',
-    card: { backgroundColor: color.sunken, borderColor: color.lineStrong },
-    block: { backgroundColor: color.neutral, borderColor: color.neutral },
-    tint: color.onDark,
-  },
-  stale: {
-    word: 'Out of date',
-    sub: "Can't confirm",
-    note: 'Go online to refresh your card',
-    icon: 'offline',
-    card: { backgroundColor: color.sunken, borderColor: color.lineStrong },
-    block: outlined,
-    tint: color.ink,
-  },
+  active: { word: 'Active', icon: 'check-circle', bar: { backgroundColor: color.success, borderColor: color.success }, tint: color.onDark },
+  'active-unverified': { word: 'Paid', icon: 'alert-circle', bar: amber, tint: color.warning, note: 'Photo not approved yet. Show photo ID.' },
+  pending: { word: 'Not paid yet', icon: 'alert-circle', bar: amber, tint: color.warning, note: 'Show this to an exec to pay.', validUntil: 'Starts when paid' },
+  expired: { word: 'Expired', icon: 'ban', bar: { backgroundColor: color.neutral, borderColor: color.neutral }, tint: color.onDark, note: 'Show this to an exec to renew.' },
+  stale: { word: 'Out of date', icon: 'offline', bar: { backgroundColor: color.surface, borderColor: color.ink }, tint: color.ink, note: 'Go online to refresh your card', validUntil: "Can't confirm" },
 };
-
-const sealMark = require('../../assets/brand/seal-mark.png');
 
 const checkedAt = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Toronto',
@@ -112,130 +76,130 @@ const checkedAt = new Intl.DateTimeFormat('en-CA', {
   hourCycle: 'h23',
 });
 
-/** Steps the name down so it fits beside the photo without making the card taller. Three lines is the most. */
-const nameStyle = (name: string) => {
-  const longestWord = Math.max(...name.split(/\s+/).map((w) => w.length));
-  if (name.length > 34 || longestWord > 16) return styles.nameLongest;
-  return name.length > 24 || longestWord > 12 ? styles.nameLong : styles.name;
-};
+/** About how many average letters of the large name fit on one line beside the photo, on a 375px phone. */
+const NAME_LINE = 16;
+/** Chinese, Japanese and Korean characters are about twice as wide as a letter. */
+const letters = (word: string) => Array.from(word).reduce((n, c) => n + (c > '\u2e7f' ? 2 : 1), 0);
+
+/** Whether the name needs more than the two lines there are at the large size. */
+export function isLongName(name: string): boolean {
+  let lines = 1;
+  let used = 0;
+  for (const n of name.trim().split(/\s+/).map(letters)) {
+    if (used && used + 1 + n > NAME_LINE) {
+      lines += 1;
+      used = 0;
+    }
+    used += (used ? 1 : 0) + n;
+    while (used > NAME_LINE) {
+      lines += 1;
+      used -= NAME_LINE;
+    }
+  }
+  return lines > 2;
+}
 
 /** The card is the product. At 375px wide every state is at most 560px tall, QR included. */
-export function MembershipCard({ name, photoUri, status, year, photoPending, qrValue, offsetMs, photoFailed = false, offlineSince, checking = false }: MembershipCardProps) {
+export function MembershipCard({ name, memberNo, photoUri, status, year, photoPending, qrValue, offsetMs, photoFailed = false, offlineSince, checking = false }: MembershipCardProps) {
   const state: CardState = status === 'active' && photoPending ? 'active-unverified' : status;
   const look = LOOKS[state];
-  const active = state === 'active';
-  const ink = active ? color.onDark : color.ink;
-  const quiet = active ? color.mintText : color.muted;
-  const sheen = useSheen(active);
+  const long = isLongName(name);
   const freshness = checking ? 'Checking…' : offlineSince ? `Offline. Last checked ${checkedAt.format(offlineSince)}` : null;
   return (
-    <View style={[styles.card, look.card]}>
-      {active ? (
-        <View aria-hidden pointerEvents="none" style={styles.ground}>
-          {sheen ? <Shimmer testID="shimmer" progress={sheen} tint={color.mint} strength={0.14} /> : null}
-        </View>
-      ) : null}
-
-      <View style={styles.header}>
-        <Image source={sealMark} style={styles.seal} alt="" />
-        <View style={styles.fill}>
-          <Text style={[styles.club, { color: ink }]}>ACAC</Text>
-          <Text numberOfLines={1} style={[styles.small, { color: quiet }]}>
-            Asian Canadians Association Carleton
-          </Text>
-        </View>
-      </View>
+    <View style={styles.card}>
+      <BrandBand />
 
       <View style={styles.identity}>
-        <Photo key={photoUri} name={name} uri={photoPending ? null : photoUri} missing={photoPending} unloaded={photoFailed} grey={state !== 'active' && state !== 'active-unverified'} />
-        <View style={styles.details}>
-          <View>
-            <Text accessibilityRole="header" numberOfLines={3} style={[nameStyle(name), { color: ink }]}>
-              {name}
-            </Text>
-            <Text style={[styles.small, { color: quiet }]}>{formatYear(year)}</Text>
-          </View>
-          <View role="status" accessibilityLabel={`Membership status: ${look.word}`} style={[styles.block, look.block]}>
-            <Icon name={look.icon} size={22} tint={look.tint} weight={active ? 3 : 2.25} />
-            <View style={styles.fill}>
-              <Text style={[look.word.length > 8 ? styles.wordLong : styles.word, { color: look.tint }]}>{look.word}</Text>
-              {look.sub ? <Text style={[styles.sub, { color: look.tint }]}>{look.sub}</Text> : null}
-            </View>
+        <Photo key={photoUri} uri={photoPending ? null : photoUri} missing={photoPending} unloaded={photoFailed} grey={state !== 'active' && state !== 'active-unverified'} />
+        <View style={styles.who}>
+          <Text accessibilityRole="header" numberOfLines={long ? 3 : 2} style={long ? styles.nameLong : styles.name}>
+            {name}
+          </Text>
+          <View style={long ? styles.factsTight : styles.facts}>
+            <Fact label="Member no." value={formatMemberNo(memberNo) ?? 'None yet'} />
+            <Fact label="Membership year" value={formatYear(year)} />
+            <Fact label="Valid until" value={look.validUntil ?? formatValidUntil(year)} />
           </View>
         </View>
       </View>
 
-      {look.note || freshness ? (
-        <View style={styles.notes}>
-          {look.note ? <Text style={[styles.note, { color: ink }]}>{look.note}</Text> : null}
-          {freshness ? <Text style={[styles.small, { color: quiet }]}>{freshness}</Text> : null}
+      <View style={[styles.bar, look.bar]}>
+        {/* The clock is outside the status, or a screen reader would read the status again every second. */}
+        <View role="status" accessibilityLabel={`Membership status: ${look.word}`} style={styles.status}>
+          <Icon name={look.icon} size={22} tint={look.tint} />
+          <Text style={[styles.word, { color: look.tint }]}>{look.word}</Text>
         </View>
-      ) : null}
-
-      <View style={styles.clockRow}>
-        <LiveClock offsetMs={offsetMs} style={[styles.clock, { color: ink }]} />
-        <Text style={[styles.small, { color: quiet }]}>Ottawa time</Text>
+        <View style={styles.time}>
+          <LiveClock offsetMs={offsetMs} style={[styles.clock, { color: look.tint }]} />
+          <Text style={[styles.zone, { color: look.tint }]}>Ottawa time</Text>
+        </View>
       </View>
 
-      <View accessible accessibilityRole="image" accessibilityLabel={`Membership QR code for ${name}`} style={[styles.qr, !active && styles.qrOnLight]}>
-        <QRCode value={qrValue} size={QR} color={color.black} backgroundColor={color.white} quietZone={0} />
+      <View style={styles.scan}>
+        <View accessible accessibilityRole="image" accessibilityLabel={`Membership QR code for ${name}`} style={styles.qr}>
+          <QRCode value={qrValue} size={QR} color={color.black} backgroundColor={color.white} quietZone={0} />
+        </View>
+        <Text style={look.note ? styles.note : styles.quiet}>{look.note ?? 'Scan at the door'}</Text>
+        {freshness ? <Text style={styles.quiet}>{freshness}</Text> : null}
       </View>
     </View>
   );
 }
 
-/** The approved photo, or initials when there is none or it can't be shown. Keyed by its address by the caller. */
-function Photo({ name, uri, missing, unloaded, grey }: { name: string; uri: string | null; missing: boolean; unloaded: boolean; grey: boolean }) {
-  const [failed, setFailed] = useState(false);
-  if (uri && !failed) {
-    return <Image source={{ uri }} style={[styles.photo, grey && styles.grey]} resizeMode="cover" accessibilityLabel="Member photo" onError={() => setFailed(true)} />;
-  }
-  const caption = missing ? 'No approved photo' : failed || unloaded ? "Photo didn't load" : null;
+function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <View style={[styles.photo, styles.photoEmpty]}>
-      <Text aria-hidden style={styles.initials}>
-        {initials(name)}
-      </Text>
-      {caption ? <Text style={styles.photoCaption}>{caption}</Text> : null}
+    <View style={styles.fact}>
+      <Text style={styles.factLabel}>{label}</Text>
+      <Text style={styles.factValue}>{value}</Text>
+    </View>
+  );
+}
+
+/** The approved photo, or the grey head and shoulders when there is none or it can't be shown. Keyed by its address by the caller. */
+function Photo({ uri, missing, unloaded, grey }: { uri: string | null; missing: boolean; unloaded: boolean; grey: boolean }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <View style={styles.photo}>
+      {uri && !failed ? (
+        <Image source={{ uri }} style={[styles.picture, grey && styles.grey]} resizeMode="cover" accessibilityLabel="Member photo" onError={() => setFailed(true)} />
+      ) : (
+        <NoPhoto caption={missing ? 'No approved photo' : failed || unloaded ? "Photo didn't load" : null} />
+      )}
     </View>
   );
 }
 
 const QR = 160;
-const QR_TILE = 200; // 20px of white on every side, so it scans on the dark card
-const PHOTO = { width: 96, height: 128 };
+/** White on every side of the QR code, so any scanner finds it. */
+const QR_CLEAR = 22;
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  card: { width: '100%', maxWidth: width.card, alignSelf: 'center', borderRadius: radius.lg, borderWidth: hairline, padding: space.lg, gap: space.md },
+  card: { width: '100%', maxWidth: width.card, alignSelf: 'center', backgroundColor: color.surface, borderRadius: radius.lg, borderWidth: hairline, borderColor: color.lineCard, overflow: 'hidden' },
 
-  // Only there to clip the moving sheen to the card's corners.
-  ground: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: radius.lg, overflow: 'hidden' },
-
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  seal: { width: 32, height: 32 },
-  club: { ...type.lead },
-  small: { ...type.small },
-
-  identity: { flexDirection: 'row', gap: space.md },
-  photo: { ...PHOTO, borderRadius: radius.md },
-  photoEmpty: { backgroundColor: color.photoTint, alignItems: 'center', justifyContent: 'center', gap: space.xs, padding: space.sm },
+  identity: { flexDirection: 'row', gap: space.snug, paddingHorizontal: space.card, paddingVertical: space.md },
+  photo: { ...photo.card, borderRadius: radius.photo, overflow: 'hidden', backgroundColor: color.photo },
+  picture: { ...photo.card },
   grey: { opacity: 0.6, ...(Platform.OS === 'web' ? ({ filter: 'grayscale(1)' } as object) : null) },
-  initials: { ...type.scan, color: color.forest },
-  photoCaption: { ...type.small, color: color.ink, textAlign: 'center' },
-  details: { flex: 1, justifyContent: 'space-between', gap: space.sm },
-  name: { ...type.title },
-  nameLong: { ...type.heading },
-  nameLongest: { ...type.lead },
-  block: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44, borderRadius: radius.sm, borderWidth: hairline, paddingHorizontal: space.md, paddingVertical: space.xxs },
-  word: { ...type.title },
-  wordLong: { ...type.lead },
-  sub: { ...type.small },
 
-  notes: { gap: space.xs },
-  note: { ...type.bodyStrong },
-  clockRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
-  clock: { ...type.time },
-  qr: { width: QR_TILE, height: QR_TILE, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, backgroundColor: color.white },
-  qrOnLight: { borderWidth: hairline, borderColor: color.line },
+  who: { flex: 1, justifyContent: 'space-between', gap: space.sm },
+  name: { ...type.name, color: color.ink },
+  nameLong: { ...type.nameLong, color: color.ink },
+  facts: { rowGap: space.snug },
+  factsTight: { rowGap: space.xs },
+  // Wraps only on a phone too narrow for both, where the value drops under its name.
+  fact: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: space.xs },
+  factLabel: { ...type.fact, color: color.muted },
+  factValue: { ...type.bodyMedium, color: color.ink, fontVariant: ['tabular-nums'] },
+
+  bar: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', justifyContent: 'space-between', columnGap: space.sm, paddingHorizontal: space.card, borderTopWidth: hairline, borderBottomWidth: hairline },
+  status: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  word: { ...type.name },
+  time: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs },
+  clock: { ...type.bodyStrong },
+  zone: { ...type.small },
+
+  scan: { alignItems: 'center', paddingBottom: space.snug },
+  qr: { padding: QR_CLEAR, backgroundColor: color.white },
+  note: { ...type.bodyStrong, color: color.ink, textAlign: 'center', paddingHorizontal: space.card },
+  quiet: { ...type.small, color: color.muted, textAlign: 'center' },
 });

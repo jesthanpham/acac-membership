@@ -13,10 +13,11 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 | Store | Personal data | Who can read it | Who can delete it |
 |---|---|---|---|
 | Firebase Authentication | Email, password (stored as a hash by Google), user id (uid), sign-in times | Me, in the Firebase console | By hand, in the console or with the script below. A failed sign-up removes its own new account. |
-| Firestore `users/{uid}` | Name, `searchName` (the name in lowercase), email, role, paths of the approved and waiting photo, created time | The member, and execs | By hand. The rules let nobody delete it. |
+| Firestore `users/{uid}` | Name, `searchName` (the name in lowercase), email, role, paths of the approved and waiting photo, created time, and a member number (`memberNo`) given at the first payment and never reused | The member, and execs | By hand. The rules let nobody delete it. |
 | Cloud Storage `photos/{uid}/{time}.jpg` | The selfie, a 480 x 480 JPEG. One new file per photo sent. | The member, and execs | Execs. Rejecting a photo deletes it. Members can't, not even their own. |
 | Firestore `memberships/{year}_{uid}` | uid, year, payment method, time, uid and name of the exec who recorded it, and if it was undone, when and by whom (uid) | The member for their own, and execs | By hand. The rules let nobody delete it. |
 | Firestore `importedMembers/{email}` | Name and email of everyone on the paid list, including people who never sign up. The uid that claimed it, the exec who imported or matched it (`importedBy`), and earlier years' name and claimant (`previousYears`). | Execs | Owner only |
+| Firestore `counters/members` | The next member number and the uid of the last person numbered | Execs | Nobody |
 | Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name, scan time, uid of the exec who scanned. This is an attendance record. | Execs | Owner only. Deleting an event in the app deletes its check-ins. |
 | Firestore `events/{id}` | Event name, date, uid of the exec who made it, number of non-members (no names) | Execs | Owner only |
 | Firestore `partners/{id}` | None (business names and discounts) | Members for visible ones, execs for all | Execs. The app only hides them. |

@@ -54,8 +54,8 @@ export function NavBar({ tabs, wide, insets }: { tabs: boolean; wide: boolean; i
           wide && (selected || pressed || hovered) && styles.railItemActive,
         ]}
       >
-        <Icon name={item.icon} tint={tint} />
-        <Text numberOfLines={1} style={[wide ? styles.railLabel : styles.barLabel, { color: tint }]}>
+        <Icon name={item.icon} size={22} tint={tint} />
+        <Text numberOfLines={1} style={[wide ? styles.railLabel : selected ? styles.barLabelOn : styles.barLabel, { color: tint }]}>
           {item.label}
         </Text>
       </Pressable>
@@ -88,9 +88,10 @@ export function NavBar({ tabs, wide, insets }: { tabs: boolean; wide: boolean; i
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', backgroundColor: color.surface, borderTopWidth: hairline, borderTopColor: color.line, paddingHorizontal: space.sm },
+  bar: { flexDirection: 'row', backgroundColor: color.surface, borderTopWidth: hairline, borderTopColor: color.lineCard, paddingHorizontal: space.sm },
   barItem: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: space.xxs },
-  barLabel: { ...type.smallStrong },
+  barLabel: { ...type.tiny },
+  barLabelOn: { ...type.tinyStrong },
 
   rail: { width: 220, backgroundColor: color.surface, borderRightWidth: hairline, borderRightColor: color.line, paddingRight: space.md, paddingBottom: space.md, justifyContent: 'space-between' },
   railItems: { gap: space.xs },

@@ -136,8 +136,9 @@ async function buildPlan(ctx, uid) {
     if (payments.some((p) => p.voidedBy === uid)) voidedOthers++;
   }
 
+  const lastNumbered = (await db.doc('counters/members').get()).data()?.lastUid === uid;
   const execs = isExecRole(user?.role) ? (await db.collection('users').where('role', 'in', EXEC_ROLES).get()).size : 0;
-  return { uid, authUser, user, emails, photos, strayPhotos, checkins, imports, reviewImports, imported, memberships, named, markedOthers, voidedOthers, scannedOthers, eventsCreated, execs };
+  return { uid, authUser, user, emails, photos, strayPhotos, checkins, imports, reviewImports, imported, memberships, named, markedOthers, voidedOthers, scannedOthers, eventsCreated, lastNumbered, execs };
 }
 
 function printPlan(plan, { deleting, deleteMemberships, project, live }) {
@@ -151,7 +152,7 @@ function printPlan(plan, { deleting, deleteMemberships, project, live }) {
   const none = [];
   if (plan.authUser) out.push(`  Auth user ${plan.uid} (email and password hash); sign-in is disabled first`);
   else none.push('Auth user');
-  if (plan.user) out.push(`  users/${plan.uid}  (name, searchName, email, photo paths)`);
+  if (plan.user) out.push(`  users/${plan.uid}  (name, searchName, email, photo paths${plan.user.memberNo ? `, member number ${plan.user.memberNo}, which is never given out again` : ''})`);
   else none.push('users/ record');
   for (const p of plan.photos) out.push(`  ${p.name}  (${p.size} bytes; ${p.use})`);
   if (!plan.photos.length) none.push('photo files');
@@ -173,6 +174,7 @@ function printPlan(plan, { deleting, deleteMemberships, project, live }) {
   if (plan.markedOthers) out.push(`  ${plan.markedOthers} memberships record this uid as markedBy (an id only${plan.named.length ? ', once the name above is cleared' : ''})`);
   if (plan.voidedOthers) out.push(`  ${plan.voidedOthers} memberships record this uid as voidedBy (an id only)`);
   if (plan.imported) out.push(`  ${plan.imported} imported-list entries record this uid as importedBy (an id only)`);
+  if (plan.lastNumbered) out.push('  counters/members records this uid as lastUid (an id only), until the next member number is given');
   if (plan.eventsCreated) out.push(`  ${plan.eventsCreated} events record this uid as createdBy (an id only)`);
   if (plan.scannedOthers) out.push(`  ${plan.scannedOthers} check-ins of other members record this uid as scannedBy (an id only)`);
   out.push('  Not reachable from here: backups, Google log retention, and copies on the member\'s own devices (see docs/DATA.md).');

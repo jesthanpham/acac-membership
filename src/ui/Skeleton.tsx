@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Easing, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
-import { color, hairline, radius, space, width as widths } from './theme';
+import { color, hairline, photo, radius, space, width as widths } from './theme';
 import { useReducedMotion } from './useReducedMotion';
 
 /** One grey block standing in for content. Put it in a `SkeletonGroup`. `width`, `height`, `round` (corner radius). */
@@ -32,13 +32,13 @@ export function SkeletonGroup({ label = 'Loading', children, style }: { label?: 
   );
 }
 
-/** Placeholder for a list of people. `rows` (default 6), `avatar` (default true), `label`. */
+/** Placeholder for a list. `rows` (default 6), `avatar` (default true: taller rows with a photo, like the member list), `label`. */
 export function SkeletonRows({ rows = 6, avatar = true, label = 'Loading list' }: { rows?: number; avatar?: boolean; label?: string }) {
   return (
     <SkeletonGroup label={label}>
       {Array.from({ length: rows }, (_, i) => (
-        <View key={i} style={styles.row}>
-          {avatar ? <Skeleton width={40} height={40} round={20} /> : null}
+        <View key={i} style={[styles.row, avatar && styles.rowTall]}>
+          {avatar ? <Skeleton {...photo.row} round={radius.photo} /> : null}
           <View style={styles.rowText}>
             <Skeleton width={i % 2 ? '45%' : '60%'} height={16} />
             <Skeleton width={i % 2 ? '70%' : '55%'} height={12} />
@@ -53,20 +53,18 @@ export function SkeletonRows({ rows = 6, avatar = true, label = 'Loading list' }
 export function CardSkeleton({ label = 'Loading your card' }: { label?: string }) {
   return (
     <SkeletonGroup label={label} style={styles.card}>
-      <View style={styles.cardLine}>
-        <Skeleton width={36} height={36} round={18} />
-        <Skeleton width={96} height={20} />
-      </View>
-      <View style={styles.cardLine}>
-        <Skeleton width={114} height={152} round={radius.md} />
+      <Skeleton height={56} round={0} />
+      <View style={styles.cardId}>
+        <Skeleton {...photo.card} round={radius.photo} />
         <View style={styles.cardText}>
-          <Skeleton width="85%" height={28} />
-          <Skeleton width="50%" height={16} />
-          <Skeleton height={52} style={styles.cardStatus} />
+          <Skeleton width="85%" height={24} style={styles.cardName} />
+          <Skeleton height={16} />
+          <Skeleton height={16} />
+          <Skeleton height={16} />
         </View>
       </View>
-      <Skeleton width="60%" height={20} />
-      <Skeleton width={200} height={200} round={radius.md} style={styles.cardQr} />
+      <Skeleton height={48} round={0} />
+      <Skeleton width={160} height={160} style={styles.cardQr} />
     </SkeletonGroup>
   );
 }
@@ -75,9 +73,10 @@ const styles = StyleSheet.create({
   block: { backgroundColor: color.line },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, borderBottomWidth: hairline, borderBottomColor: color.line },
   rowText: { flex: 1, gap: space.sm },
-  card: { width: '100%', maxWidth: widths.card, minHeight: 486, alignSelf: 'center', backgroundColor: color.sunken, borderRadius: radius.lg, padding: space.lg, gap: space.md },
-  cardLine: { flexDirection: 'row', gap: space.md, alignItems: 'center' },
-  cardText: { flex: 1, alignSelf: 'stretch', gap: space.sm },
-  cardStatus: { marginTop: 'auto' },
-  cardQr: { alignSelf: 'center' },
+  rowTall: { minHeight: 80 },
+  card: { width: '100%', maxWidth: widths.card, minHeight: 510, alignSelf: 'center', backgroundColor: color.surface, borderWidth: hairline, borderColor: color.lineCard, borderRadius: radius.lg, overflow: 'hidden' },
+  cardId: { flexDirection: 'row', gap: space.snug, paddingHorizontal: space.card, paddingVertical: space.md },
+  cardText: { flex: 1, gap: space.md },
+  cardName: { marginBottom: 'auto' },
+  cardQr: { alignSelf: 'center', marginTop: space.xl },
 });

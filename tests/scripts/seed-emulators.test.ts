@@ -22,8 +22,11 @@ test('the demo photos land in the bucket the app is set to read, and every role 
   expect(paths).toHaveLength(4);
   for (const p of paths) expect((await bucketNamed(BUCKET).file(p).exists())[0]).toBe(true);
   expect((await auth.getUserByEmail('demo.owner@example.com')).uid).toBe('demoowner');
+  const numbers = await Promise.all(['demoexec', 'demoowner', 'benzpham', 'danielwong'].map(async (u) => (await db.doc(`users/${u}`).get()).data()?.memberNo));
+  expect(numbers).toEqual([1, 2, 142, undefined]);
+  expect((await db.doc('counters/members').get()).data()).toEqual({ next: 143, lastUid: 'benzpham' });
   const year = membershipYear(new Date());
-  expect((await db.doc(`memberships/${year}_meichen`).get()).exists).toBe(true);
+  expect((await db.doc(`memberships/${year}_benzpham`).get()).exists).toBe(true);
   expect((await db.doc('importedMembers/alex.lee@example.com').get()).data()?.year).toBe(year);
 });
 

@@ -9,6 +9,8 @@ export type DoorMessage = {
   look: DoorLook;
   words: string;
   person?: { name: string; photoPath: string | null };
+  /** When this check-in was saved, if it was: "7:42 pm". */
+  checkedInAt?: string;
 };
 
 /** Each has its own icon and words as well as a colour, so nobody has to tell the colours apart. */
@@ -39,21 +41,24 @@ export function doorTime(at: Date): string {
   return `${get('hour')}:${get('minute')} ${get('dayPeriod').toLowerCase()}`;
 }
 
-export function doorMessage(res: DoorCheckInResult, ownRetry: boolean): DoorMessage {
+/** `now`: the time by the server's clock, for a check-in saved just now. */
+export function doorMessage(res: DoorCheckInResult, ownRetry: boolean, now: Date): DoorMessage {
   const person = { name: res.member.name, photoPath: res.member.photoPath };
   switch (res.outcome) {
     case 'member':
-      return { look: 'member', words: 'Member price', person };
+      return { look: 'member', words: 'Member price', person, checkedInAt: doorTime(now) };
     case 'member-no-photo':
-      return { look: 'no-photo', words: CHECK_ID, person };
+      return { look: 'no-photo', words: CHECK_ID, person, checkedInAt: doorTime(now) };
     case 'not-member':
       return { look: 'not-member', words: 'Not paid: regular price', person };
-    case 'duplicate':
+    case 'duplicate': {
+      const first = res.firstScannedAt ? doorTime(res.firstScannedAt) : undefined;
       if (ownRetry) {
         return person.photoPath
-          ? { look: 'own-retry', words: 'Already saved. Member price if the photo matches.', person }
-          : { look: 'no-photo', words: CHECK_ID, person };
+          ? { look: 'own-retry', words: 'Already saved. Member price if the photo matches.', person, checkedInAt: first }
+          : { look: 'no-photo', words: CHECK_ID, person, checkedInAt: first };
       }
-      return { look: 'duplicate', words: res.firstScannedAt ? `Already checked in at ${doorTime(res.firstScannedAt)}` : 'Already checked in', person };
+      return { look: 'duplicate', words: first ? `Already checked in at ${first}` : 'Already checked in', person };
+    }
   }
 }

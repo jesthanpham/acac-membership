@@ -4,11 +4,11 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 import type { MemberListRow } from '@/data/memberships';
 import { filterMembers } from '@/domain/memberSearch';
 import { ExportPayments, type ExportNote } from '@/exec/ExportPayments';
+import { memberList, MemberRow } from '@/exec/MemberRow';
 import { useMemberList } from '@/exec/useMemberList';
-import { Avatar } from '@/ui/Avatar';
 import { Button, Field } from '@/ui/form';
-import { Banner, Chip, EmptyState, Flag, ListRow, LiveRegion, Notice, Page, ScreenHeader, SkeletonRows, StatusBadge, TwoColumn, useWide } from '@/ui/kit';
-import { color, space, type, width } from '@/ui/theme';
+import { Banner, EmptyState, LiveRegion, Notice, Page, ScreenHeader, SkeletonRows, TextTab, TextTabs, TwoColumn, useWide } from '@/ui/kit';
+import { color, hairline, space, type, width } from '@/ui/theme';
 
 type Filter = 'all' | 'unpaid' | 'photos';
 const FILTERS: Record<Filter, { label: string; keep: (m: MemberListRow) => boolean }> = {
@@ -31,23 +31,23 @@ export default function Members() {
 
   const tools = (
     <>
-      <Field label="Search" icon="search" value={q} onChangeText={setQ} placeholder="Name or email" autoCapitalize="none" autoCorrect={false} />
-      <View style={styles.chips}>
+      <Field label="Search" hideLabel icon="search" value={q} onChangeText={setQ} placeholder="Name or email" autoCapitalize="none" autoCorrect={false} />
+      <TextTabs style={!wide && styles.edgeToEdge}>
         {KEYS.map((k) => (
-          <Chip key={k} label={FILTERS[k].label} count={rows?.filter(FILTERS[k].keep).length} selected={filter === k} onPress={() => setFilter(k)} />
+          <TextTab key={k} label={FILTERS[k].label} count={rows?.filter(FILTERS[k].keep).length} selected={filter === k} onPress={() => setFilter(k)} />
         ))}
-      </View>
+      </TextTabs>
     </>
   );
 
   const top = (
     <View>
-      <View style={styles.summary}>
+      <View style={[styles.summary, styles.edgeToEdge]}>
         <Text style={styles.count}>{rows ? `${shown.length} ${shown.length === 1 ? 'person' : 'people'}` : ''}</Text>
         <ExportPayments onNote={setNote} />
       </View>
-      <LiveRegion gap={0}>{note ? <Notice tone={note.tone}>{note.text}</Notice> : null}</LiveRegion>
-      {rows && failed ? <Banner icon="offline" text="Couldn't refresh. This list may be out of date." actionLabel="Retry" onAction={retry} /> : null}
+      <LiveRegion gap={0}>{note ? <Notice tone={note.tone} style={styles.note}>{note.text}</Notice> : null}</LiveRegion>
+      {rows && failed ? <Banner icon="offline" text="Couldn't refresh. This list may be out of date." actionLabel="Retry" onAction={retry} style={styles.note} /> : null}
     </View>
   );
 
@@ -74,19 +74,10 @@ export default function Members() {
       keyboardShouldPersistTaps="handled"
       initialNumToRender={12}
       windowSize={5}
-      ListHeaderComponent={top}
+      style={memberList}
+      ListHeaderComponent={<View style={styles.top}>{top}</View>}
       ListEmptyComponent={empty}
-      renderItem={({ item }) => (
-        <ListRow
-          title={item.name}
-          meta={item.email}
-          leading={<Avatar name={item.name} photoPath={item.photoPath} />}
-          status={<StatusBadge status={item.paid ? 'active' : 'unpaid'} />}
-          onPress={() => router.push(`/members/${item.uid}`)}
-        >
-          {item.pendingPhotoPath ? <Flag>Photo waiting</Flag> : null}
-        </ListRow>
-      )}
+      renderItem={({ item }) => <MemberRow member={item} onPress={() => router.push(`/members/${item.uid}`)} />}
     />
   ) : (
     <>
@@ -108,7 +99,9 @@ export default function Members() {
 }
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  summary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  edgeToEdge: { marginHorizontal: -space.lg, paddingHorizontal: space.lg },
+  top: { paddingHorizontal: space.lg },
+  summary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: hairline, borderBottomColor: color.line },
+  note: { marginVertical: space.sm },
   count: { ...type.small, color: color.muted, fontVariant: ['tabular-nums'] },
 });

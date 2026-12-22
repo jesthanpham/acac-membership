@@ -4,7 +4,8 @@ import { approvePhoto, NAME_CHANGED, PHOTO_CHANGED } from '@/data/memberships';
 import { rejectPhoto } from '@/data/photos';
 import { Button } from '@/ui/form';
 import { ConfirmSheet, Icon, Notice } from '@/ui/kit';
-import { color, radius, space, type } from '@/ui/theme';
+import { NoPhoto } from '@/ui/NoPhoto';
+import { color, photo as photoSize, radius, space, type } from '@/ui/theme';
 import { forgetPhoto, usePhotoUrl, type PhotoUrl } from '@/ui/usePhotoUrl';
 import type { SectionProps } from './useMember';
 
@@ -30,6 +31,8 @@ export function PhotoTile({ label, photo, caption }: { label: string; photo: Sho
       <View style={styles.frame}>
         {photo.url ? (
           <Image source={{ uri: photo.url }} accessibilityLabel={label} style={styles.image} resizeMode="cover" onError={photo.onBroken} />
+        ) : photo.phase === 'none' ? (
+          <NoPhoto caption={PHASE_TEXT.none} />
         ) : (
           <>
             {photo.phase === 'failed' ? <Icon name="warning" size={28} tint={color.warning} /> : null}
@@ -135,8 +138,8 @@ const styles = StyleSheet.create({
   pair: { flexDirection: 'row', gap: space.md },
   half: { flex: 1 },
   tile: { flex: 1, gap: space.xs },
-  frame: { width: '100%', aspectRatio: 1, borderRadius: radius.md, overflow: 'hidden', backgroundColor: color.photoTint, alignItems: 'center', justifyContent: 'center', gap: space.xs },
+  frame: { width: '100%', aspectRatio: photoSize.ratio, borderRadius: radius.photo, overflow: 'hidden', backgroundColor: color.photo, alignItems: 'center', justifyContent: 'center', gap: space.xs },
   image: { width: '100%', height: '100%' },
-  phase: { ...type.small, color: color.muted, textAlign: 'center' },
+  phase: { ...type.small, color: color.ink, textAlign: 'center' },
   caption: { ...type.smallStrong, color: color.ink, textAlign: 'center' },
 });

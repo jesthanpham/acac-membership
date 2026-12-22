@@ -34,7 +34,7 @@ export function StatusOverlay({ spinner, serverError }: { spinner: boolean; serv
     <View style={styles.cover}>
       {serverError ? (
         <>
-          <Icon name="offline" size={40} tint={color.brand} />
+          <Icon name="offline" size={40} tint={color.muted} />
           <View>
             <Text accessibilityRole="alert" style={styles.title}>
               Can&apos;t reach the server. Retrying…

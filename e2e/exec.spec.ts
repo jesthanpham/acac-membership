@@ -30,15 +30,15 @@ test('with the camera blocked, someone can be checked in by name, and only once'
   await signIn(phone, DEMO.exec);
   await phone.goto('/events/demo-winter-social/scan');
   await expect(phone.getByText('Camera access is blocked.')).toBeVisible();
-  await expect(phone.getByText('Members: 2')).toBeVisible();
+  await expect(phone.getByText('Members: 2', { exact: true })).toBeVisible();
 
   // The seed already checked in the other demo members.
-  await checkInByName(phone, 'Demo Owner');
-  await expect(phone.getByRole('alert').filter({ hasText: 'Member price' })).toContainText('Demo Owner');
-  await expect(phone.getByText('Members: 3')).toBeVisible();
+  await checkInByName(phone, 'Benz Pham');
+  await expect(phone.getByRole('alert').filter({ hasText: 'Member price' })).toContainText('Benz Pham');
+  await expect(phone.getByText('Members: 3', { exact: true })).toBeVisible();
 
-  await checkInByName(phone, 'Demo Owner');
-  await expect(phone.getByRole('alert').filter({ hasText: 'Already checked in' })).toContainText('Demo Owner');
+  await checkInByName(phone, 'Benz Pham');
+  await expect(phone.getByRole('alert').filter({ hasText: 'Already checked in' })).toContainText('Benz Pham');
 });
 
 test('a list pasted from Google Forms is previewed, then imported without its bad line', async ({ phone }) => {

@@ -6,7 +6,7 @@ import { useServerClock } from '@/card/useServerClock';
 import { useYearRollover } from '@/card/useYearRollover';
 import { useMyMemberships } from '@/data/memberships';
 import { photoDataUrl } from '@/data/photos';
-import { cardStatus } from '@/domain/cardStatus';
+import { cardStatus, isPaid } from '@/domain/cardStatus';
 import { serverNow } from '@/domain/clock';
 import { membershipYear } from '@/domain/membershipYear';
 import { encodeMemberQr } from '@/domain/qr';
@@ -55,6 +55,8 @@ export function useCardData({ status: sessionStatus, user, uid }: Session): Card
   const now = serverNow(offsetMs);
   const liveStatus = live ? cardStatus(memberships, now) : null;
   const year = membershipYear(now);
+  // An expired card is about the last year they paid for, not the one going on now.
+  const cardYear = liveStatus === 'expired' && memberships ? memberships.filter(isPaid).reduce((last, m) => (m.year > last ? m.year : last), '') : year;
   const photoPath = user?.photoPath ?? null;
   const savedBytes = snapshot && snapshot.photoPath === photoPath ? snapshot.photoDataUrl : null;
   const fetched = usePhotoBytes(savedBytes ? null : photoPath);
@@ -67,11 +69,12 @@ export function useCardData({ status: sessionStatus, user, uid }: Session): Card
   const checkedAt = checked?.at ?? null;
 
   const name = user?.name;
+  const memberNo = user?.memberNo ?? null;
   const exec = isExecRole(user?.role);
   useEffect(() => {
     if (checkedAt === null || !liveStatus || !name || !qrValue) return;
-    saveSnapshot({ name, status: liveStatus, year, photoPath, photoDataUrl: photoBytes, qrValue, offsetMs, savedAt: checkedAt, exec });
-  }, [checkedAt, liveStatus, name, year, photoPath, photoBytes, qrValue, offsetMs, exec]);
+    saveSnapshot({ name, status: liveStatus, year: cardYear, memberNo, photoPath, photoDataUrl: photoBytes, qrValue, offsetMs, savedAt: checkedAt, exec });
+  }, [checkedAt, liveStatus, name, cardYear, memberNo, photoPath, photoBytes, qrValue, offsetMs, exec]);
 
   // Set while what is on screen is an older answer: the saved copy, or live records since the connection dropped.
   const oldSince = live ? (fromCache ? checkedAt : null) : (snapshot?.savedAt ?? null);
@@ -90,13 +93,14 @@ export function useCardData({ status: sessionStatus, user, uid }: Session): Card
     if (checking && stale) return null;
     const offlineSince = oldSince ? new Date(oldSince + offsetMs) : null;
     if (liveStatus && name) {
-      return { name, status: stale ? 'stale' : liveStatus, year, photoUri: photoBytes, photoPending: !photoPath, photoFailed: fetched.failed, qrValue, offsetMs, offlineSince, checking };
+      return { name, memberNo, status: stale ? 'stale' : liveStatus, year: cardYear, photoUri: photoBytes, photoPending: !photoPath, photoFailed: fetched.failed, qrValue, offsetMs, offlineSince, checking };
     }
     if (!snapshot) return null;
     // A saved "active" from a past year is not active any more.
     const saved = snapshot.status === 'active' && snapshot.year !== year ? 'expired' : snapshot.status;
     return {
       name: snapshot.name,
+      memberNo: snapshot.memberNo,
       status: stale ? 'stale' : saved,
       year: snapshot.year,
       photoUri: snapshot.photoDataUrl,
@@ -107,7 +111,7 @@ export function useCardData({ status: sessionStatus, user, uid }: Session): Card
       offlineSince,
       checking,
     };
-  }, [qrValue, oldSince, offsetMs, liveStatus, name, stale, year, photoBytes, photoPath, fetched.failed, snapshot, checking]);
+  }, [qrValue, oldSince, offsetMs, liveStatus, name, memberNo, stale, year, cardYear, photoBytes, photoPath, fetched.failed, snapshot, checking]);
 
   const failed = !card && (broken || !online || waitedLong);
 

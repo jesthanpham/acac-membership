@@ -133,6 +133,38 @@ describe('exec tools against the rules', () => {
     // Everything that was undone is still in the export.
     expect((await listPayments(year)).rows.map((r) => [r.method, !!r.voided]).sort()).toEqual([['cash', false], ['cash', true], ['etransfer', true]]);
   });
+  describe('member numbers', () => {
+    const numbers = async (...uids: string[]) => Promise.all(uids.map(async (u) => (await stored(`users/${u}`)).memberNo));
+    it('the first payment gives the next number; paying again after an undo keeps it', async () => {
+      await markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg');
+      expect(await stored('counters/members')).toEqual({ next: 2, lastUid: 'alice' });
+      await voidMembership('alice', year, 'exec1');
+      expect(await numbers('alice')).toEqual([1]);
+      await markPaid('alice', 'etransfer', 'exec1', null);
+      await markPaid('carol', 'cash', 'exec1', null);
+      expect(await numbers('alice', 'carol')).toEqual([1, 2]);
+      expect(await stored('counters/members')).toEqual({ next: 3, lastUid: 'carol' });
+      expect((await listPayments(year)).rows.map((r) => r.memberNo).sort()).toEqual([1, 1, 2]);
+    });
+    it('people marked paid at the same moment all get one, each a different one', async () => {
+      const uids = ['p1', 'p2', 'p3', 'p4'];
+      for (const u of uids) await seedDoc(`users/${u}`, memberUser(u));
+      await Promise.all(uids.map((u) => markPaid(u, 'cash', 'exec1', null)));
+      expect((await numbers(...uids)).sort()).toEqual([1, 2, 3, 4]);
+      expect((await stored('counters/members')).next).toBe(5);
+    }, 60_000);
+    it('matching to the paid list gives one', async () => {
+      await seedDoc('counters/members', { next: 142, lastUid: 'x' });
+      await importList([{ name: 'Alan', email: 'alan@x.ca' }]);
+      await assertSucceeds(linkImport('alan@x.ca', 'alice', 'exec1'));
+      expect(await numbers('alice')).toEqual([142]);
+      expect(await stored('counters/members')).toEqual({ next: 143, lastUid: 'alice' });
+    });
+    it('an exec who records their own payment gets one', async () => {
+      await assertSucceeds(markPaid('exec1', 'cash', 'exec1', null));
+      expect(await numbers('exec1')).toEqual([1]);
+    });
+  });
   it('setRole promotes another user', async () => {
     await assertSucceeds(setRole('alice', 'exec'));
     await assertFails(setRole('exec1', 'member'));
@@ -183,6 +215,7 @@ describe('import tools against the rules', () => {
       expect(await importList(rows)).toEqual({ imported: 0, renewed: 1, skipped: 0 });
       expect(await stored('importedMembers/alan@x.ca')).toMatchObject({ year, claimedBy: 'alice' });
       expect(await stored(`memberships/${year}_alice`)).toMatchObject({ method: 'imported', markedBy: 'exec1', voidedAt: null });
+      expect(await stored('users/alice')).toMatchObject({ memberNo: 1 });
     });
     it('leaves entries of the same or a newer year alone', async () => {
       await seedDoc('importedMembers/alan@x.ca', { ...old, year: '2099-00' });

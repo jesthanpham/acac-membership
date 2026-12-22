@@ -151,7 +151,7 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
         res.outcome === 'duplicate' && isOwnRetry(id, uid, { firstScannedAt: res.firstScannedAt, scannedBy: res.scannedBy, execUid });
       if (res.outcome !== 'not-member') markSeen(id, uid);
       if (saved || ownRetry) refreshCount();
-      show(doorMessage(res, ownRetry), uid);
+      show(doorMessage(res, ownRetry, serverDate()), uid);
     } catch (e) {
       const reason = e instanceof Error ? e.message : '';
       const known = reason === UNKNOWN_MEMBER ? NOT_A_CARD : reason === EVENT_MISSING ? NO_EVENT : null;
@@ -226,6 +226,8 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
         ? { label: 'Check in by name', onPress: openNames }
         : undefined;
   const nonMembers = event?.nonMemberCount;
+  const members = `Members: ${memberCount ?? '–'}`;
+  const others = `Non-members: ${nonMembers ?? '–'}`;
 
   return (
     <View style={styles.screen}>
@@ -253,8 +255,8 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
             </Viewfinder>
             <View style={[styles.controls, wide && styles.controlsWide]}>
               <View style={styles.counts}>
-                <Text style={styles.count}>Members: {memberCount ?? '–'}</Text>
-                <Text style={styles.count}>Non-members: {nonMembers ?? '–'}</Text>
+                <Text style={styles.count}>{members}</Text>
+                <Text style={styles.count}>{others}</Text>
               </View>
               {offline ? <Text style={styles.stale}>No connection. The counts may be out of date.</Text> : null}
               <LiveRegion gap={space.sm}>{countError ? <Notice tone="error">{countError}</Notice> : null}</LiveRegion>
@@ -275,7 +277,7 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
           </View>
         </Page>
       </View>
-      {message ? <DoorResultPanel message={message} onDismiss={dismiss} onPhotoSettled={onPhotoSettled} action={action} /> : null}
+      {message ? <DoorResultPanel message={message} eventName={event?.name} counts={`${members} · ${others}`} onDismiss={dismiss} onPhotoSettled={onPhotoSettled} action={action} /> : null}
       <NameSheet visible={naming} onPick={pickName} onClose={() => setNaming(false)} />
     </View>
   );
@@ -298,5 +300,5 @@ const styles = StyleSheet.create({
   plus: { flex: 1 },
   overlay: { alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' },
   checking: { backgroundColor: color.scrim, pointerEvents: 'auto' },
-  checkingText: { ...type.scan, color: color.onDark },
+  checkingText: { ...type.doorLong, color: color.onDark },
 });

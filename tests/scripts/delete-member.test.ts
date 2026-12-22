@@ -66,6 +66,18 @@ describe('delete-member.mjs', () => {
     expect(await remains(B, photosOf(B.uid))).toEqual(FULL_B);
   });
 
+  test('says that the member number goes and is not reused, and where the uid stays', async () => {
+    await seedAll();
+    await db.doc(`users/${A.uid}`).update({ memberNo: 142 });
+    await db.doc('counters/members').set({ next: 143, lastUid: A.uid });
+    const r = run('delete-member', base(A.uid));
+    expect(r.out).toContain('member number 142, which is never given out again');
+    expect(r.out).toContain('counters/members records this uid as lastUid');
+    const other = run('delete-member', base(B.uid)).out;
+    expect(other).not.toContain('member number');
+    expect(other).not.toContain('counters/members');
+  });
+
   test('--delete with the wrong uid typed, or none, changes nothing', async () => {
     await seedAll();
     expect(run('delete-member', base(A.uid, '--delete'), 'memberB\n').code).toBe(2);

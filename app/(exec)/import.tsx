@@ -11,7 +11,7 @@ import { ImportPreview } from '@/exec/ImportPreview';
 import { ImportOutcome, ImportSummary, mergeReports } from '@/exec/ImportSummary';
 import { useSaving } from '@/exec/useSaving';
 import { Button, Field } from '@/ui/form';
-import { Chip, ConfirmSheet, LiveRegion, Notice, ScreenHeader, ScrollPage } from '@/ui/kit';
+import { ConfirmSheet, LiveRegion, Notice, ScreenHeader, ScrollPage, TextTab, TextTabs } from '@/ui/kit';
 import { color, space, type } from '@/ui/theme';
 
 const NOTHING = { rows: [], errors: [] };
@@ -100,10 +100,10 @@ export default function ImportScreen() {
       <Text style={styles.note}>For people who already paid somewhere else. Their card turns active when they join with the same email.</Text>
       <View style={styles.block}>
         <Text style={styles.label}>Membership year</Text>
-        <View style={styles.years}>
-          <Chip label={`This year, ${formatYear(thisYear)}`} selected={!next} onPress={() => !busy && setNext(false)} />
-          <Chip label={`Next year, ${formatYear(shiftYear(thisYear, 1))}`} selected={next} onPress={() => !busy && setNext(true)} />
-        </View>
+        <TextTabs>
+          <TextTab label={`This year, ${formatYear(thisYear)}`} selected={!next} onPress={() => !busy && setNext(false)} />
+          <TextTab label={`Next year, ${formatYear(shiftYear(thisYear, 1))}`} selected={next} onPress={() => !busy && setNext(true)} />
+        </TextTabs>
       </View>
       <View style={styles.block}>
         <Button label="Choose CSV file" icon="upload" variant="secondary" disabled={busy !== null} onPress={() => void pick()} />
@@ -145,5 +145,4 @@ const styles = StyleSheet.create({
   note: { ...type.body, color: color.muted },
   block: { gap: space.sm },
   label: { ...type.smallStrong, color: color.ink },
-  years: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
 });

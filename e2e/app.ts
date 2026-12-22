@@ -8,7 +8,7 @@ const seed = readFileSync(join(__dirname, '../scripts/seed-emulators.mjs'), 'utf
 const demoPassword = /DEMO_PASSWORD = '([^']+)'/.exec(seed)![1];
 
 export const DEMO = {
-  member: 'mei.chen@example.com',
+  member: 'benz.pham@example.com',
   unpaid: 'daniel.wong@example.com',
   exec: 'demo.exec@example.com',
   owner: 'demo.owner@example.com',

@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Icon } from './Icon';
-import { initials } from './initials';
-import { color, radius, space, type } from './theme';
+import { NoPhoto } from './NoPhoto';
+import { color, photo, radius, space, thick, type } from './theme';
 import { forgetPhoto, usePhotoUrl } from './usePhotoUrl';
 
 export type SettledPhoto = 'none' | 'loaded' | 'failed';
 type Phase = SettledPhoto | 'loading';
 
 /**
- * Large approved photo for the door check. Three different looks when there is no picture to compare:
+ * Large approved photo for the door check, in a white frame. It shrinks when the screen is short.
+ * Three different looks when there is no picture to compare:
  *   loading  plain tile, "Loading photo…"
- *   none     initials and "No photo": this person has no approved photo
+ *   none     the grey head and shoulders and "No photo": this person has no approved photo
  *   failed   warning icon and "Photo didn't load": they have one, but it could not be fetched
  * `onSettled` says once per photo how it ended (straight away when there is no photo), so the door screen can
  * start its hold then.
@@ -19,13 +20,13 @@ type Phase = SettledPhoto | 'loading';
 export function MemberPhoto({
   name,
   photoPath,
-  size = 240,
   onSettled,
+  style,
 }: {
   name: string;
   photoPath: string | null;
-  size?: number;
   onSettled?: (how: SettledPhoto) => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   const found = usePhotoUrl(photoPath);
   // Keyed by address so a new photo starts over at "loading".
@@ -44,14 +45,14 @@ export function MemberPhoto({
     latestOnSettled.current?.(phase);
   }, [phase, photoPath]);
 
-  const box = { width: size, height: size, borderRadius: radius.lg };
   return (
-    <View style={[box, styles.frame, phase === 'failed' && styles.failed]}>
+    // Usually inside the announced answer: without its own live setting, the photo arriving would read it all out again.
+    <View aria-live="off" style={[styles.frame, phase === 'failed' && styles.failed, style]}>
       {url && phase !== 'failed' ? (
         <Image
           accessibilityLabel={`Photo of ${name}`}
           source={{ uri: url }}
-          style={[box, phase === 'loading' ? styles.hidden : null]}
+          style={[StyleSheet.absoluteFill, styles.image, phase === 'loading' && styles.hidden]}
           resizeMode="cover"
           onLoad={() => setImage({ url, phase: 'loaded' })}
           onError={() => {
@@ -60,17 +61,11 @@ export function MemberPhoto({
           }}
         />
       ) : null}
-      {phase !== 'loaded' ? (
+      {phase === 'none' ? <NoPhoto caption="No photo" /> : null}
+      {phase === 'loading' || phase === 'failed' ? (
         <View style={[StyleSheet.absoluteFill, styles.center]}>
-          {phase === 'none' ? (
-            <Text aria-hidden style={styles.initials}>
-              {initials(name)}
-            </Text>
-          ) : null}
           {phase === 'failed' ? <Icon name="warning" size={40} tint={color.warning} /> : null}
-          <Text style={[styles.text, phase === 'failed' && styles.failedText]}>
-            {phase === 'loading' ? 'Loading photo…' : phase === 'none' ? 'No photo' : "Photo didn't load"}
-          </Text>
+          <Text style={[styles.text, phase === 'failed' && styles.failedText]}>{phase === 'loading' ? 'Loading photo…' : "Photo didn't load"}</Text>
         </View>
       ) : null}
     </View>
@@ -78,11 +73,11 @@ export function MemberPhoto({
 }
 
 const styles = StyleSheet.create({
-  frame: { backgroundColor: color.photoTint, overflow: 'hidden' },
+  frame: { height: photo.doorHeight, aspectRatio: photo.ratio, flexShrink: 1, minHeight: photo.doorMinHeight, borderRadius: radius.photo, borderWidth: thick, borderColor: color.white, backgroundColor: color.photo, overflow: 'hidden' },
+  image: { width: '100%', height: '100%' },
   failed: { backgroundColor: color.warningBg },
   center: { alignItems: 'center', justifyContent: 'center', gap: space.sm },
   hidden: { opacity: 0 },
-  initials: { ...type.display, color: color.forest },
-  text: { ...type.lead, color: color.ink },
+  text: { ...type.lead, color: color.ink, textAlign: 'center' },
   failedText: { color: color.warning },
 });

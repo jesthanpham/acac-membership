@@ -19,7 +19,7 @@ export default function More() {
             key={l.href}
             title={l.title}
             meta={l.meta}
-            leading={<Icon name={l.icon} tint={color.brand} />}
+            leading={<Icon name={l.icon} tint={color.muted} />}
             chevron
             accessibilityLabel={l.title}
             onPress={() => router.push(l.href)}

@@ -1,4 +1,5 @@
 import type { PaymentMethod } from '../types';
+import { formatMemberNo } from './memberNo';
 import { torontoDate, torontoTime } from './torontoTime';
 
 export type PaymentRow = {
@@ -10,6 +11,7 @@ export type PaymentRow = {
   /** The exec's name; null if nobody is on record. */
   recordedBy: string | null;
   year: string;
+  memberNo?: number | null;
   /** Anything the treasurer should check, such as a member with no user record. Empty if nothing. */
   note: string;
   /** On the imported paid list, but no account has claimed it. */
@@ -21,7 +23,7 @@ export type PaymentRow = {
 export const NOT_SIGNED_UP = 'Imported, not signed up';
 
 const HEADER = [
-  'Name', 'Email', 'Method', 'Paid at (Toronto)', 'Recorded by', 'Claimed at (Toronto)', 'Membership year', 'Voided', 'Note',
+  'Name', 'Email', 'Method', 'Paid at (Toronto)', 'Recorded by', 'Claimed at (Toronto)', 'Membership year', 'Voided', 'Note', 'Member no.',
 ];
 /** Excel reads a file with this first as UTF-8, so accented names don't turn into mojibake. */
 const BOM = '\uFEFF';
@@ -51,7 +53,7 @@ export function paymentsCsv(rows: PaymentRow[]): string {
     const imported = r.method === 'imported';
     return [
       r.name, r.email, r.notSignedUp ? NOT_SIGNED_UP : r.method, imported ? '' : when(r.paidAt), r.recordedBy ?? '',
-      imported ? when(r.paidAt) : '', r.year, voidedCell(r.voided), r.note,
+      imported ? when(r.paidAt) : '', r.year, voidedCell(r.voided), r.note, formatMemberNo(r.memberNo) ?? '',
     ].map(cell).join(',') + '\r\n';
   });
   return BOM + HEADER.map(cell).join(',') + '\r\n' + body.join('');

@@ -1,5 +1,5 @@
 import { assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { serverTimestamp, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { deleteField, serverTimestamp, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, writeBatch } from 'firebase/firestore';
 import { membershipYear } from '../../src/domain/membershipYear';
 import { makeEnv, memberUser } from './helpers';
 
@@ -275,6 +275,84 @@ describe('user names must be non-empty strings of at most 100 characters', () =>
   });
   it('denies an exec giving another member a non-string name', async () => {
     await assertFails(updateDoc(doc(as('exec1'), 'users/bob'), { name: null }));
+  });
+});
+
+describe('member numbers', () => {
+  const COUNTER = 'counters/members';
+  type Write = [path: string, data: Record<string, unknown>];
+  /** All in one write. Merges, so it works whether or not the counter is there yet. */
+  const save = (by: string, ...writes: Write[]) => {
+    const db = as(by);
+    const batch = writeBatch(db);
+    for (const [path, data] of writes) batch.set(doc(db, path), data, { merge: true });
+    return batch.commit();
+  };
+  const give = (by: string, uid: string, no: number, counter: Record<string, unknown> = { next: no + 1, lastUid: uid }) =>
+    save(by, [`users/${uid}`, { memberNo: no }], [COUNTER, counter]);
+
+  it('an exec or owner gives number 1 when there is no counter yet, then 2', async () => {
+    await assertFails(give('exec1', 'alice', 2));
+    await assertSucceeds(give('exec1', 'alice', 1));
+    await assertSucceeds(give('owner1', 'bob', 2));
+  });
+
+  describe('with 142 up next', () => {
+    beforeEach(() => seedDoc(COUNTER, { next: 142, lastUid: 'x' }));
+
+    it('an exec gives exactly 142, to someone else or to themselves', async () => {
+      await assertSucceeds(give('exec1', 'alice', 142));
+      await assertSucceeds(give('exec1', 'exec1', 143));
+    });
+    it('a member cannot give a number to themselves or anyone', async () => {
+      await assertFails(give('alice', 'alice', 142));
+      await assertFails(give('alice', 'bob', 142));
+      await assertFails(save('alice', ['users/alice', { memberNo: 142 }]));
+      await assertFails(save('alice', [COUNTER, { next: 143, lastUid: 'alice' }]));
+      await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ memberNo: 142 })));
+      await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ memberNo: null })));
+    });
+    it.each([1, 141, 143, 142.5, '142', null])('an exec cannot give %p instead', async (no) => {
+      await assertFails(save('exec1', ['users/alice', { memberNo: no }], [COUNTER, { next: 143, lastUid: 'alice' }]));
+      await assertFails(save('exec1', ['users/alice', { memberNo: no }]));
+    });
+    it('an exec cannot give a number without moving the counter by exactly one', async () => {
+      await assertFails(save('exec1', ['users/alice', { memberNo: 142 }]));
+      for (const next of [142, 144, 1]) await assertFails(give('exec1', 'alice', 142, { next, lastUid: 'alice' }));
+    });
+    it('an exec cannot give one number to two people', async () => {
+      await assertFails(save('exec1', ['users/alice', { memberNo: 142 }], ['users/bob', { memberNo: 142 }], [COUNTER, { next: 143, lastUid: 'alice' }]));
+    });
+    it('nobody can change or clear a number', async () => {
+      await seedDoc('users/alice', { memberNo: 7 });
+      for (const by of ['alice', 'exec1', 'owner1']) {
+        await assertFails(give(by, 'alice', 142));
+        await assertFails(save(by, ['users/alice', { memberNo: null }]));
+        await assertFails(updateDoc(doc(as(by), 'users/alice'), { memberNo: deleteField() }));
+      }
+      await seedDoc('users/exec1', { memberNo: 8 });
+      await assertFails(give('exec1', 'exec1', 142));
+      // Everything else about them can still change.
+      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/alice'), { role: 'exec' }));
+    });
+    it('the counter cannot move alone, go back, point at the wrong person, hold more, or be deleted', async () => {
+      await seedDoc('users/bob', { memberNo: 142 });
+      for (const by of ['exec1', 'owner1']) {
+        await assertFails(save(by, [COUNTER, { next: 143, lastUid: 'alice' }]));
+        await assertFails(save(by, [COUNTER, { next: 143, lastUid: 'bob' }])); // has 142, but not from this write
+        await assertFails(save(by, [COUNTER, { next: 143 }]));
+        await assertFails(save(by, [COUNTER, { next: 1 }]));
+        await assertFails(give(by, 'alice', 142, { next: 143, lastUid: 'bob' }));
+        await assertFails(give(by, 'alice', 142, { next: 143, lastUid: 'alice', more: 1 }));
+        await assertFails(deleteDoc(doc(as(by), COUNTER)));
+      }
+    });
+    it('only execs read the counter, and no other counter exists', async () => {
+      await assertSucceeds(getDoc(doc(as('exec1'), COUNTER)));
+      await assertFails(getDoc(doc(as('alice'), COUNTER)));
+      await assertFails(getDoc(doc(anon(), COUNTER)));
+      await assertFails(save('exec1', ['counters/other', { next: 2, lastUid: 'alice' }]));
+    });
   });
 });
 

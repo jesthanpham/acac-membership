@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
-import { initials } from '../initials';
-import { Banner, Chip, ConfirmSheet, EmptyState, ListRow, MenuRow, Notice, Stat, StatusBadge } from '../kit';
+import { Banner, ConfirmSheet, EmptyState, ListRow, MenuGroup, MenuRow, Notice, Stat, StatusBadge, TextTab } from '../kit';
 
 const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
 
@@ -33,15 +32,16 @@ describe('ConfirmSheet', () => {
   });
 });
 
-test('a Chip is announced as on or off', async () => {
+test('a TextTab is announced as on or off', async () => {
   const onPress = jest.fn();
-  const view = await render(<Chip label="Photo waiting" count={3} selected={false} onPress={onPress} />);
-  const chip = () => screen.getByRole('checkbox', { name: 'Photo waiting, 3' });
-  expect(chip()).not.toBeChecked();
-  await fireEvent.press(chip());
+  const view = await render(<TextTab label="Photo waiting" count={3} selected={false} onPress={onPress} />);
+  const tab = () => screen.getByRole('checkbox', { name: 'Photo waiting, 3' });
+  expect(screen.getByText('Photo waiting 3')).toBeTruthy();
+  expect(tab()).not.toBeChecked();
+  await fireEvent.press(tab());
   expect(onPress).toHaveBeenCalledTimes(1);
-  await view.rerender(<Chip label="Photo waiting" count={3} selected onPress={onPress} />);
-  expect(chip()).toBeChecked();
+  await view.rerender(<TextTab label="Photo waiting" count={3} selected onPress={onPress} />);
+  expect(tab()).toBeChecked();
 });
 
 test('status badges use the agreed words', async () => {
@@ -86,7 +86,10 @@ test('MenuRow, Banner and EmptyState run their actions', async () => {
   const add = jest.fn();
   await render(
     <>
-      <MenuRow label="Sign out" onPress={signOut} />
+      <MenuGroup>
+        <MenuRow label="Sign out" onPress={signOut} />
+        {null}
+      </MenuGroup>
       <Banner text="Update ready" actionLabel="Reload" onAction={reload} />
       <EmptyState icon="calendar" title="No events yet" actionLabel="New event" onAction={add} />
     </>,
@@ -100,11 +103,4 @@ test('MenuRow, Banner and EmptyState run their actions', async () => {
 test('a Stat is read as one phrase', async () => {
   await render(<Stat label="Checked in" value={42} />);
   expect(screen.getByLabelText('Checked in: 42')).toBeTruthy();
-});
-
-test('initials take the first and last word', () => {
-  expect(initials('Mai Anh Tran')).toBe('MT');
-  expect(initials('  madonna ')).toBe('M');
-  expect(initials('陈 伟')).toBe('陈伟');
-  expect(initials('')).toBe('');
 });

@@ -14,8 +14,8 @@ test('a paid member with an approved photo has an active card that fits the scre
   const before = await clock.innerText();
   await expect(clock).not.toHaveText(before, { timeout: 2000 });
 
-  const qr = phone.getByRole('img', { name: 'Membership QR code for Mei Chen' });
-  for (const part of [phone.getByRole('heading', { name: 'Mei Chen' }), cardStatus(phone), clock, qr]) {
+  const qr = phone.getByRole('img', { name: 'Membership QR code for Benz Pham' });
+  for (const part of [phone.getByRole('heading', { name: 'Benz Pham' }), cardStatus(phone), clock, qr]) {
     const box = (await part.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y).toBeGreaterThanOrEqual(0);

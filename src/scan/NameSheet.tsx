@@ -5,9 +5,9 @@ import { filterMembers } from '@/domain/memberSearch';
 import { membershipYear } from '@/domain/membershipYear';
 import { serverDate } from '@/domain/serverClock';
 import { withTimeout } from '@/domain/timeout';
+import { memberList, MemberRow } from '@/exec/MemberRow';
 import { Button, Field } from '@/ui/form';
-import { EmptyNote, ListRow, Notice, SkeletonRows, StatusBadge } from '@/ui/kit';
-import { badgeLabel } from '@/ui/Status';
+import { EmptyNote, Notice, SkeletonRows } from '@/ui/kit';
 import { color, space, type, width } from '@/ui/theme';
 import { useReducedMotion } from '@/ui/useReducedMotion';
 
@@ -84,19 +84,13 @@ export function NameSheet({ visible, onPick, onClose }: { visible: boolean; onPi
               data={filterMembers(rows, search)}
               keyExtractor={(m) => m.uid}
               keyboardShouldPersistTaps="handled"
-              ListEmptyComponent={<EmptyNote>Nobody by that name has an account.</EmptyNote>}
-              renderItem={({ item }) => {
-                const status = item.paid ? 'active' : 'unpaid';
-                return (
-                  <ListRow
-                    title={item.name}
-                    meta={item.email}
-                    accessibilityLabel={`Check in ${item.name}, ${item.email}, ${badgeLabel(status)}`}
-                    status={<StatusBadge status={status} />}
-                    onPress={() => pick(item.uid)}
-                  />
-                );
-              }}
+              ListEmptyComponent={
+                <View style={styles.none}>
+                  <EmptyNote>Nobody by that name has an account.</EmptyNote>
+                </View>
+              }
+              style={memberList}
+              renderItem={({ item }) => <MemberRow brief action="Check in" member={item} onPress={() => pick(item.uid)} />}
             />
           ) : failed ? null : (
             <SkeletonRows label="Loading members" avatar={false} />
@@ -112,5 +106,6 @@ const styles = StyleSheet.create({
   sheet: { flex: 1, width: '100%', maxWidth: width.list, alignSelf: 'center', paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.md },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   title: { ...type.heading, color: color.ink, flex: 1 },
+  none: { paddingHorizontal: space.lg },
   failed: { gap: space.sm },
 });

@@ -23,7 +23,7 @@ export function VerifyEmail({ address, verification }: { address?: string; verif
 }
 
 const styles = StyleSheet.create({
-  box: { borderWidth: hairline, borderColor: color.line, borderRadius: radius.md, padding: space.md, gap: space.xs },
+  box: { borderWidth: hairline, borderColor: color.lineCard, borderRadius: radius.lg, backgroundColor: color.surface, padding: space.md, gap: space.xs },
   text: { ...type.small, color: color.ink },
   quiet: { ...type.small, color: color.muted },
   button: { marginLeft: -space.lg },

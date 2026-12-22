@@ -7,6 +7,7 @@ const snap: CardSnapshot = {
   name: 'Jesthan Pham',
   status: 'active',
   year: '2026-27',
+  memberNo: 142,
   photoPath: 'photos/u1/1.jpg',
   photoDataUrl: 'data:image/jpeg;base64,AAA',
   qrValue: 'acac:m:u1',
@@ -60,6 +61,12 @@ test('remembers whether the card belongs to an exec; older snapshots load as not
   expect(loadSnapshot()?.exec).toBe(true);
   localStorage.setItem('acac.card.v1', JSON.stringify(snap));
   expect(loadSnapshot()?.exec).toBe(false);
+});
+
+test('a snapshot saved before member numbers existed still loads, with none', () => {
+  const { memberNo: _, ...old } = snap;
+  localStorage.setItem('acac.card.v1', JSON.stringify(old));
+  expect(loadSnapshot()).toEqual({ ...snap, memberNo: null });
 });
 
 test('a snapshot goes stale after 7 days, or when the clock was turned back', () => {

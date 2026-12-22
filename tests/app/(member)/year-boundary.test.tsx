@@ -26,9 +26,8 @@ jest.mock('@/data/memberships', () => ({
 }));
 jest.mock('@/data/photos', () => ({ photoDataUrl: jest.fn(async () => 'data:image/jpeg;base64,AAA') }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
-// The clock and shimmer tick many times a second; they are not what is under test and make weeks slow to fake.
+// The clock ticks every second; it is not what is under test and makes weeks slow to fake.
 jest.mock('@/card/LiveClock', () => ({ LiveClock: () => null }));
-jest.mock('@/card/Shimmer', () => ({ Shimmer: () => null, useSheen: () => null }));
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -76,7 +75,9 @@ test('an open card stops saying Active at midnight on September 1', async () => 
   expectActive();
   await advance(1000);
   expectExpired();
-  expect(screen.getByText('2027–28')).toBeTruthy();
+  // About the year they paid for: next to "Expired", the new year's last day would read as a promise.
+  expect(screen.getByText('2026–27')).toBeTruthy();
+  expect(screen.getByText('Aug 31, 2027')).toBeTruthy();
 });
 
 test('resuming after the boundary re-evaluates, even if the timer slept with the phone', async () => {

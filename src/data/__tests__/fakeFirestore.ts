@@ -14,7 +14,7 @@ export const timestamp = (iso: string | Date) => ({ toDate: () => new Date(iso) 
 
 export const store = new Map<string, Data>();
 export const listeners: Listener[] = [];
-export const transactions = { writes: [] as number[], fail: [] as (Error | 'hang' | null)[] };
+export const transactions = { writes: [] as number[], fail: [] as (Error | 'hang' | null)[], failSave: [] as Error[] };
 let nextId = 0;
 
 export function resetFake(docs: Record<string, Data> = {}) {
@@ -22,6 +22,7 @@ export function resetFake(docs: Record<string, Data> = {}) {
   listeners.length = 0;
   transactions.writes = [];
   transactions.fail = [];
+  transactions.failSave = [];
   for (const [path, data] of Object.entries(docs)) store.set(path, data);
 }
 export const active = (path: string) => listeners.filter((l) => l.active && l.path === path);
@@ -59,6 +60,8 @@ async function runTransaction(_db: unknown, fn: (tx: unknown) => Promise<unknown
     },
     delete: (ref: Ref) => writes.push(() => store.delete(ref.path)),
   });
+  const refused = transactions.failSave.shift(); // the reads worked, the save did not
+  if (refused) throw refused;
   writes.forEach((w) => w());
   transactions.writes.push(writes.length);
   return result;
