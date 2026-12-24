@@ -147,7 +147,7 @@ export function ScreenHeader({
 /** A group heading inside a screen. */
 export function SectionTitle({ children }: { children: string }) {
   return (
-    <Text accessibilityRole="header" style={styles.section}>
+    <Text accessibilityRole="header" aria-level={2} style={styles.section}>
       {children}
     </Text>
   );

@@ -31,7 +31,7 @@ export function Viewfinder({ children, aim, error }: { children: ReactNode; aim:
 }
 
 const styles = StyleSheet.create({
-  frame: { flex: 1, minHeight: 280, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.black },
+  frame: { flex: 1, minHeight: 200, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.black },
   overlay: { alignItems: 'center', justifyContent: 'center' },
   hint: { position: 'absolute', bottom: space.md, maxWidth: '92%', backgroundColor: color.scrim, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: space.xs },
   hintError: { backgroundColor: color.error },

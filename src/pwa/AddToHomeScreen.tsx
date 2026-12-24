@@ -71,7 +71,7 @@ export function AddToHomeScreen() {
 
   return (
     <View style={styles.box}>
-      <Text accessibilityRole="header" style={styles.title}>
+      <Text accessibilityRole="header" aria-level={2} style={styles.title}>
         Put your card on your home screen
       </Text>
       <Text style={styles.text}>One tap at the till, and it still opens with no signal.</Text>

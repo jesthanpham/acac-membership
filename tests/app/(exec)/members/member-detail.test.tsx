@@ -241,6 +241,9 @@ describe('payments', () => {
     await render(<MemberDetail />);
     expect(findListEntry).toHaveBeenCalledWith('ann@x.com', year);
     expect(screen.getByText(new RegExp(`^ann@x.com is on the ${label} paid list`))).toBeTruthy();
+    // And again in the question, for an exec who tapped before the warning arrived.
+    await press('Mark paid: cash');
+    expect(screen.getByText(/^ann@x.com is on the paid list, so they may have paid already\. This records a cash payment/)).toBeTruthy();
   });
   test('after an undo there is no paid-list warning, though undoing frees their entry', async () => {
     membership.mockResolvedValue({ ...payment, method: 'imported', voidedAt: at('2026-10-06T18:30:00Z'), voidedBy: 'exec1' });

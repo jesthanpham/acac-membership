@@ -180,7 +180,7 @@ function Unpaid(props: Props) {
       <ConfirmSheet
         visible={asking}
         title={`Mark ${member.name} paid: ${METHOD[method]}?`}
-        body={`This records a ${METHOD[method]} payment for ${formatYear(year)} under your name. ${effect}`}
+        body={`${onList ? `${member.email} is on the paid list, so they may have paid already. ` : ''}This records a ${METHOD[method]} payment for ${formatYear(year)} under your name. ${effect}`}
         confirmLabel={skipPhoto ? 'Mark paid without approving the photo' : 'Mark paid'}
         busy={busy === 'pay'}
         error={error}

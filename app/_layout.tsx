@@ -59,27 +59,30 @@ function RootNavigator() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       {showNavigator ? (
-        <Tabs
-          tabBar={({ insets }) => <NavBar tabs={gate.exec} wide={wide} insets={insets} />}
-          screenOptions={{
-            headerShown: false,
-            sceneStyle: { backgroundColor: color.paper },
-            tabBarPosition: wide && gate.exec ? 'left' : 'bottom',
-          }}
-        >
-          <Tabs.Protected guard={gate.auth}>
-            <Tabs.Screen name="(auth)" />
-          </Tabs.Protected>
-          <Tabs.Protected guard={gate.setup}>
-            <Tabs.Screen name="(setup)" />
-          </Tabs.Protected>
-          <Tabs.Protected guard={gate.member}>
-            <Tabs.Screen name="(member)" />
-          </Tabs.Protected>
-          <Tabs.Protected guard={gate.exec}>
-            <Tabs.Screen name="(exec)" />
-          </Tabs.Protected>
-        </Tabs>
+        // The screens stay mounted under the loading and "can't reach the server" cover; nobody should tab into them.
+        <View {...({ inert: gate.spinner || gate.serverError } as object)} aria-hidden={gate.spinner || gate.serverError} style={{ flex: 1 }}>
+          <Tabs
+            tabBar={({ insets }) => <NavBar tabs={gate.exec} wide={wide} insets={insets} />}
+            screenOptions={{
+              headerShown: false,
+              sceneStyle: { backgroundColor: color.paper },
+              tabBarPosition: wide && gate.exec ? 'left' : 'bottom',
+            }}
+          >
+            <Tabs.Protected guard={gate.auth}>
+              <Tabs.Screen name="(auth)" />
+            </Tabs.Protected>
+            <Tabs.Protected guard={gate.setup}>
+              <Tabs.Screen name="(setup)" />
+            </Tabs.Protected>
+            <Tabs.Protected guard={gate.member}>
+              <Tabs.Screen name="(member)" />
+            </Tabs.Protected>
+            <Tabs.Protected guard={gate.exec}>
+              <Tabs.Screen name="(exec)" />
+            </Tabs.Protected>
+          </Tabs>
+        </View>
       ) : null}
       <StatusOverlay spinner={gate.spinner} serverError={gate.serverError} />
     </View>

@@ -42,7 +42,8 @@ const snapshotFor = (uid: string, exec = false) =>
     JSON.stringify({ name: 'Ann', status: 'active', year: '2026-27', photoPath: null, photoDataUrl: null, qrValue: `acac:m:${uid}`, offsetMs: 0, savedAt: 1, exec }),
   );
 
-const screens = () => screen.queryAllByText(/^screen:/).map((n) => n.props.children);
+// Hidden ones too: under the loading or error cover the screens stay mounted but are closed to keyboard and screen reader.
+const screens = () => screen.queryAllByText(/^screen:/, { includeHiddenElements: true }).map((n) => n.props.children);
 
 test('signed out sees only (auth)', async () => {
   mockSession('signed-out');
@@ -163,4 +164,14 @@ test('the loading spinner offers Sign out after 5 s', async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('screens under the cover are kept but cannot be reached by keyboard or screen reader', async () => {
+  mockSession('signed-in', 'exec');
+  const r = await render(<RootLayout />);
+  expect(screen.queryAllByText(/^screen:/)).toHaveLength(2);
+  mockSession('error');
+  await r.rerender(<RootLayout />);
+  expect(screen.queryAllByText(/^screen:/)).toHaveLength(0);
+  expect(screens()).toHaveLength(2);
 });

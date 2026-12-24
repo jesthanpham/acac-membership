@@ -133,6 +133,11 @@ Do this once before the real booth day, at the booth spot, on campus Wi-Fi, with
 3. Run the real-phone test below.
 4. Delete the test people with `scripts/delete-member.mjs` and `--delete-memberships` (see [`DATA.md`](DATA.md)).
    Delete the test event in the app as an owner.
+5. **Import the list again** (step 6). If a test account used a real email from the list and confirmed it, deleting
+   that account also deleted the person's entry. Importing twice is safe and puts it back.
+6. Test payments used up the first member numbers, and deleting the accounts doesn't give them back. To start real
+   members at 1: Firestore > `counters` > `members`, set `next` to one more than the highest number a real account
+   still holds. Delete the document only if no account has a `memberNo` at all, or two people get the same number.
 
 - [ ] Send each partner shop the [note for partner shops](PARTNERS.md), with a contact email filled in.
 

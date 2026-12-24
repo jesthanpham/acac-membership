@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Modal, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Button } from './form';
 import { breakpoint, color, radius, space, type, width } from './theme';
 import { useReducedMotion } from './useReducedMotion';
@@ -54,11 +54,14 @@ export function ConfirmSheet({
         {/* A plain view, so it can be tapped but never takes keyboard focus. */}
         <View style={[StyleSheet.absoluteFill, styles.scrim]} onStartShouldSetResponder={() => true} onResponderRelease={cancel} />
         <View style={[styles.sheet, wide ? styles.sheetWide : safeBottom]}>
-          <Text accessibilityRole="header" style={styles.title}>
-            {title}
-          </Text>
-          {body ? <Text style={styles.body}>{body}</Text> : null}
-          {children}
+          {/* On a short screen or with large text the question scrolls and the buttons stay in view. */}
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+            <Text accessibilityRole="header" aria-level={2} style={styles.title}>
+              {title}
+            </Text>
+            {body ? <Text style={styles.body}>{body}</Text> : null}
+            {children}
+          </ScrollView>
           {error ? (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}
@@ -78,7 +81,9 @@ const styles = StyleSheet.create({
   frame: { flex: 1, justifyContent: 'flex-end' },
   frameWide: { justifyContent: 'center', alignItems: 'center' },
   scrim: { backgroundColor: color.scrim },
-  sheet: { width: '100%', backgroundColor: color.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingTop: space.xl, gap: space.sm },
+  sheet: { width: '100%', backgroundColor: color.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingTop: space.xl, gap: space.sm, maxHeight: '100%' },
+  scroll: { flexShrink: 1 },
+  content: { gap: space.sm },
   sheetWide: { maxWidth: width.form, borderRadius: radius.lg, padding: space.xl },
   title: { ...type.heading, color: color.ink },
   body: { ...type.body, color: color.muted },

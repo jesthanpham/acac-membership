@@ -112,7 +112,7 @@ export function MembershipCard({ name, memberNo, photoUri, status, year, photoPe
       <View style={styles.identity}>
         <Photo key={photoUri} uri={photoPending ? null : photoUri} missing={photoPending} unloaded={photoFailed} grey={state !== 'active' && state !== 'active-unverified'} />
         <View style={styles.who}>
-          <Text accessibilityRole="header" numberOfLines={long ? 3 : 2} style={long ? styles.nameLong : styles.name}>
+          <Text accessibilityRole="header" numberOfLines={long ? 4 : 3} style={long ? styles.nameLong : styles.name}>
             {name}
           </Text>
           <View style={long ? styles.factsTight : styles.facts}>
