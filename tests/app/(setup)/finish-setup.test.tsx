@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { launchCameraAsync } from 'expo-image-picker';
+import { sendEmailVerification } from 'firebase/auth';
 import { setDoc } from 'firebase/firestore';
 import { signOutNow } from '@/auth/useSession';
 import { uploadPhoto } from '@/data/photos';
@@ -69,4 +70,17 @@ test('asks for a name, then saves without a photo', async () => {
   await fireEvent.changeText(screen.getByPlaceholderText('Full name'), 'Ada');
   await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
   await waitFor(() => expect(setDoc).toHaveBeenCalledWith({ path: 'users/u1' }, expect.objectContaining({ name: 'Ada', pendingPhotoPath: null })));
+});
+
+test('sends the verification email, which an interrupted sign-up never did', async () => {
+  (sendEmailVerification as jest.Mock).mockClear();
+  (sendEmailVerification as jest.Mock).mockRejectedValueOnce(new Error('mail'));
+  (setDoc as jest.Mock).mockClear();
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await render(<FinishSetup />);
+  await fireEvent.changeText(screen.getByPlaceholderText('Full name'), 'Ada');
+  await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+  await waitFor(() => expect(sendEmailVerification).toHaveBeenCalledWith(expect.objectContaining({ uid: 'u1' })));
+  // A failed email must not look like a failed save.
+  expect(screen.queryByRole('alert')).toBeNull();
 });

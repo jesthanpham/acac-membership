@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { launchCameraAsync } from 'expo-image-picker';
 import { createUserWithEmailAndPassword, deleteUser, sendEmailVerification } from 'firebase/auth';
-import { setDoc } from 'firebase/firestore';
+import { setDoc, getDocFromServer } from 'firebase/firestore';
 import { uploadPhoto } from '@/data/photos';
 import { createAccount, saveProfile } from '@/data/users';
 import * as timeout from '@/domain/timeout';
@@ -115,6 +115,25 @@ describe('createAccount', () => {
     }
   });
 
+  it('still sends the verification email when the account is kept after a save nobody could confirm', async () => {
+    jest.useFakeTimers();
+    try {
+      // The profile write was on its way when time ran out, and the server never said whether it arrived.
+      (setDoc as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
+      (getDocFromServer as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
+      (deleteUser as jest.Mock).mockClear();
+      (sendEmailVerification as jest.Mock).mockClear();
+      const done = createAccount({ name: 'A', email: 'a@x.ca', password: 'password1', photo: null });
+      const check = expect(done).rejects.toMatchObject({ code: 'app/save-timeout', mayHaveSaved: true });
+      await jest.advanceTimersByTimeAsync(40_000);
+      await check;
+      expect(deleteUser).not.toHaveBeenCalled();
+      expect(sendEmailVerification).toHaveBeenCalledWith({ uid: 'u1' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps the account when only the verification email fails', async () => {
     (sendEmailVerification as jest.Mock).mockRejectedValueOnce(new Error('mail'));
     (deleteUser as jest.Mock).mockClear();
@@ -165,6 +184,20 @@ describe('SignUp screen', () => {
     expect((setDoc as jest.Mock).mock.calls[0][1]).toMatchObject({ name: 'Ada Lovelace', photoPath: null, pendingPhotoPath: null });
     expect(uploadPhoto).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a picked photo can be removed again, to join without it', async () => {
+    (uploadPhoto as jest.Mock).mockClear();
+    (setDoc as jest.Mock).mockClear();
+    await render(<SignUp />);
+    await fill();
+    expect(screen.queryByRole('button', { name: 'Remove photo' })).toBeNull();
+    await takeSelfie();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove photo' }));
+    expect(screen.getByText('Take selfie')).toBeTruthy();
+    await join();
+    await waitFor(() => expect(setDoc).toHaveBeenCalled());
+    expect(uploadPhoto).not.toHaveBeenCalled();
   });
 
   it('Enter in the last field submits', async () => {

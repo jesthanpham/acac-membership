@@ -4,7 +4,7 @@ import { SelfieField } from '@/auth/SelfieField';
 import { signOutNow } from '@/auth/useSession';
 import { useSubmit } from '@/auth/useSubmit';
 import { preparePhoto } from '@/data/photos';
-import { saveProfile } from '@/data/users';
+import { saveProfile, sendVerification } from '@/data/users';
 import { auth } from '@/firebase';
 import { Button } from '@/ui/form';
 import { FormScreen, Notice, TextButton } from '@/ui/kit';
@@ -28,6 +28,8 @@ export default function FinishSetup() {
     if (!user?.email) throw { code: 'app/signed-out' };
     const file = photo ? await preparePhoto(photo.uri, photo) : null;
     await saveProfile({ uid: user.uid, name, email: user.email, photo: file });
+    // Whatever interrupted sign-up also kept the confirmation email from going out.
+    if (!user.emailVerified) void sendVerification(user);
     // The session picks up the new profile and moves on by itself.
   }, "Couldn't save your details. Check your connection and try again.");
   const send = () => void submit();

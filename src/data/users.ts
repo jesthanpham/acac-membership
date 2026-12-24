@@ -1,4 +1,4 @@
-import { createUserWithEmailAndPassword, deleteUser, sendEmailVerification } from 'firebase/auth';
+import { createUserWithEmailAndPassword, deleteUser, sendEmailVerification, type User } from 'firebase/auth';
 import { doc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firestore';
 import { normalizeEmail } from '@/domain/email';
 import { withTimeout } from '@/domain/timeout';
@@ -68,6 +68,15 @@ async function findProfile(uid: string, write: Promise<void>): Promise<'saved' |
   return withTimeout(Promise.race([answered, asked]), CHECK_PROFILE_TIMEOUT_MS, () => new SaveTimeoutError()).catch(() => 'unknown' as const);
 }
 
+/** Ask Firebase to email the confirmation link. Never fails: the card has a "Resend email" button. */
+export async function sendVerification(user: User): Promise<void> {
+  try {
+    await sendEmailVerification(user);
+  } catch (e) {
+    console.warn('sendEmailVerification failed', e);
+  }
+}
+
 export function createAccount({ name, email, password, photo }: CreateAccountInput): Promise<void> {
   return whileSigningUp(async () => {
     const cleanEmail = normalizeEmail(email);
@@ -76,7 +85,11 @@ export function createAccount({ name, email, password, photo }: CreateAccountInp
       await saveProfile({ uid: cred.user.uid, name, email: cleanEmail, photo });
     } catch (e) {
       // The profile may be there or still arrive. Keep the account: without a profile it goes to "Finish setting up".
-      if (e instanceof SaveTimeoutError && e.mayHaveSaved) throw e;
+      // The account stays, so it gets its email. Not waited for: the connection is bad and the form is waiting.
+      if (e instanceof SaveTimeoutError && e.mayHaveSaved) {
+        void sendVerification(cred.user);
+        throw e;
+      }
       // Don't strand a half-made account: remove it so the student can just tap the button again.
       try {
         await deleteUser(auth.currentUser ?? cred.user);
@@ -86,11 +99,7 @@ export function createAccount({ name, email, password, photo }: CreateAccountInp
       throw e;
     }
     // The account is complete; a failed verification email must not undo it.
-    try {
-      await sendEmailVerification(cred.user);
-    } catch (e) {
-      console.warn('sendEmailVerification failed', e);
-    }
+    await sendVerification(cred.user);
   });
 }
 

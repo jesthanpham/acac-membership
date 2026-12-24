@@ -25,6 +25,7 @@ export function SelfieField({ selfie, disabled, hint, error }: { selfie: ReturnT
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       <Button variant="secondary" icon="camera" label={photo ? 'Retake selfie' : 'Take selfie'} disabled={disabled} onPress={() => void selfie.take()} />
       <Button variant="quiet" label="Choose from library" disabled={disabled} onPress={() => void selfie.choose()} />
+      {photo ? <Button variant="quiet" label="Remove photo" disabled={disabled} onPress={selfie.clear} /> : null}
       {problem ? <Notice tone="error">{problem}</Notice> : null}
     </View>
   );
