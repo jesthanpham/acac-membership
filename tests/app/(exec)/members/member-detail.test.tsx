@@ -24,6 +24,7 @@ jest.mock('@/data/memberships', () => ({
   PHOTO_CHANGED: 'Photo changed, check again',
   NAME_CHANGED: 'Name changed, check again',
   ALREADY_PAID: 'Already paid for this year',
+  PAYMENT_CHANGED: 'Payment changed, check again',
   getUser: jest.fn(),
   getMembership: jest.fn(),
   markPaid: jest.fn(),
@@ -298,7 +299,7 @@ describe('undoing a payment', () => {
     expect(voidMembership).not.toHaveBeenCalled();
     membership.mockResolvedValue(undone);
     await confirm('Undo payment');
-    expect(voidMembership).toHaveBeenCalledWith('u1', year, 'exec1');
+    expect(voidMembership).toHaveBeenCalledWith('u1', year, 'exec1', payment.paidAt);
     expect(screen.getByText('Not paid yet')).toBeTruthy();
     expect(screen.getByText('An earlier payment was undone on Tue, Oct 6, 2026.')).toBeTruthy();
     expect(button('Mark paid: cash')).toBeEnabled();
@@ -311,6 +312,18 @@ describe('undoing a payment', () => {
     await confirm('Undo payment');
     expect(screen.getByText("Couldn't undo the payment. Try again.")).toBeTruthy();
     expect(screen.getByText('Active')).toBeTruthy();
+  });
+
+  test('another exec replaced the payment since the page loaded: nothing is undone and the new one shows', async () => {
+    membership.mockResolvedValue(payment);
+    await render(<MemberDetail />);
+    await press('Undo payment');
+    (voidMembership as jest.Mock).mockRejectedValueOnce(new Error('Payment changed, check again'));
+    membership.mockResolvedValue({ ...payment, method: 'etransfer', markedByName: 'Exec Two', paidAt: at('2026-10-07T12:00:00Z') });
+    await confirm('Undo payment');
+    expect(screen.getByText(/^Nothing was undone: another exec just changed this payment/)).toBeTruthy();
+    expect(screen.queryByText("Undo Ann Lee's payment?")).toBeNull();
+    expect(screen.getByText(/Recorded by Exec Two/)).toBeTruthy();
   });
 });
 

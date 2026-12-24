@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { ALREADY_PAID, markPaid, NAME_CHANGED, PHOTO_CHANGED, voidMembership } from '@/data/memberships';
+import { ALREADY_PAID, markPaid, NAME_CHANGED, PAYMENT_CHANGED, PHOTO_CHANGED, voidMembership } from '@/data/memberships';
 import { isPaid } from '@/domain/cardStatus';
 import { formatYear } from '@/domain/membershipYear';
 import type { MembershipDoc } from '@/types';
@@ -40,14 +40,15 @@ function Paid({ uid, member, membership, year, exec, busy, change, onNote }: Pro
     setError(null);
     const res = await change({
       key: 'undo',
-      write: () => voidMembership(uid, year, exec.uid),
+      write: () => voidMembership(uid, year, exec.uid, membership.paidAt),
       done: (now) => !isPaid(now.membership),
       failed: "Couldn't undo the payment.",
+      known: { [PAYMENT_CHANGED]: 'Nothing was undone: another exec just changed this payment. Check it below before you undo it.' },
     });
     if (!res) return;
-    if (!res.ok) return setError(res.text);
+    if (!res.ok && !res.outdated) return setError(res.text);
     setAsking(false);
-    onNote({ tone: 'success', text: 'Payment undone.' });
+    onNote(res.ok ? { tone: 'success', text: 'Payment undone.' } : { tone: 'warn', text: res.text });
   };
 
   return (

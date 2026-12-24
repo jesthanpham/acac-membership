@@ -107,6 +107,12 @@ export async function getMembership(uid: string, year: string): Promise<Membersh
   return snap.exists() ? (snap.data() as MembershipDoc) : null;
 }
 
+/** A timestamp as epoch ms; null if there is none or the server has not set it yet. */
+const momentOf = (t: unknown): number | null => {
+  const at = t as { toDate?: () => Date } | null | undefined;
+  return typeof at?.toDate === 'function' ? at.toDate().getTime() : null;
+};
+
 const ownsPhoto = (uid: string, path: unknown): path is string => typeof path === 'string' && path.startsWith(`photos/${uid}/`);
 
 /** Thrown when the member's pending photo is not the one the exec was looking at. */
@@ -118,6 +124,8 @@ export const NAME_CHANGED = 'Name changed, check again';
 export const ALREADY_PAID = 'Already paid for this year';
 export const UNKNOWN_MEMBER = 'Unknown member';
 export const NO_PAYMENT = 'There is no payment to undo';
+/** Thrown when the payment is not the one the exec was looking at, e.g. another exec has replaced it since. */
+export const PAYMENT_CHANGED = 'Payment changed, check again';
 
 /** The undone payments to keep on record when a new one replaces `m`. The rules check this against the old doc. */
 function undonePayments(m: MembershipDoc): UndonePayment[] {
@@ -240,14 +248,19 @@ export async function markPaid(
 /**
  * Undo a payment. The record stays, marked with who undid it. The member's entry on that year's imported list is
  * freed, so it can be matched to the right person. Does nothing if the payment is already undone.
+ *
+ * `seenPaidAt` is the `paidAt` of the payment the exec saw; throws PAYMENT_CHANGED if the one that counts now is a
+ * different payment.
  */
-export async function voidMembership(uid: string, year: string, execUid: string): Promise<void> {
+export async function voidMembership(uid: string, year: string, execUid: string, seenPaidAt?: MembershipDoc['paidAt'] | null): Promise<void> {
   await requireServerTime();
   const ref = doc(db, 'memberships', `${year}_${uid}`);
   await saveNow(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) throw new Error(NO_PAYMENT);
     if (!isPaid(snap.data() as MembershipDoc)) return;
+    const seen = momentOf(seenPaidAt);
+    if (seen !== null && seen !== momentOf((snap.data() as MembershipDoc).paidAt)) throw new Error(PAYMENT_CHANGED);
     // Cash payers can hold an entry too: it is marked as theirs when they open the app. A transaction can't run a
     // query, so find the entries first and then read each one inside it.
     const held = await getDocsFromServer(

@@ -3,7 +3,7 @@ import { httpsCallable } from 'firebase/functions';
 import { NO_SERVER_TIME, resetServerOffset, setServerOffset } from '../../domain/serverClock';
 import { active, NOW, resetFake, store, timestamp, transactions } from './fakeFirestore';
 import {
-  approvePhoto, getMembership, listMembers, listPayments, listPaymentYears, markPaid, NAME_CHANGED, PAYMENT_EXPORT_LIMIT,
+  approvePhoto, getMembership, listMembers, listPayments, listPaymentYears, markPaid, NAME_CHANGED, PAYMENT_CHANGED, PAYMENT_EXPORT_LIMIT,
   useMyMemberships, voidMembership,
 } from '../memberships';
 import { SaveTimeoutError } from '../saving';
@@ -171,6 +171,15 @@ describe('voidMembership', () => {
     await voidMembership('u1', YEAR, 'exec2');
     expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ voidedBy: 'exec1' });
     await expect(voidMembership('u2', YEAR, 'exec2')).rejects.toThrow('There is no payment to undo');
+  });
+  it('leaves a payment alone if it is not the one the exec was looking at', async () => {
+    // Another exec undid the cash payment and recorded an e-transfer since this page loaded.
+    const seen = timestamp('2026-10-05T18:30:00Z');
+    resetFake({ [`memberships/${YEAR}_u1`]: payment('u1', { method: 'etransfer', paidAt: timestamp('2026-10-07T12:00:00Z') }) });
+    await expect(voidMembership('u1', YEAR, 'exec2', seen as never)).rejects.toThrow(PAYMENT_CHANGED);
+    expect(store.get(`memberships/${YEAR}_u1`)!.voidedBy).toBeUndefined();
+    await voidMembership('u1', YEAR, 'exec2', timestamp('2026-10-07T12:00:00Z') as never);
+    expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ voidedBy: 'exec2' });
   });
 });
 
