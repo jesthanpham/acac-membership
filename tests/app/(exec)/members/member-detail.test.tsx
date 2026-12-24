@@ -249,6 +249,14 @@ describe('payments', () => {
     expect(screen.getByText(/^An earlier payment was undone/)).toBeTruthy();
     expect(screen.queryByText(/paid list, so they have already paid/)).toBeNull();
   });
+  test('after a cash payment taken by mistake is undone, the paid-list warning is back, and points at matching', async () => {
+    membership.mockResolvedValue({ ...payment, voidedAt: at('2026-10-06T18:30:00Z'), voidedBy: 'exec1' });
+    (findListEntry as jest.Mock).mockResolvedValue({ name: 'Ann Lee', email: 'ann@x.com', year, claimedBy: null });
+    await render(<MemberDetail />);
+    expect(screen.getByText(new RegExp(`^ann@x.com is on the ${label} paid list.*Use Match to paid list\\.$`))).toBeTruthy();
+    // Confirming their email no longer turns the card on: the server leaves an undone payment to an exec.
+    expect(screen.queryByText(/once they confirm their email/)).toBeNull();
+  });
   test('the paid list is not asked about someone who has paid', async () => {
     membership.mockResolvedValue(payment);
     await render(<MemberDetail />);

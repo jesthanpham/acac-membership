@@ -103,8 +103,8 @@ function Unpaid(props: Props) {
 
   // Someone on the paid list who signed up with that email, but hasn't confirmed it, shows up here as not paid.
   const [listed, setListed] = useState<string | null>(null);
-  // Not after an undo: that frees their entry, and the exec who undid it knows why.
-  const undone = membership !== null;
+  // Not after their list payment itself was undone: that frees the entry, and whoever undid it had a reason.
+  const undone = membership?.method === 'imported';
   useEffect(() => {
     if (undone) return;
     let live = true;
@@ -158,7 +158,12 @@ function Unpaid(props: Props) {
     <>
       {membership ? <Text style={styles.detail}>An earlier payment was undone{undoneOn ? ` on ${undoneOn}` : ''}.</Text> : null}
       {onList ? (
-        <Notice tone="warn">{`${member.email} is on the ${formatYear(year)} paid list, so they have already paid. Don't take payment again. Their card turns on once they confirm their email, or use Match to paid list now.`}</Notice>
+        <Notice tone="warn">
+          {`${member.email} is on the ${formatYear(year)} paid list, so they have already paid. Don't take payment again. ${
+            // After an undo the server leaves the next payment to an exec, so confirming the email does nothing.
+            membership ? 'Use Match to paid list.' : 'Their card turns on once they confirm their email, or use Match to paid list now.'
+          }`}
+        </Notice>
       ) : null}
       {own ? (
         <Notice>Another exec has to mark you paid while your new photo is waiting.</Notice>

@@ -62,7 +62,7 @@ about 150 members. It's a web app built with React Native and Firebase.
 | Mark themselves paid or make themselves exec | The database rules refuse it, in the app or outside it. |
 | Swap in a friend's photo or name | A new photo waits for an exec. The name locks once a photo is approved or a payment is recorded. |
 | Pass a phone back at the door | The second scan shows when the card was first used. |
-| Change the phone's clock | Online, the card uses server time, as long as the clock function answers; until it does, the phone's own time is used. Offline, it stops showing Active if the clock is set back to before its last check. |
+| Change the phone's clock | Online, the card uses server time, as long as the clock function answers; until it does, it uses the difference saved last time, or the phone's own time if there is none. Offline, it stops showing Active if the clock is set back to before its last check. |
 | Stay offline after a payment is undone | The card stops showing Active after 7 days offline. Until then it says when it was last checked. |
 | Edit the offline copy on their own phone | It can fool a glance. It can't fool the scanner. |
 | Misuse an exec account | Each payment names who recorded it, and an undone one names who undid it, also after a new payment replaces it. Only an owner can demote an exec or delete events, check-ins and list entries. |
