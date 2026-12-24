@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, query, runTransaction, where, type DocumentSnapshot } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, query, runTransaction, where, type DocumentSnapshot } from 'firebase/firestore';
 import { isPaid } from '../domain/cardStatus';
 import { isEmail, normalizeEmail } from '../domain/email';
 import { filterMembers } from '../domain/memberSearch';
@@ -237,6 +237,18 @@ export async function searchImports(q: string, year: string = membershipYear(ser
   return filterMembers(snap.docs.map((d) => d.data() as ImportRow), q)
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, SEARCH_LIMIT);
+}
+
+/**
+ * The entry on the year's list under exactly this email, if nobody has claimed it. That is someone who already paid
+ * and only has to confirm their email, so an exec should not take their money again.
+ */
+export async function findListEntry(email: string, year: string): Promise<ImportRow | null> {
+  const id = normalizeEmail(email);
+  if (!isEmail(id)) return null;
+  const snap = await getDocFromServer(doc(db, 'importedMembers', id));
+  const entry = snap.exists() ? (snap.data() as ImportRow) : null;
+  return entry && entry.year === year && (entry.claimedBy ?? null) === null ? entry : null;
 }
 
 /** Manually link an imported entry to a signed-up member: records the membership, claims the entry, and gives them a member number if it is their first. */

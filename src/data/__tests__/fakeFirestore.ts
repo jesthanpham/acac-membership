@@ -87,6 +87,7 @@ export const firestore = {
   startAfter: (v: string): Clause => (docs) => docs.filter(([, d]) => d.year > v),
   limit: (n: number): Clause => (docs) => docs.slice(0, n),
   getDoc: async (ref: Ref) => docSnap(ref.path),
+  getDocFromServer: async (ref: Ref) => docSnap(ref.path),
   getDocsFromServer: async (q: Query) => runQuery(q),
   serverTimestamp: () => 'SERVER_TIME',
   runTransaction,

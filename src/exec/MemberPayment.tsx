@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { findListEntry } from '@/data/imports';
 import { ALREADY_PAID, markPaid, NAME_CHANGED, PAYMENT_CHANGED, PHOTO_CHANGED, voidMembership } from '@/data/memberships';
 import { isPaid } from '@/domain/cardStatus';
 import { formatYear } from '@/domain/membershipYear';
@@ -14,6 +15,8 @@ import { PhotoTile, type ShownPhoto } from './MemberPhotos';
 import type { SectionProps } from './useMember';
 
 type Method = 'cash' | 'etransfer';
+/** How long a waiting photo may hold up a payment at the booth before the exec can go on without it. */
+export const PHOTO_WAIT_MS = 4000;
 const METHOD = { cash: 'cash', etransfer: E_TRANSFER, imported: 'imported list' } as const;
 
 const dayOf = (at: MembershipDoc['paidAt'] | null | undefined) => (typeof at?.toDate === 'function' ? formatMoment(at.toDate()) : null);
@@ -86,13 +89,36 @@ function Unpaid(props: Props) {
   const own = pending !== null && uid === exec.uid;
   const unseen = pending !== null && waiting.phase !== 'ready';
   const photoFailed = pending !== null && waiting.phase === 'failed';
-  const blocked = busy !== null || own || (unseen && !photoFailed);
+  // On booth Wi-Fi the photo can take half a minute to give up. The money doesn't wait for it.
+  const loading = pending !== null && waiting.phase === 'loading';
+  const [slowFor, setSlowFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!loading) return;
+    const t = setTimeout(() => setSlowFor(pending), PHOTO_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [loading, pending]);
+  const photoSlow = loading && slowFor === pending;
+  const blocked = busy !== null || own || (unseen && !photoFailed && !photoSlow);
   const undoneOn = dayOf(membership?.voidedAt);
+
+  // Someone on the paid list who signed up with that email, but hasn't confirmed it, shows up here as not paid.
+  const [listed, setListed] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    findListEntry(member.email, year).then(
+      (entry) => live && setListed(entry ? member.email : null),
+      () => {}, // no warning is the same as before; marking paid still refuses a second payment
+    );
+    return () => {
+      live = false;
+    };
+  }, [member.email, year]);
+  const onList = listed === member.email;
 
   const ask = (m: Method) => {
     setError(null);
     setMethod(m);
-    setSkipPhoto(photoFailed);
+    setSkipPhoto(unseen);
     setAsking(true);
   };
 
@@ -128,10 +154,15 @@ function Unpaid(props: Props) {
   return (
     <>
       {membership ? <Text style={styles.detail}>An earlier payment was undone{undoneOn ? ` on ${undoneOn}` : ''}.</Text> : null}
+      {onList ? (
+        <Notice tone="warn">{`${member.email} is on the ${formatYear(year)} paid list, so they have already paid. Don't take payment again. Their card turns on once they confirm their email, or use Match to paid list now.`}</Notice>
+      ) : null}
       {own ? (
         <Notice>Another exec has to mark you paid while your new photo is waiting.</Notice>
       ) : photoFailed ? (
         <Notice tone="warn">{"Their new photo didn't load, so you can't approve it with the payment. Load it again, or mark them paid without it."}</Notice>
+      ) : photoSlow ? (
+        <Notice tone="warn">Their new photo is still loading. Wait for it, or mark them paid without it and approve the photo later.</Notice>
       ) : null}
       <View style={styles.buttons}>
         <Button label="Mark paid: cash" disabled={blocked} onPress={() => ask('cash')} />

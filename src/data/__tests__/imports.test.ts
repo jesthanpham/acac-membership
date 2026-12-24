@@ -1,6 +1,6 @@
 import { setServerOffset } from '../../domain/serverClock';
 import { NOW, resetFake, store, timestamp, transactions } from './fakeFirestore';
-import { importMemberList, linkImport, searchImports } from '../imports';
+import { findListEntry, importMemberList, linkImport, searchImports } from '../imports';
 
 jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
 jest.mock('firebase/firestore', () => jest.requireActual('./fakeFirestore').firestore);
@@ -167,6 +167,21 @@ describe('linkImport', () => {
     await linkImport('a@x.ca', 'u1', 'exec1');
     expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ voidedAt: null, voidedBy: null, previous: [{ method: 'imported', voidedBy: 'e' }] });
     expect(store.get('users/u1')!.memberNo).toBe(3);
+  });
+});
+
+describe('findListEntry', () => {
+  it('finds the free entry under that email for that year, however the email is typed', async () => {
+    resetFake({
+      'importedMembers/a@x.ca': entry(),
+      'importedMembers/b@x.ca': entry({ email: 'b@x.ca', claimedBy: 'u9' }),
+      'importedMembers/c@x.ca': entry({ email: 'c@x.ca', year: '2025-26' }),
+    });
+    expect(await findListEntry(' A@X.ca ', YEAR)).toMatchObject({ email: 'a@x.ca' });
+    expect(await findListEntry('b@x.ca', YEAR)).toBeNull(); // someone already has it
+    expect(await findListEntry('c@x.ca', YEAR)).toBeNull(); // another year
+    expect(await findListEntry('d@x.ca', YEAR)).toBeNull();
+    expect(await findListEntry('', YEAR)).toBeNull();
   });
 });
 

@@ -2,10 +2,14 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { getMembership, getUser } from '@/data/memberships';
 import { membershipYear } from '@/domain/membershipYear';
+import { withTimeout } from '@/domain/timeout';
 import { serverDate } from '@/domain/serverClock';
 import type { MembershipDoc, UserDoc } from '@/types';
 import { saveErrorText } from './saveError';
 import { useSaving } from './useSaving';
+
+/** On a connection that has gone quiet a read can hang; after this the page says it couldn't load and offers Retry. */
+export const LOAD_TIMEOUT_MS = 15_000;
 
 export type MemberData = { member: UserDoc | null; membership: MembershipDoc | null };
 
@@ -33,7 +37,11 @@ export function useMember(uid: string) {
   const load = useCallback(async (): Promise<MemberData | null> => {
     const mine = ++latest.current;
     try {
-      const [member, membership] = await Promise.all([getUser(uid), getMembership(uid, year)]);
+      const [member, membership] = await withTimeout(
+        Promise.all([getUser(uid), getMembership(uid, year)]),
+        LOAD_TIMEOUT_MS,
+        () => new Error('Loading the member took too long'),
+      );
       if (mine === latest.current) setState({ uid, data: { member, membership }, failed: false });
       return { member, membership };
     } catch (e) {

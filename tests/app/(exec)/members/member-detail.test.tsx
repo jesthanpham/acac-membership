@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { linkImport, searchImports } from '@/data/imports';
+import { findListEntry, linkImport, searchImports } from '@/data/imports';
 import { approvePhoto, getMembership, getUser, markPaid, setRole, voidMembership } from '@/data/memberships';
 import { photoObjectUrl, rejectPhoto } from '@/data/photos';
 import { SaveTimeoutError } from '@/data/saving';
@@ -19,7 +19,7 @@ jest.mock('expo-router', () => ({
 jest.mock('@/firebase', () => ({ db: {} }));
 jest.mock('@/auth/useSession', () => ({ useSession: () => mockSession }));
 jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn(), rejectPhoto: jest.fn() }));
-jest.mock('@/data/imports', () => ({ linkImport: jest.fn(), searchImports: jest.fn() }));
+jest.mock('@/data/imports', () => ({ findListEntry: jest.fn(), linkImport: jest.fn(), searchImports: jest.fn() }));
 jest.mock('@/data/memberships', () => ({
   PHOTO_CHANGED: 'Photo changed, check again',
   NAME_CHANGED: 'Name changed, check again',
@@ -69,6 +69,7 @@ beforeEach(() => {
   signInAs('exec');
   user.mockResolvedValue(ann);
   membership.mockResolvedValue(null);
+  (findListEntry as jest.Mock).mockResolvedValue(null);
 });
 
 describe('the page', () => {
@@ -219,6 +220,33 @@ describe('payments', () => {
     await press('Mark paid without approving the photo');
     expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1', NEW, 'Exec One', { approvePhoto: false, expectedName: 'Ann Lee' });
   });
+  test('a waiting photo that is slow to load holds the payment for a few seconds only', async () => {
+    jest.useFakeTimers();
+    try {
+      user.mockResolvedValue(waiting);
+      (photoObjectUrl as jest.Mock).mockImplementation((p: string) => (p === NEW ? new Promise(() => {}) : Promise.resolve(`blob:${p}`)));
+      await render(<MemberDetail />);
+      expect(button('Mark paid: cash')).toBeDisabled();
+      await act(async () => jest.advanceTimersByTime(4000));
+      expect(screen.getByText(/^Their new photo is still loading/)).toBeTruthy();
+      await press('Mark paid: cash');
+      await press('Mark paid without approving the photo');
+      expect(markPaid).toHaveBeenCalledWith('u1', 'cash', 'exec1', NEW, 'Exec One', { approvePhoto: false, expectedName: 'Ann Lee' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  test('someone on the paid list who has not confirmed their email is flagged, so they are not charged twice', async () => {
+    (findListEntry as jest.Mock).mockResolvedValue({ name: 'Ann Lee', email: 'ann@x.com', year, claimedBy: null });
+    await render(<MemberDetail />);
+    expect(findListEntry).toHaveBeenCalledWith('ann@x.com', year);
+    expect(screen.getByText(new RegExp(`^ann@x.com is on the ${label} paid list`))).toBeTruthy();
+  });
+  test('the paid list is not asked about someone who has paid', async () => {
+    membership.mockResolvedValue(payment);
+    await render(<MemberDetail />);
+    expect(findListEntry).not.toHaveBeenCalled();
+  });
   test('a name that changed stops the payment and shows the new name', async () => {
     (markPaid as jest.Mock).mockRejectedValueOnce(new Error('Name changed, check again'));
     await render(<MemberDetail />);
@@ -317,6 +345,22 @@ describe('undoing a payment', () => {
     expect(screen.getByText('Active')).toBeTruthy();
   });
 
+  test('the save went through but the page will not reload: the sheet closes and the page says it may be out of date', async () => {
+    jest.useFakeTimers();
+    try {
+      membership.mockResolvedValue(payment);
+      await render(<MemberDetail />);
+      await press('Undo payment');
+      user.mockReturnValue(new Promise(() => {}));
+      await confirm('Undo payment');
+      expect(screen.getByText("Undo Ann Lee's payment?")).toBeTruthy();
+      await act(async () => jest.advanceTimersByTimeAsync(15_000));
+      expect(screen.queryByText("Undo Ann Lee's payment?")).toBeNull();
+      expect(screen.getByText("Couldn't refresh. This page may be out of date.")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
   test('another exec replaced the payment since the page loaded: nothing is undone and the new one shows', async () => {
     membership.mockResolvedValue(payment);
     await render(<MemberDetail />);
