@@ -46,7 +46,6 @@ export default function ScanMember() {
     timer.current = setTimeout(() => setNotCard(false), NOT_CARD_MS);
   };
 
-  if (session === 'loading') return null;
   return (
     <Page>
       <ScreenHeader title="Scan card" back={{ label: 'Back', onPress: () => goBack(router, '/members' as Href) }} />
@@ -58,6 +57,9 @@ export default function ScanMember() {
             <QrScanner onScan={onScan} onError={setCameraProblem} />
           ) : null}
         </Viewfinder>
+      ) : session === 'loading' ? (
+        // A reloaded page on a weak signal: say so instead of showing a blank page.
+        <Notice>Connecting…</Notice>
       ) : (
         <Notice tone="error">Sign in again to look people up.</Notice>
       )}

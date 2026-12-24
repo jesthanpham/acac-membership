@@ -12,7 +12,8 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn(), canGoBack: () => true }),
   useIsFocused: () => mockFocused,
 }));
-jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', user: null, uid: mockUid }) }));
+let mockStatus = 'signed-in';
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: mockStatus, user: null, uid: mockUid }) }));
 jest.mock('@/scan/QrScanner', () => ({
   QrScanner: (p: { onScan: (t: string) => void; onError: typeof mockOnError }) => {
     mockOnScan = p.onScan;
@@ -30,6 +31,7 @@ beforeEach(() => {
   mockPush.mockClear();
   mockFocused = true;
   mockUid = 'exec1';
+  mockStatus = 'signed-in';
 });
 afterEach(() => jest.useRealTimers());
 
@@ -64,6 +66,20 @@ test('says what to do before anything is scanned', async () => {
   await render(<ScanMember />);
   expect(screen.getByRole('header', { name: 'Scan card' })).toBeTruthy();
   expect(screen.getByText("Point at the member's QR code")).toBeTruthy();
+});
+
+test('a reloaded page whose profile has not arrived yet scans for a known exec, and says it is connecting otherwise', async () => {
+  mockStatus = 'loading';
+  mockMounted = false;
+  const view = await render(<ScanMember />);
+  expect(mockMounted).toBe(true);
+  await view.unmount();
+  mockUid = null;
+  mockMounted = false;
+  await render(<ScanMember />);
+  expect(screen.getByText('Connecting…')).toBeTruthy();
+  expect(screen.queryByText('Sign in again to look people up.')).toBeNull();
+  expect(mockMounted).toBe(false);
 });
 
 test('without a signed-in exec there is no scanner', async () => {

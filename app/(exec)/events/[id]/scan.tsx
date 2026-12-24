@@ -48,12 +48,17 @@ export default function EventScan() {
   const { uid: execUid, status: session } = useSession();
   const { event, status, offline } = useEvent(id);
 
-  if (session === 'loading') return null;
+  // A reloaded page knows who is signed in before their profile arrives, and on a weak signal that can take a while.
+  // The scanner doesn't need the profile, so only wait when nobody is known yet, and say so instead of a blank page.
   if (!execUid || status === 'missing') {
     return (
       <Page>
         <ScreenHeader title="Scan cards" back={{ label: 'Back to events', onPress: () => router.replace('/events' as Href) }} />
-        <Notice tone="error">{execUid ? "This event doesn't exist" : 'Sign in again to check people in.'}</Notice>
+        {!execUid && session === 'loading' ? (
+          <Notice>Connecting…</Notice>
+        ) : (
+          <Notice tone="error">{execUid ? "This event doesn't exist" : 'Sign in again to check people in.'}</Notice>
+        )}
       </Page>
     );
   }
@@ -69,7 +74,10 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
   const [message, setMessage] = useState<DoorMessage | null>(null);
   const [naming, setNaming] = useState(false);
   const [muted, setMutedState] = useState(isMuted);
-  const [changing, setChanging] = useState<1 | -1 | null>(null);
+  /** +1 and −1 taps not saved yet, the one being saved first. Saved one after another, so a slow save never locks the buttons. */
+  const [unsaved, setUnsaved] = useState<(1 | -1)[]>([]);
+  const queue = useRef<(1 | -1)[]>([]);
+  const saving = useRef(false);
   const [countError, setCountError] = useState<string | null>(null);
   const [cameraProblem, setCameraProblem] = useState<CameraProblem | null>(null);
   const mounted = useRef(true);
@@ -192,16 +200,34 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
   };
 
   const changeCount = async (delta: 1 | -1) => {
-    if (changing) return;
-    setChanging(delta);
     setCountError(null);
+    queue.current.push(delta);
+    setUnsaved([...queue.current]);
+    if (saving.current) return;
+    saving.current = true;
     try {
-      await addNonMember(id, delta);
-    } catch (e) {
-      console.warn('non-member count failed', e);
-      if (mounted.current) setCountError(`Couldn't ${delta === 1 ? 'add' : 'take away'} the non-member. Check the count and try again.`);
+      while (queue.current.length) {
+        const next = queue.current[0];
+        try {
+          await addNonMember(id, next);
+          queue.current.shift();
+        } catch (e) {
+          console.warn('non-member count failed', e);
+          // Whatever was tapped after it is dropped too: the exec is told to look at the count, and may count again.
+          const lost = queue.current.length;
+          queue.current = [];
+          if (mounted.current) {
+            setCountError(
+              lost === 1
+                ? `Couldn't ${next === 1 ? 'add' : 'take away'} the non-member. Check the count and try again.`
+                : `Couldn't save your last ${lost} changes to the non-member count. Check the count and try again.`,
+            );
+          }
+        }
+        if (mounted.current) setUnsaved([...queue.current]);
+      }
     } finally {
-      if (mounted.current) setChanging(null);
+      saving.current = false;
     }
   };
 
@@ -216,7 +242,6 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
     message?.look === 'not-member'
       ? {
           label: '+1 non-member',
-          busy: changing !== null,
           onPress: () => {
             dismiss();
             void changeCount(1);
@@ -226,6 +251,8 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
         ? { label: 'Check in by name', onPress: openNames }
         : undefined;
   const nonMembers = event?.nonMemberCount;
+  /** The count once everything tapped so far is saved; −1 stops at zero. */
+  const expected = (nonMembers ?? 0) + unsaved.reduce((n: number, d) => n + d, 0);
   const members = `Members: ${memberCount ?? '–'}`;
   const others = `Non-members: ${nonMembers ?? '–'}`;
 
@@ -265,13 +292,13 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
                   label="−1"
                   accessibilityLabel="−1 non-member"
                   variant="secondary"
-                  busy={changing === -1}
-                  disabled={changing !== null || !nonMembers}
+                  disabled={expected <= 0}
                   onPress={() => void changeCount(-1)}
                   style={styles.minus}
                 />
-                <Button label="+1 non-member" busy={changing === 1} disabled={changing !== null} onPress={() => void changeCount(1)} style={styles.plus} />
+                <Button label="+1 non-member" onPress={() => void changeCount(1)} style={styles.plus} />
               </View>
+              {unsaved.length ? <Text style={styles.stale}>{`Saving ${unsaved.length} ${unsaved.length === 1 ? 'change' : 'changes'}…`}</Text> : null}
               <Button label="Check in by name" variant="secondary" icon="search" disabled={checking} onPress={openNames} />
             </View>
           </View>

@@ -49,7 +49,8 @@ jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn() }));
 const mockRefreshCount = jest.fn();
 jest.mock('@/scan/useCheckInCount', () => ({ useCheckInCount: () => ({ count: 12, refresh: mockRefreshCount }) }));
 let mockUid: string | null;
-jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', user: null, uid: mockUid }) }));
+let mockStatus = 'signed-in';
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: mockStatus, user: null, uid: mockUid }) }));
 
 const alice = { uid: 'alice', name: 'Alice Wu', photoPath: 'photos/alice/1.jpg' };
 const bob = { uid: 'bob', name: 'Bob Tran', photoPath: null };
@@ -68,6 +69,7 @@ beforeEach(() => {
   mockMounts = 0;
   mockUnmounts = 0;
   mockUid = 'exec1';
+  mockStatus = 'signed-in';
   mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 3 }, status: 'ready', offline: false };
   resetPhotos();
   (photoObjectUrl as jest.Mock).mockReset().mockImplementation(async (p: string) => `blob:${p}`);
@@ -580,7 +582,7 @@ describe('the counts', () => {
     expect(mockRefreshCount).toHaveBeenCalled();
   });
 
-  test('+1 and −1 change the count by one, one tap at a time', async () => {
+  test('taps made while one is still saving are not lost: they are saved after it, one at a time and in order', async () => {
     const saving = deferred<number>();
     mockAddNonMember.mockReturnValueOnce(saving.promise);
     await render(<EventScan />);
@@ -588,9 +590,30 @@ describe('the counts', () => {
     await fireEvent.press(screen.getByLabelText('+1 non-member'));
     await fireEvent.press(screen.getByLabelText('−1 non-member'));
     expect(mockAddNonMember.mock.calls).toEqual([['ev1', 1]]);
+    expect(screen.getByText('Saving 3 changes…')).toBeTruthy();
     await act(async () => saving.resolve(4));
-    await act(async () => fireEvent.press(screen.getByLabelText('−1 non-member')));
-    expect(mockAddNonMember.mock.calls[1]).toEqual(['ev1', -1]);
+    expect(mockAddNonMember.mock.calls).toEqual([['ev1', 1], ['ev1', 1], ['ev1', -1]]);
+    expect(screen.queryByText(/^Saving/)).toBeNull();
+  });
+
+  test('when a save fails, the taps waiting behind it are dropped and the message says how many', async () => {
+    let fail!: (e: Error) => void;
+    mockAddNonMember.mockReturnValueOnce(new Promise<number>((_, reject) => (fail = reject)));
+    await render(<EventScan />);
+    await fireEvent.press(screen.getByLabelText('+1 non-member'));
+    await fireEvent.press(screen.getByLabelText('+1 non-member'));
+    await act(async () => fail(new Error('offline')));
+    expect(mockAddNonMember).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Couldn't save your last 2 changes to the non-member count. Check the count and try again.")).toBeTruthy();
+  });
+
+  test('−1 cannot be queued past zero', async () => {
+    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 1 }, status: 'ready', offline: false };
+    mockAddNonMember.mockReturnValueOnce(new Promise(() => {}));
+    await render(<EventScan />);
+    await fireEvent.press(screen.getByLabelText('−1 non-member'));
+    await fireEvent.press(screen.getByLabelText('−1 non-member'));
+    expect(screen.getByText('Saving 1 change…')).toBeTruthy();
   });
 
   test('−1 is off at zero', async () => {
@@ -625,6 +648,19 @@ describe('when scanning is not possible', () => {
     await render(<EventScan />);
     expect(screen.getByText("This event doesn't exist")).toBeTruthy();
     expect(mockMounts).toBe(0);
+  });
+
+  test('a reloaded page whose profile has not arrived yet scans straight away for a known exec, and says it is connecting otherwise', async () => {
+    mockStatus = 'loading';
+    const view = await render(<EventScan />);
+    expect(mockMounts).toBe(1);
+    await view.unmount();
+    mockUid = null;
+    await render(<EventScan />);
+    expect(screen.getByText('Connecting…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Back/ })).toBeTruthy();
+    expect(screen.queryByText('Sign in again to check people in.')).toBeNull();
+    expect(mockMounts).toBe(1);
   });
 
   test('without a signed-in exec there is no scanner', async () => {
