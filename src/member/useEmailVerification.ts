@@ -4,10 +4,13 @@ import { authErrorMessage } from '@/auth/errorMessages';
 import { useOnResume } from '@/ui/useOnResume';
 
 export const RESEND_WAIT_MS = 60_000;
+/** How often an open card asks again. The link may be clicked on another device, which never brings this page back to the front. */
+export const RECHECK_MS = 20_000;
 
 /**
  * Whether the member has confirmed their email, and a way to send the message again (once a minute). The link is
- * opened in a mail app or another tab, so this looks again on open and each time the app comes back.
+ * opened in a mail app or another tab, so this looks again on open, each time the app comes back, and every
+ * 20 seconds while the card stays open and in view.
  */
 export function useEmailVerification(uid: string | null) {
   const [confirmed, setConfirmed] = useState(false);
@@ -21,6 +24,13 @@ export function useEmailVerification(uid: string | null) {
   }, [uid, verified]);
   useEffect(recheck, [recheck]);
   useOnResume(recheck);
+  useEffect(() => {
+    if (!uid || verified) return;
+    const t = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') recheck();
+    }, RECHECK_MS);
+    return () => clearInterval(t);
+  }, [uid, verified, recheck]);
 
   const [state, setState] = useState<{ sent: boolean; error: string | null; waiting: boolean }>({ sent: false, error: null, waiting: false });
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
