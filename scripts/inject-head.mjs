@@ -18,7 +18,7 @@ const tags = `
 // Shown until the app's scripts have arrived and React draws over it. On booth Wi-Fi that can take a while, and if
 // a script never arrives this is all there is. No script here: the Content-Security-Policy refuses inline ones.
 const loading =
-  '<div style="font-family:system-ui,-apple-system,sans-serif;padding:72px 24px;text-align:center;color:#555">' +
+  '<div style="flex:1;font-family:system-ui,-apple-system,sans-serif;padding:72px 24px;text-align:center;color:#555">' +
   '<p style="font-size:20px;color:#111;margin:0 0 12px">Loading ACAC…</p>' +
   '<p style="font-size:16px;margin:0">Taking a while? Check your connection, then <a href="" style="color:#111">reload the page</a>.</p>' +
   '</div>';

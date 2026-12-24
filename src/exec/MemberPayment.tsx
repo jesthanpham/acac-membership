@@ -103,7 +103,10 @@ function Unpaid(props: Props) {
 
   // Someone on the paid list who signed up with that email, but hasn't confirmed it, shows up here as not paid.
   const [listed, setListed] = useState<string | null>(null);
+  // Not after an undo: that frees their entry, and the exec who undid it knows why.
+  const undone = membership !== null;
   useEffect(() => {
+    if (undone) return;
     let live = true;
     findListEntry(member.email, year).then(
       (entry) => live && setListed(entry ? member.email : null),
@@ -112,8 +115,8 @@ function Unpaid(props: Props) {
     return () => {
       live = false;
     };
-  }, [member.email, year]);
-  const onList = listed === member.email;
+  }, [member.email, year, undone]);
+  const onList = !undone && listed === member.email;
 
   const ask = (m: Method) => {
     setError(null);

@@ -242,6 +242,13 @@ describe('payments', () => {
     expect(findListEntry).toHaveBeenCalledWith('ann@x.com', year);
     expect(screen.getByText(new RegExp(`^ann@x.com is on the ${label} paid list`))).toBeTruthy();
   });
+  test('after an undo there is no paid-list warning, though undoing frees their entry', async () => {
+    membership.mockResolvedValue({ ...payment, method: 'imported', voidedAt: at('2026-10-06T18:30:00Z'), voidedBy: 'exec1' });
+    (findListEntry as jest.Mock).mockResolvedValue({ name: 'Ann Lee', email: 'ann@x.com', year, claimedBy: null });
+    await render(<MemberDetail />);
+    expect(screen.getByText(/^An earlier payment was undone/)).toBeTruthy();
+    expect(screen.queryByText(/paid list, so they have already paid/)).toBeNull();
+  });
   test('the paid list is not asked about someone who has paid', async () => {
     membership.mockResolvedValue(payment);
     await render(<MemberDetail />);

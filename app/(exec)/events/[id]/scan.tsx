@@ -200,7 +200,6 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
   };
 
   const changeCount = async (delta: 1 | -1) => {
-    setCountError(null);
     queue.current.push(delta);
     setUnsaved([...queue.current]);
     if (saving.current) return;
@@ -211,6 +210,8 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
         try {
           await addNonMember(id, next);
           queue.current.shift();
+          // Only now: a tap for the next person must not wipe the news that the last ones were lost.
+          if (mounted.current) setCountError(null);
         } catch (e) {
           console.warn('non-member count failed', e);
           // Whatever was tapped after it is dropped too: the exec is told to look at the count, and may count again.
@@ -254,7 +255,8 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
   /** The count once everything tapped so far is saved; −1 stops at zero. */
   const expected = (nonMembers ?? 0) + unsaved.reduce((n: number, d) => n + d, 0);
   const members = `Members: ${memberCount ?? '–'}`;
-  const others = `Non-members: ${nonMembers ?? '–'}`;
+  // Shown as it will be once the taps are saved, so a slow save doesn't look like a tap that missed.
+  const others = `Non-members: ${nonMembers === undefined ? '–' : Math.max(0, expected)}`;
 
   return (
     <View style={styles.screen}>

@@ -591,6 +591,8 @@ describe('the counts', () => {
     await fireEvent.press(screen.getByLabelText('−1 non-member'));
     expect(mockAddNonMember.mock.calls).toEqual([['ev1', 1]]);
     expect(screen.getByText('Saving 3 changes…')).toBeTruthy();
+    // The count already shows where it will land, so a slow save doesn't invite a second tap for the same person.
+    expect(screen.getByText('Non-members: 4')).toBeTruthy();
     await act(async () => saving.resolve(4));
     expect(mockAddNonMember.mock.calls).toEqual([['ev1', 1], ['ev1', 1], ['ev1', -1]]);
     expect(screen.queryByText(/^Saving/)).toBeNull();
@@ -605,6 +607,14 @@ describe('the counts', () => {
     await act(async () => fail(new Error('offline')));
     expect(mockAddNonMember).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Couldn't save your last 2 changes to the non-member count. Check the count and try again.")).toBeTruthy();
+    expect(screen.getByText('Non-members: 3')).toBeTruthy();
+    // The message stays while the next tap is on its way, and goes once that one is saved.
+    const next = deferred<number>();
+    mockAddNonMember.mockReturnValueOnce(next.promise);
+    await fireEvent.press(screen.getByLabelText('+1 non-member'));
+    expect(screen.getByText(/^Couldn't save your last 2 changes/)).toBeTruthy();
+    await act(async () => next.resolve(4));
+    expect(screen.queryByText(/^Couldn't save/)).toBeNull();
   });
 
   test('−1 cannot be queued past zero', async () => {
