@@ -178,3 +178,21 @@ test('goes back to More', async () => {
   await press('Back to More');
   expect(mockRouter.dismissTo).toHaveBeenCalledWith('/more');
 });
+
+test('a file that is not UTF-8 is refused before its broken names can be imported', async () => {
+  // Excel's plain "CSV" turns into this when read as UTF-8: the é of Renée becomes U+FFFD.
+  (DocumentPicker.getDocumentAsync as jest.Mock).mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: 'blob:x', name: 'list.csv', file: { text: async () => 'Name,Email\nRen\uFFFDe,r@x.ca' } }],
+  });
+  await render(<ImportScreen />);
+  await press('Choose CSV file');
+  expect(await screen.findByText(/save it as “CSV UTF-8”/i)).toBeTruthy();
+  expect(screen.queryByText('r@x.ca')).toBeNull();
+  expect(screen.queryByText('list.csv')).toBeNull();
+});
+
+test('says that people on the list also have to confirm their email', async () => {
+  await render(<ImportScreen />);
+  expect(screen.getByText(/once they join with the same email and confirm it/)).toBeTruthy();
+});

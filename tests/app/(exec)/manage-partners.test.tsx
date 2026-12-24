@@ -74,6 +74,18 @@ test('tapping a partner opens its form in place of the row', async () => {
   expect(screen.getByText('Saved Cafe.')).toBeTruthy();
 });
 
+test('a new partner whose save timed out may be there already: it says to look before adding it again', async () => {
+  const { SaveTimeoutError } = jest.requireActual('@/data/saving');
+  (savePartner as jest.Mock).mockRejectedValueOnce(new SaveTimeoutError(true));
+  await render(<ManagePartners />);
+  await press('Add partner');
+  await type('Name', 'Pizza');
+  await type('Discount', '15%');
+  await type('Category', 'Food');
+  await press('Add partner');
+  expect(screen.getByText("We can't tell if that was saved. Look for it in the list before you add it again.")).toBeTruthy();
+});
+
 test('a failed save keeps the form and never shows the raw error', async () => {
   (savePartner as jest.Mock).mockRejectedValueOnce(new Error('FirebaseError: 7 PERMISSION'));
   await render(<ManagePartners />);

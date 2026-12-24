@@ -19,7 +19,7 @@ const inset = (base: number, side: keyof Insets, insets: Insets) =>
 export function NavBar({ tabs, wide, insets }: { tabs: boolean; wide: boolean; insets: Insets }) {
   const router = useRouter();
   const pathname = usePathname();
-  const showUpdate = useAutoUpdate();
+  const showUpdate = useAutoUpdate(!tabs);
   const active = tabFor(pathname);
 
   if (!tabs) {

@@ -21,9 +21,9 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-async function open(path: string) {
+async function open(path: string, exec = false) {
   mockPath = path;
-  const hook = await renderHook(() => useAutoUpdate());
+  const hook = await renderHook(() => useAutoUpdate(!exec));
   return {
     bar: () => hook.result.current,
     go: async (to: string) => {
@@ -86,4 +86,12 @@ test('does nothing without an update', async () => {
   await p.go('/partners');
   expect(p.bar()).toBe(false);
   expect(mockApplied).toBe(0);
+});
+
+test('never reloads by itself for an exec: their other tabs can hold a pasted list or a half-filled form', async () => {
+  const p = await open('/', true);
+  await p.go('/more');
+  await act(async () => browser.show('hidden'));
+  expect(mockApplied).toBe(0);
+  expect(p.bar()).toBe(true);
 });

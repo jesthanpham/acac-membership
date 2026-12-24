@@ -40,7 +40,14 @@ export default function ImportScreen() {
       const res = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'text/plain'], copyToCacheDirectory: true });
       const file = res.canceled ? null : res.assets?.[0];
       if (!file) return;
-      setText(file.file ? await file.file.text() : await (await fetch(file.uri)).text());
+      const read = file.file ? await file.file.text() : await (await fetch(file.uri)).text();
+      // Excel's plain "CSV" isn't UTF-8, and read as UTF-8 every accented letter comes out as this character. An
+      // import can't be corrected by importing again, so stop here.
+      if (read.includes('\uFFFD')) {
+        setError('That file has letters this page can’t read, like é. Save it as “CSV UTF-8” and choose it again, or paste the list instead.');
+        return;
+      }
+      setText(read);
       setFileName(file.name);
     } catch {
       setError("Couldn't read that file. Save it as a CSV and try again.");
@@ -97,7 +104,7 @@ export default function ImportScreen() {
   return (
     <ScrollPage>
       {header}
-      <Text style={styles.note}>For people who already paid somewhere else. Their card turns active when they join with the same email.</Text>
+      <Text style={styles.note}>For people who already paid somewhere else. They are marked paid once they join with the same email and confirm it. Their card says Active after an exec approves their photo.</Text>
       <View style={styles.block}>
         <Text style={styles.label}>Membership year</Text>
         <TextTabs>
@@ -132,7 +139,7 @@ export default function ImportScreen() {
       <ConfirmSheet
         visible={asking}
         title={`Import ${people} for ${formatYear(year)}?`}
-        body={`They count as paid once they join with the email on this list. Anyone already on that year's list is left as they are.${next ? " People who haven't signed up yet this year stay on this year's list, so import them again later." : ''} You can't undo an import in the app.`}
+        body={`They count as paid once they join with the email on this list and confirm it. Anyone already on that year's list is left as they are.${next ? " People who haven't signed up yet this year stay on this year's list, so import them again later." : ''} You can't undo an import in the app.`}
         confirmLabel="Import"
         onConfirm={() => void save(parsed.rows, year, null)}
         onCancel={() => setAsking(false)}

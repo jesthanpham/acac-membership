@@ -5,6 +5,7 @@ import { Button, Field } from '@/ui/form';
 import { Notice, SectionTitle } from '@/ui/kit';
 import { space } from '@/ui/theme';
 import { useInvalidFocus } from '@/ui/useInvalidFocus';
+import { SaveTimeoutError } from '@/data/saving';
 import { saveErrorText } from './saveError';
 import { useSaving } from './useSaving';
 
@@ -78,7 +79,9 @@ export function PartnerForm({ partner, nextPosition = 1, onDone, onCancel }: {
         });
         onDone(full.name.trim());
       } catch (e) {
-        setError(saveErrorText(e, "Couldn't save the partner.", true));
+        // Saving an edit twice is harmless. Adding twice makes a second partner, and partners can only be hidden.
+        const unsure = !partner && e instanceof SaveTimeoutError && e.mayHaveSaved;
+        setError(unsure ? "We can't tell if that was saved. Look for it in the list before you add it again." : saveErrorText(e, "Couldn't save the partner.", true));
       }
     });
   };
