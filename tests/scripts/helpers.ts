@@ -14,16 +14,17 @@ const app = admin.initializeApp({ projectId: PROJECT, storageBucket: `${PROJECT}
 export const auth = app.auth();
 export const db = app.firestore();
 export const bucket = app.storage().bucket();
+export const bucketNamed = (name: string) => app.storage().bucket(name);
 export const { Timestamp } = admin.firestore;
 
-export function run(script: 'delete-member' | 'orphan-photos', args: string[], input = '') {
+export function run(script: 'delete-member' | 'orphan-photos' | 'seed-emulators', args: string[], input = '', env: Record<string, string> = {}) {
   const r = spawnSync(process.execPath, [resolve(__dirname, `../../scripts/${script}.mjs`), ...args], {
     input,
     encoding: 'utf8',
-    env: process.env,
+    env: { ...process.env, ...env },
     timeout: 30_000,
   });
-  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  return { code: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout, stderr: r.stderr };
 }
 
 export async function wipe() {

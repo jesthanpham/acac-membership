@@ -26,7 +26,12 @@ type ClaimResult = {
 /** Server clock for the card's anti-screenshot clock. */
 export const getServerTime = onCall(OPTIONS, () => ({ now: Date.now() }));
 
-/** Activates the caller if their verified token email is on this year's imported paid list. */
+/**
+ * Activates the caller if their verified token email is on this year's imported paid list. The entry is marked
+ * claimed even if the member has already paid another way, so nobody else can be matched to it later. An exec's
+ * "Undo payment" stands: once a payment was undone, only an exec can record a new one. A first membership comes with a
+ * member number, taken from counters/members as the app does it (src/data/memberships.ts).
+ */
 export const claimImportedMembership = onCall(OPTIONS, async (req): Promise<ClaimResult> => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const uid = req.auth.uid;
@@ -39,23 +44,43 @@ export const claimImportedMembership = onCall(OPTIONS, async (req): Promise<Clai
   const db = getFirestore();
   const importRef = db.doc(`importedMembers/${email}`);
   const membershipRef = db.doc(`memberships/${year}_${uid}`);
+  const userRef = db.doc(`users/${uid}`);
+  const counterRef = db.doc('counters/members');
 
   return db.runTransaction(async (tx): Promise<ClaimResult> => {
     const [imp, existing] = await Promise.all([tx.get(importRef), tx.get(membershipRef)]);
-    if (existing.exists) return { claimed: true };
-    const data = imp.data();
-    if (!imp.exists || data?.year !== year) return { claimed: false, reason: 'not-on-list' };
-    if (data.claimedBy != null && data.claimedBy !== uid) {
-      return { claimed: false, reason: 'already-claimed' };
+    const entry = imp.data();
+    const onList = entry?.year === year;
+    const claimedBy: string | null = entry?.claimedBy ?? null;
+
+    if (existing.exists) {
+      if (existing.data()?.voidedAt != null) return { claimed: false, reason: 'already-claimed' };
+      if (onList && claimedBy === null) tx.update(importRef, { claimedBy: uid });
+      return { claimed: true };
     }
+    if (!onList) return { claimed: false, reason: 'not-on-list' };
+    if (claimedBy !== null && claimedBy !== uid) return { claimed: false, reason: 'already-claimed' };
+
+    const importedBy: string | null = entry?.importedBy ?? null;
+    const [importer, user] = await Promise.all([importedBy ? tx.get(db.doc(`users/${importedBy}`)) : null, tx.get(userRef)]);
+    // Without a profile there is nowhere to keep a number. The app asks for the profile before it shows a card.
+    const needsNumber = user.exists && (user.data()?.memberNo ?? null) === null;
+    const memberNo: number | null = needsNumber ? ((await tx.get(counterRef)).data()?.next ?? 1) : null;
     tx.set(membershipRef, {
       uid,
       year,
       method: 'imported',
-      markedBy: null,
+      markedBy: importedBy,
+      markedByName: importer?.data()?.name ?? null,
       paidAt: FieldValue.serverTimestamp(),
+      voidedAt: null,
+      voidedBy: null,
     });
     tx.update(importRef, { claimedBy: uid });
+    if (memberNo !== null) {
+      tx.update(userRef, { memberNo });
+      tx.set(counterRef, { next: memberNo + 1, lastUid: uid });
+    }
     return { claimed: true };
   });
 });

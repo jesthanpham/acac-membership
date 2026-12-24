@@ -48,3 +48,11 @@ yarn-error.*
 firebase-debug.log
 functions/lib/
 functions/node_modules/
+
+# private notes
+docs/HANDOFF.md
+
+# browser tests
+test-results/
+playwright-report/
+firebase.e2e.json

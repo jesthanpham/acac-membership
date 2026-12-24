@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type Role = 'member' | 'exec';
+export type Role = 'member' | 'exec' | 'owner';
 export type PaymentMethod = 'cash' | 'etransfer' | 'imported';
 
 export interface UserDoc {            // users/{uid}
@@ -11,19 +11,38 @@ export interface UserDoc {            // users/{uid}
   photoPath: string | null;           // approved photo, shown on the card
   pendingPhotoPath: string | null;    // awaiting exec approval
   createdAt: Timestamp;
+  memberNo: number | null;            // given with the first payment, then never changed or reused; missing until then
+}
+export interface MemberCounterDoc {   // counters/members
+  next: number;                       // the next member number to give out; no doc yet means 1
+  lastUid: string;                    // who got the last one, so the rules can check the two writes together
+}
+/** A payment that was undone and then replaced by a new one. */
+export interface UndonePayment {
+  method: PaymentMethod;
+  markedBy: string | null;
+  markedByName: string | null;
+  paidAt: Timestamp;
+  voidedAt: Timestamp | null;
+  voidedBy: string | null;
 }
 export interface MembershipDoc {      // memberships/{year}_{uid}
   uid: string;
   year: string;                       // "2026-27"
   method: PaymentMethod;
-  markedBy: string | null;            // exec uid; null for imported
-  paidAt: Timestamp;
+  markedBy: string | null;            // exec uid; null for an imported one claimed before importedBy existed
+  markedByName?: string | null;       // the exec's name at the time; missing on old docs
+  paidAt: Timestamp;                  // for imported: when it was claimed, not when they paid
+  voidedAt?: Timestamp | null;        // set when an exec undid the payment; missing on old docs
+  voidedBy?: string | null;
+  previous?: UndonePayment[];         // undone payments this one replaced, oldest first; missing if none
 }
 export interface ImportedMemberDoc {  // importedMembers/{email}
   name: string;
   email: string;
   year: string;
   claimedBy: string | null;
+  importedBy?: string;                // exec uid; missing on old docs
 }
 export interface EventDoc {           // events/{eventId}
   name: string;

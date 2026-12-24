@@ -1,8 +1,9 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { browserLocalPersistence, connectAuthEmulator, getAuth, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import { connectStorageEmulator, getStorage } from 'firebase/storage';
+import { Platform } from 'react-native';
 
 const useEmulators = process.env.EXPO_PUBLIC_USE_EMULATORS === '1';
 const FUNCTIONS_REGION = 'northamerica-northeast2';
@@ -29,11 +30,16 @@ const config = useEmulators
 const isNew = getApps().length === 0;
 const app = isNew ? initializeApp(config) : getApp();
 
-export const auth = getAuth(app);
+// getAuth would also set up popup sign-in, which loads a Google script that our Content-Security-Policy blocks.
+// Sign-in is by email and password only, so that part is left out. A native build has no browser storage.
+export const auth = isNew
+  ? initializeAuth(app, Platform.OS === 'web' ? { persistence: [indexedDBLocalPersistence, browserLocalPersistence] } : undefined)
+  : getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
-// The SDK retries a failed upload for up to 10 minutes; at a booth that just looks frozen.
+// The SDK retries a failed upload for up to 10 minutes and a download for 2; at a booth that just looks frozen.
 storage.maxUploadRetryTime = 30_000;
+storage.maxOperationRetryTime = 30_000;
 export const functions = getFunctions(app, FUNCTIONS_REGION);
 
 if (useEmulators && isNew) {

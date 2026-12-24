@@ -1,106 +1,148 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { savePartner, setPartnerHidden, usePartnersState, type PartnerRow } from '@/data/partners';
-import { Button, Field } from '@/ui/form';
-import { Flag, ListRow, Notice, EmptyNote, ScreenHeader, ScrollPage, SectionTitle, useWide } from '@/ui/kit';
-import { space } from '@/ui/theme';
-import { goBack } from '@/ui/goBack';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { groupByCategory, setPartnerHidden, usePartnersState, type PartnerRow } from '@/data/partners';
+import { PartnerForm } from '@/exec/PartnerForm';
+import { saveErrorText } from '@/exec/saveError';
+import { useSaving } from '@/exec/useSaving';
+import { Button } from '@/ui/form';
+import { EmptyState, Flag, ListRow, LiveRegion, Notice, OfflineBanner, OfflineState, ScreenHeader, ScrollPage, SectionTitle, SkeletonRows, TwoColumn, useWide } from '@/ui/kit';
+import { color, hairline, radius, space, type, width } from '@/ui/theme';
 
-type Draft = { id?: string; name: string; discount: string; category: string; address: string; url: string; sortOrder: string };
-const EMPTY: Draft = { name: '', discount: '', category: '', address: '', url: '', sortOrder: '0' };
-
-export default function ExecPartners() {
+export default function ManagePartners() {
   const router = useRouter();
   const wide = useWide();
-  const { partners } = usePartnersState(true);
-  const [draft, setDraft] = useState<Draft>(EMPTY);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const set = (k: keyof Draft) => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
+  const { partners, loading, error, offline } = usePartnersState(true);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  /** Counts saved new partners, to give the add form a fresh start. */
+  const [added, setAdded] = useState(0);
+  const nextPosition = Math.max(0, ...partners.map((p) => Math.floor(p.sortOrder))) + 1;
 
-  const edit = (p: PartnerRow) => {
-    setError(null);
-    setDraft({
-      id: p.id, name: p.name, discount: p.discount, category: p.category,
-      address: p.address ?? '', url: p.url ?? '', sortOrder: String(p.sortOrder),
-    });
-  };
+  const addForm =
+    wide || adding ? (
+      <PartnerForm
+        key={added}
+        nextPosition={nextPosition}
+        onDone={(name) => {
+          setAdded((n) => n + 1);
+          setAdding(false);
+          setSaved(`Added ${name}.`);
+        }}
+        onCancel={wide ? undefined : () => setAdding(false)}
+      />
+    ) : null;
 
-  const save = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const n = Number(draft.sortOrder);
-      await savePartner({
-        id: draft.id, name: draft.name, discount: draft.discount, category: draft.category,
-        address: draft.address, url: draft.url, sortOrder: Number.isFinite(n) ? n : 0,
-      });
-      setDraft(EMPTY);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save the partner.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const form = (
-    <View style={[styles.form, wide && styles.formWide]}>
-      <SectionTitle>{draft.id ? 'Edit partner' : 'Add partner'}</SectionTitle>
-      <Field value={draft.name} onChangeText={set('name')} placeholder="Name" />
-      <Field value={draft.discount} onChangeText={set('discount')} placeholder="Discount" />
-      <Field value={draft.category} onChangeText={set('category')} placeholder="Category" />
-      <Field value={draft.address} onChangeText={set('address')} placeholder="Address (optional)" />
-      <Field value={draft.url} onChangeText={set('url')} placeholder="Website (optional)" autoCapitalize="none" autoCorrect={false} />
-      <Field value={draft.sortOrder} onChangeText={set('sortOrder')} placeholder="Sort order" keyboardType="numeric" />
-      {error ? <Notice tone="error">{error}</Notice> : null}
-      <Button label="Save" disabled={saving} onPress={save} />
-      {draft.id ? <Button secondary label="Cancel" onPress={() => { setDraft(EMPTY); setError(null); }} /> : null}
-    </View>
-  );
-  const list = (
-    <View style={styles.list}>
-      <SectionTitle>All partners</SectionTitle>
-      {partners.length === 0 ? <EmptyNote>No partners yet.</EmptyNote> : null}
-      {partners.map((p) => (
-        <ListRow
-          key={p.id}
-          title={p.name}
-          meta={
-            <>
-              {p.category} · {p.discount}
-              {p.hidden ? ' · ' : ''}
-              {p.hidden ? <Flag>Hidden</Flag> : null}
-            </>
-          }
-          onPress={() => edit(p)}
-          trailing={
-            <Button
-              secondary
-              compact
-              label={`${p.hidden ? 'Show' : 'Hide'} ${p.name}`}
-              onPress={() => void setPartnerHidden(p.id, !p.hidden).catch(() => setError('Could not update the partner.'))}
-            />
-          }
-        />
+  const list = partners.length ? (
+    <View>
+      {groupByCategory(partners).map((g) => (
+        <View key={g.category}>
+          <SectionTitle>{g.category}</SectionTitle>
+          {g.partners.map((p) =>
+            editing === p.id ? (
+              // The form takes the row's place, so it opens right where the exec tapped.
+              <View key={p.id} style={styles.inline}>
+                <PartnerForm
+                  partner={p}
+                  onDone={(name) => {
+                    setEditing(null);
+                    setSaved(`Saved ${name}.`);
+                  }}
+                  onCancel={() => setEditing(null)}
+                />
+              </View>
+            ) : (
+              <Row
+                key={p.id}
+                partner={p}
+                onEdit={() => {
+                  setSaved(null);
+                  setAdding(false);
+                  setEditing(p.id);
+                }}
+              />
+            ),
+          )}
+        </View>
       ))}
     </View>
+  ) : error ? (
+    <EmptyState icon="offline" title="Couldn't load partners" hint="Check your connection. The list shows up as soon as you're back online." />
+  ) : offline ? (
+    <OfflineState />
+  ) : loading ? (
+    <SkeletonRows avatar={false} label="Loading partners" />
+  ) : (
+    <EmptyState icon="card" title="No partners yet" hint="Add the first one and members see it on their Partners page." />
   );
+
+  const main = (
+    <>
+      {partners.length && (error || offline) ? <OfflineBanner /> : null}
+      {list}
+    </>
+  );
+
   return (
-    <ScrollPage max={wide ? 1040 : 640} gap={space.md}>
-      <ScreenHeader title="Partners" back={{ label: 'Back to members', onPress: () => goBack(router) }} />
-      <View style={[styles.cols, wide && styles.colsWide]}>
-        {form}
-        {list}
-      </View>
+    <ScrollPage max={wide ? width.wide : width.list}>
+      <ScreenHeader
+        title="Manage partners"
+        back={{ label: 'Back to More', onPress: () => router.dismissTo('/more') }}
+        right={
+          wide || adding ? null : (
+            <Button
+              label="Add partner"
+              compact
+              onPress={() => {
+                setSaved(null);
+                setEditing(null);
+                setAdding(true);
+              }}
+            />
+          )
+        }
+      />
+      <LiveRegion>{saved ? <Notice tone="success">{saved}</Notice> : null}</LiveRegion>
+      {addForm ? <TwoColumn sideWidth={340} side={addForm} main={main} /> : main}
     </ScrollPage>
   );
 }
 
+function Row({ partner: p, onEdit }: { partner: PartnerRow; onEdit: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const { busy, run } = useSaving();
+  const verb = p.hidden ? 'Show' : 'Hide';
+
+  const toggle = () =>
+    run('hide', async () => {
+      setError(null);
+      try {
+        await setPartnerHidden(p.id, !p.hidden);
+      } catch (e) {
+        setError(saveErrorText(e, `Couldn't ${verb.toLowerCase()} it.`, true));
+      }
+    });
+
+  return (
+    <ListRow
+      title={p.name}
+      meta={p.discount}
+      accessibilityLabel={`Edit ${p.name}`}
+      onPress={onEdit}
+      trailing={<Button label={verb} accessibilityLabel={`${verb} ${p.name}`} variant="secondary" compact busy={busy !== null} onPress={() => void toggle()} />}
+    >
+      {p.hidden ? <Flag>Hidden from members</Flag> : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+    </ListRow>
+  );
+}
+
 const styles = StyleSheet.create({
-  cols: { gap: space.lg },
-  colsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 56 },
-  form: { gap: space.md },
-  formWide: { width: 340 },
-  list: { flex: 1, width: '100%' },
+  inline: { backgroundColor: color.surface, borderWidth: hairline, borderColor: color.line, borderRadius: radius.md, padding: space.lg, paddingTop: space.xs, marginVertical: space.sm },
+  error: { ...type.smallStrong, color: color.error },
 });

@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { color } from '../theme';
-import { Field } from '../form';
+import { Button, Field } from '../form';
 
 const luminance = (hex: string) => {
   const lum = (c: number) => {
@@ -47,17 +47,83 @@ test('the theme text colours keep AA contrast on the grounds they are used on', 
     [color.muted, color.paper],
     [color.muted, color.surface],
     [color.onDark, color.forest],
-    [color.forest, color.mint],
     [color.onDark, color.brand],
-    [color.warn, color.warnBg],
-    [color.bad, color.badBg],
-    [color.forest, color.goodBg],
-    [color.onDark, color.member],
+    [color.warning, color.warningBg],
+    [color.error, color.errorBg],
+    [color.forest, color.successBg],
+    [color.onDark, color.success],
     [color.onDark, color.duplicate],
-    [color.onAmber, color.notMember],
-    [color.onDark, color.bad],
-    [color.onDark, color.grey],
-    [color.onSeal, color.seal],
+    [color.onAmber, color.warningField],
+    [color.onDark, color.error],
+    [color.onDark, color.neutral],
+    [color.disabledText, color.disabledBg],
+    [color.error, color.surface],
+    [color.error, color.paper],
+    [color.successText, color.successBg],
+    [color.neutral, color.sunken],
+    [color.muted, color.sunken],
+    [color.ink, color.hover],
+    [color.ink, color.photo],
+    [color.ink, color.page],
+    [color.muted, color.page],
+    [color.success, color.surface], // status words in a list
+    [color.success, color.hover],
+    [color.warning, color.surface],
+    [color.warning, color.hover],
+    [color.muted, color.hover],
+    [color.forest, color.hover],
   ];
-  for (const [fg, bg] of pairs) expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  for (const [fg, bg] of pairs) expect([fg, bg, contrast(fg, bg) >= 4.5]).toEqual([fg, bg, true]);
+});
+
+test('input and button borders are at least 3:1 on every ground they sit on', () => {
+  for (const bg of [color.paper, color.surface]) expect(contrast(color.lineStrong, bg)).toBeGreaterThanOrEqual(3);
+});
+
+test('the door colours differ in lightness, not only hue', () => {
+  const fields = [color.warningField, color.success, color.error, color.duplicate];
+  for (let i = 1; i < fields.length; i++) expect(contrast(fields[i - 1], fields[i])).toBeGreaterThanOrEqual(1.2);
+  expect(contrast(color.success, color.duplicate)).toBeGreaterThanOrEqual(2);
+  expect(contrast(color.error, color.duplicate)).toBeGreaterThanOrEqual(2);
+});
+
+test('a Field shows its error in place of the hint', async () => {
+  const view = await render(<Field placeholder="Email" hint="Use your school email" />);
+  expect(screen.getByText('Use your school email')).toBeTruthy();
+  await view.rerender(<Field placeholder="Email" hint="Use your school email" error="Enter an email." />);
+  expect(screen.getByText('Enter an email.')).toBeTruthy();
+  expect(screen.queryByText('Use your school email')).toBeNull();
+});
+
+test('a hidden label still names the field', async () => {
+  await render(<Field label="Search" hideLabel placeholder="Name or email" />);
+  expect(screen.getByLabelText('Search')).toBeTruthy();
+  expect(screen.queryByText('Search', { includeHiddenElements: true })).toBeNull();
+});
+
+test('a busy Button ignores presses and is announced as busy; a plain one works', async () => {
+  const onPress = jest.fn();
+  const view = await render(<Button label="Save" onPress={onPress} busy />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(onPress).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeBusy();
+  await view.rerender(<Button label="Save" onPress={onPress} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+test('a field is named by its label, not by its example text', async () => {
+  await render(<Field label="Discount" placeholder="10% off" />);
+  expect(screen.getByLabelText('Discount').props.placeholder).toBe('10% off');
+  expect(screen.queryByLabelText('10% off')).toBeNull();
+});
+
+test('the place where an error appears is there before the error', async () => {
+  const live = () => screen.container.queryAll((el) => el.props.accessibilityLiveRegion === 'polite');
+  const view = await render(<Field label="Name" />);
+  const [region] = live();
+  expect(region).toBeTruthy();
+  await view.rerender(<Field label="Name" error="Enter the name." />);
+  expect(live()[0]).toBe(region);
+  expect(within(region).getByText('Enter the name.')).toBeTruthy();
 });

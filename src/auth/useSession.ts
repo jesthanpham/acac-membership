@@ -20,6 +20,11 @@ export const signOutNow = () => {
   return signOut(auth);
 };
 
+let retryNow = () => {};
+
+/** Read the profile again now instead of waiting for the next automatic try. Only does something after an error. */
+export const retrySession = () => retryNow();
+
 const SessionContext = createContext<Session | null>(null);
 
 /**
@@ -40,6 +45,8 @@ export function useSession(): Session {
 
 function useSessionSubscription(): Session {
   const [session, setSession] = useState<Session>({ status: 'loading', user: null, uid: null });
+  // The profile is only on this device so far: Firestore shows our own write before the server has taken it.
+  const [unsaved, setUnsaved] = useState(false);
   const signingUp = useSyncExternalStore(subscribeSigningUp, isSigningUp);
 
   useEffect(() => {
@@ -65,6 +72,7 @@ function useSessionSubscription(): Session {
           if (snap.exists()) {
             if (graceTimer) clearTimeout(graceTimer);
             graceTimer = null;
+            setUnsaved(snap.metadata.hasPendingWrites);
             setSession({ status: 'signed-in', user: snap.data() as UserDoc, uid });
           } else if (snap.metadata.fromCache) {
             // Missing only from the local cache (slow or offline): keep waiting.
@@ -84,7 +92,17 @@ function useSessionSubscription(): Session {
           setSession({ status: 'error', user: null, uid });
           const delay = Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_MAX_MS);
           attempt++;
-          retryTimer = setTimeout(() => watch(uid), delay);
+          const again = () => {
+            if (retryTimer) clearTimeout(retryTimer);
+            retryTimer = null;
+            watch(uid);
+          };
+          retryTimer = setTimeout(again, delay);
+          retryNow = () => {
+            if (!retryTimer) return;
+            attempt = 0;
+            again();
+          };
         },
       );
     };
@@ -106,9 +124,8 @@ function useSessionSubscription(): Session {
     };
   }, []);
 
-  // Mid sign-up the profile doesn't exist yet by design.
-  return useMemo(
-    () => (signingUp && session.status === 'needs-profile' ? { ...session, status: 'loading' } : session),
-    [session, signingUp],
-  );
+  // Mid sign-up the profile doesn't exist yet by design. One the server hasn't confirmed doesn't count either:
+  // createAccount may still give up on it and remove the account, and the member would be thrown off their card.
+  const waiting = signingUp && (session.status === 'needs-profile' || (session.status === 'signed-in' && unsaved));
+  return useMemo(() => (waiting ? { ...session, status: 'loading', user: null } : session), [session, waiting]);
 }

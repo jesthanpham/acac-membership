@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { launchCameraAsync } from 'expo-image-picker';
+import { sendEmailVerification } from 'firebase/auth';
+import { setDoc } from 'firebase/firestore';
 import { signOutNow } from '@/auth/useSession';
 import { uploadPhoto } from '@/data/photos';
 import * as timeout from '@/domain/timeout';
@@ -7,7 +9,7 @@ import FinishSetup from '../../../app/(setup)/finish-setup';
 
 jest.mock('expo-image-picker', () => ({
   launchCameraAsync: jest.fn(),
-  requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  launchImageLibraryAsync: jest.fn(),
   CameraType: { front: 'front' },
 }));
 jest.mock('@/domain/timeout', () => {
@@ -42,9 +44,9 @@ test('Finish setting up shows the no-connection message when the save times out,
   (uploadPhoto as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
   await render(<FinishSetup />);
   await fill();
-  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
-  expect(await screen.findByText('No connection. Move closer to the Wi-Fi and try again.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+  expect(await screen.findByText('Saving took too long. Check your connection and try again.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Finish' })).toBeEnabled();
   expect(timeout.withTimeout).toHaveBeenCalledWith(expect.any(Promise), 30_000, expect.any(Function));
 });
 
@@ -57,4 +59,28 @@ test('Sign out goes through signOutNow (which clears the saved card)', async () 
   await render(<FinishSetup />);
   await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
   expect(signOutNow).toHaveBeenCalled();
+});
+
+test('asks for a name, then saves without a photo', async () => {
+  (setDoc as jest.Mock).mockClear();
+  await render(<FinishSetup />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+  expect(await screen.findByText('Enter your full name.')).toBeTruthy();
+  expect(setDoc).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByPlaceholderText('Full name'), 'Ada');
+  await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+  await waitFor(() => expect(setDoc).toHaveBeenCalledWith({ path: 'users/u1' }, expect.objectContaining({ name: 'Ada', pendingPhotoPath: null })));
+});
+
+test('sends the verification email, which an interrupted sign-up never did', async () => {
+  (sendEmailVerification as jest.Mock).mockClear();
+  (sendEmailVerification as jest.Mock).mockRejectedValueOnce(new Error('mail'));
+  (setDoc as jest.Mock).mockClear();
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await render(<FinishSetup />);
+  await fireEvent.changeText(screen.getByPlaceholderText('Full name'), 'Ada');
+  await fireEvent.press(screen.getByRole('button', { name: 'Finish' }));
+  await waitFor(() => expect(sendEmailVerification).toHaveBeenCalledWith(expect.objectContaining({ uid: 'u1' })));
+  // A failed email must not look like a failed save.
+  expect(screen.queryByRole('alert')).toBeNull();
 });

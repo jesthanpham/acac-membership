@@ -1,47 +1,57 @@
 # ACAC Membership App: What Data Is Stored
 
-Facts about the code as it is now, for the project owner and execs. It is not a privacy notice and makes no legal
-claims. Open questions are at the end, under "To decide before launch".
+What the code does today, for me and the execs. It isn't a privacy notice and makes no legal claims. Things I still
+have to decide are at the end.
 
-Nothing in the app deletes anything on a schedule. Where a row says "until deleted by hand", it means exactly that.
+Nothing is deleted on a schedule. "By hand" below means someone has to do it.
+
+"Exec" means exec or owner. An owner can do everything an exec can, plus the deletes marked owner only. "The rules" are
+[`firestore.rules`](../firestore.rules) and [`storage.rules`](../storage.rules), which check every request.
 
 ## Stores
 
-| Store | Personal data | Who can read it | How long it is kept today |
+| Store | Personal data | Who can read it | Who can delete it |
 |---|---|---|---|
-| Firebase Authentication | Email, password (stored as a hash by Google), user id (uid), sign-in times | The owner in the Firebase console. Not readable through the app or the rules. | Until deleted by hand |
-| Firestore `users/{uid}` | Name, `searchName` (the name lowercased), email, role, paths of the approved and pending photo, created time | The member, and every exec (`firestore.rules` line 49) | Until deleted by hand |
-| Cloud Storage `photos/{uid}/{time}.jpg` | The selfie (480 x 480 JPEG). One new file per photo submitted. Files are never overwritten or removed by the app. | The member, and every exec (`storage.rules` lines 5 to 7) | Until deleted by hand |
-| Firestore `memberships/{year}_{uid}` | uid, year, payment method, uid of the exec who recorded it, time. No name or email. | The member for their own, and every exec (`firestore.rules` line 79) | Until deleted by hand |
-| Firestore `importedMembers/{email}` | Name and email of everyone on the paid list, including people who never sign up. The uid that claimed it. After a renewal, last year's name and claimant under `previousYears`. | Execs only (`firestore.rules` line 95) | Until deleted by hand |
-| Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name taken at scan time, scan time, uid of the scanning exec. This is an attendance record. | Execs only (`firestore.rules` lines 100 to 101) | Until deleted by hand |
-| Firestore `events/{id}` | Event name, date, uid of the exec who created it, count of non-members (a number, no names) | Execs only (`firestore.rules` line 99) | Until deleted by hand |
-| Firestore `partners/{id}` | None (business names and discounts) | Signed-in members for visible ones, execs for all | Until deleted by hand |
-| Cloud Functions | The two functions read the caller's uid and verified email from the sign-in token. They write no logs of their own (`functions/src/index.ts` has no logging calls). Google keeps its own request logs for the project. | The owner in the Google Cloud console | Google's log settings, not checked for this project |
-| Emails | Firebase sends the verification and password-reset emails from Google's service. The app keeps no copy. | Google, and the recipient | Not controlled by the app |
+| Firebase Authentication | Email, password (stored as a hash by Google), user id (uid), sign-in times | Me, in the Firebase console | By hand, in the console or with the script below. A failed sign-up removes its own new account. |
+| Firestore `users/{uid}` | Name, `searchName` (the name in lowercase), email, role, paths of the approved and waiting photo, created time, and a member number (`memberNo`) given at the first payment and never reused | The member, and execs | By hand. The rules let nobody delete it. |
+| Cloud Storage `photos/{uid}/{time}.jpg` | The selfie, a 480 x 480 JPEG. One new file per photo sent. | The member, and execs | Execs. Rejecting a photo deletes it. Members can't, not even their own. |
+| Firestore `memberships/{year}_{uid}` | uid, year, payment method, time, uid and name of the exec who recorded it, and if it was undone, when and by whom (uid) | The member for their own, and execs | By hand. The rules let nobody delete it. |
+| Firestore `importedMembers/{email}` | Name and email of everyone on the paid list, including people who never sign up. The uid that claimed it, the exec who imported or matched it (`importedBy`), and earlier years' name and claimant (`previousYears`). | Execs | Owner only |
+| Firestore `counters/members` | The next member number and the uid of the last person numbered | Execs | Nobody |
+| Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name, scan time, uid of the exec who scanned. This is an attendance record. | Execs | Owner only. Deleting an event in the app deletes its check-ins. |
+| Firestore `events/{id}` | Event name, date, uid of the exec who made it, number of non-members (no names) | Execs | Owner only |
+| Firestore `partners/{id}` | None (business names and discounts) | Members for visible ones, execs for all | Execs. The app only hides them. |
 
-Other places a uid appears, without a name: `memberships.markedBy`, `events.createdBy`, `checkins.scannedBy`, and
-`importedMembers.claimedBy`. The member's QR code is the text `acac:m:` plus the uid (`src/domain/qr.ts`).
+Two more places hold data I don't control. Google keeps request logs for the project (the two Cloud Functions write none
+of their own). Firebase sends the verification and password emails, and the app keeps no copy.
 
-A photo download link made with `getDownloadURL` (`src/data/photos.ts`) contains an access token. Whoever holds
-that link can fetch that one file without signing in, until the file is deleted or the token is revoked in the
-console. The rules above do not apply to such a link.
+The member's QR code is the text `acac:m:` plus their uid.
 
-## Who can delete (as the rules are written)
+The app reads photos under the rules, signed in. It doesn't make download links, which would work for anyone who has
+them.
 
-- `users`: nobody from the app. There is no delete rule. Members and execs can only edit fields (`firestore.rules` lines 61 to 75).
-- `memberships`: nobody from the app. Execs can create; there is no update or delete rule.
-- `importedMembers`, `events`, `events/*/checkins` and `partners`: every exec, because the rule is `allow write`, which includes delete. The app has no screen that does this, but an exec calling Firebase directly could.
-- Storage photos: nobody from the app. The rule allows `create` only.
-- Authentication users: the owner, in the console or with the Admin SDK. A failed sign-up removes its own new Auth user from the app (`createAccount` in `src/data/users.ts`).
+## Who can write
 
-Deleting a member is therefore done by the owner with the Admin SDK, which skips the rules.
+The rules check the shape of every write, not only who sends it.
+
+- `users`: people create their own as a member with no approved photo. They can change their waiting photo, and their
+  name until a photo is approved or a payment is recorded. Execs can approve, reject or clear someone else's photo, fix a name, and make a member
+  an exec. They can't pick a photo themselves. Only an owner can turn an exec back into a member. Nobody can change
+  their own role or make an owner.
+- `memberships`: execs only, under their own uid and the server's time, for a year that starts this calendar year or
+  last. A payment can't be edited, only undone (`voidedAt`, `voidedBy`). An undone one can be replaced by a new payment
+  on the same record, which keeps the undone one in a `previous` list so the export still shows it. The `claimImportedMembership` function also writes here, for
+  people on the paid list.
+- `importedMembers`: execs, and every write records who made it in `importedBy`. An entry can't go straight from one
+  member to another.
+- `events`: execs. Check-ins are written once by the exec who scanned and never edited.
+- `partners`: execs. Links must be web addresses.
+- Photos: members add JPEGs under 2 MB to their own folder. Nobody can overwrite a file.
 
 ## Deleting a member
 
-`scripts/delete-member.mjs` (run by hand by someone with Owner access; it is not deployed, not part of the app and
-not part of the Cloud Functions). It is a dry run unless `--delete` is given, and `--delete` asks you to type the
-member's uid.
+I run `scripts/delete-member.mjs` by hand. It isn't deployed or part of the app. It uses the Admin SDK (Google's server
+tools), which skips the rules, so it needs Owner access to the Google project.
 
 ```
 # see what it would do (changes nothing)
@@ -50,71 +60,70 @@ node scripts/delete-member.mjs someone@example.com --project <project id>
 node scripts/delete-member.mjs someone@example.com --project <project id> --delete
 ```
 
-- Needs Node 22 and `npm --prefix functions ci` first (it uses `firebase-admin` from `functions/`).
-- Takes a uid or an email, and always needs `--project`. Rehearse on the emulators with `--project demo-acac` first.
-- Real projects use `gcloud auth application-default login` credentials. It does not read `.firebaserc` or use `firebase login`.
-- An email that matches more than one account is refused, and nothing is changed.
-- An exec is refused unless `--allow-exec` is added.
-- Order: disable sign-in and revoke sessions; photo files; check-in name copies; the member's `importedMembers` entry; `users/{uid}`; memberships (only with `--delete-memberships`); the Auth user last. Every step skips what is already gone, so a run that stopped half way is finished by running the same command again. It looks again at the end and says whether anything is left.
+- Needs Node 22, `npm --prefix functions ci`, and `gcloud auth application-default login` for the real project.
+- Takes an email or a uid. An email that matches two accounts is refused. `--delete` asks you to type the uid.
+- An exec or owner is refused unless you add `--allow-exec`.
+- If it stops half way, run the same command again. At the end it checks that everything is gone.
 
-What it deletes:
+It deletes:
 
-- The Auth user.
-- `users/{uid}`.
-- Every file under `photos/{uid}/`, including old and unreferenced ones.
-- Every `events/*/checkins` record for that uid (the name copy). The event's attendance list then has one fewer name.
-- The `importedMembers` entry whose email is the member's (their Auth or `users` email), with its `previousYears`.
+- The sign-in account and `users/{uid}`.
+- Every file under `photos/{uid}/`, old ones included.
+- Their check-ins, so those events list one fewer name.
+- The paid-list entry with their email, unless another account claimed it, or this account never confirmed that email
+  and never claimed the entry. Anyone can sign up with someone else's email, so that entry is kept and listed for you to
+  check.
 
-What it keeps, and says so in its output:
+It keeps, and lists where it can:
 
-- Payment records in `memberships`, unless `--delete-memberships` is given. These hold a uid, not a name.
-- `importedMembers` entries that point at the member's uid under a different email (an exec linked them by hand), or that name them in `previousYears`. These are listed for the owner to check, because the entry may belong to someone else.
-- uids in `markedBy`, `createdBy` and `scannedBy` on other records.
-- A photo path in `users/{uid}` that points outside `photos/{uid}/` (the rules do not allow this).
+- Payments in `memberships`, unless you add `--delete-memberships`. They hold the member's uid, not their name. The export
+  shows them as `(no user record)`.
+- Paid-list entries under a different email that were matched to them, now or in an earlier year.
+- Their uid on things they did as an exec (`markedBy`, `voidedBy`, `importedBy`). The script clears their **name**
+  from payments they recorded (`markedByName`) and prints how many it cleared.
 
-What it cannot reach: backups and Google's logs, link tokens already handed out (deleted files stop working), and
-copies on devices (below).
+It can't reach backups, Google's logs, or copies on phones. A sign-in token already on a phone can keep working for up to
+an hour, so run the script again by uid an hour later to catch anything written in that time.
 
-After deletion, "Export payments" shows a kept payment as `(no user record)`. An imported member who is deleted and
-later signs up again is not activated until an exec imports the list again.
+Someone from the paid list who is deleted and joins again isn't activated until an exec imports them again.
 
-## Orphaned photos
+## Leftover photos
 
-The app uploads the selfie before it writes `users/{uid}` (`writeProfile` in `src/data/users.ts`), so a sign-up that
-fails after the upload leaves a file with no record. Submitting a new photo, and approving one, also leave the
-earlier file behind. Nothing removes these.
+Rejecting a photo deletes it. These leave a file behind: a sign-up that fails after the upload, sending another photo
+before the first is reviewed, and approving a new photo over an old one.
 
-`scripts/orphan-photos.mjs` lists every file under `photos/` that no `users` record names as `photoPath` or
-`pendingPhotoPath`. It is a dry run unless `--delete` is given, then asks you to type the number of files.
+`scripts/orphan-photos.mjs` lists photo files that no `users` record points at:
 
 ```
 node scripts/orphan-photos.mjs --project <project id>
 node scripts/orphan-photos.mjs --project <project id> --delete
 ```
 
-- Files younger than `--min-age-hours` (24 by default) are skipped, so a sign-up in progress is never hit.
-- Paths that are not `photos/{uid}/{file}` are listed and never deleted.
-- Just before each delete it reads the owner's record again and leaves the file if it has become referenced.
+It skips files newer than 24 hours (`--min-age-hours`), so a sign-up in progress is safe.
 
-## Copies on devices
+## Copies on phones
 
-- Card snapshot. `localStorage` key `acac.card.v1` on the member's phone (`src/card/cardSnapshot.ts`): name, status, year, QR text (with the uid), clock offset, whether they are an exec, and the approved photo itself as a data URL. It is what lets the card open offline. It is removed when the member signs out in the app (`signOutNow`). If their account is deleted from the server while they are signed in, nothing removes it until they sign out or clear the site's data. Not tested.
-- Sign-in session. The Firebase Auth SDK keeps its session in the browser by default; the app does not change that. The delete script disables the account and revokes its refresh tokens first, then deletes it. Revoking stops new tokens, but a sign-in token already issued is not checked against the account by the security rules and can stay usable for up to an hour (Firebase's documented token lifetime). In that hour a person who was just deleted could still write their own `users/{uid}` record or a photo. Running the delete script again an hour later (by uid) removes anything written in that time.
-- Firestore offline cache. `src/firebase.ts` uses `getFirestore` with its defaults, which on the web is a memory cache only. Nothing is written to the device by it.
-- Service worker. `workbox-config.js` precaches the app's own files only. It says Firebase traffic is not cached.
-- Other. `acac.a2hs.dismissedAt` holds a time, no personal data. An exec's phone also holds whatever they save: the exported payments CSV (names, emails, payment methods) and the CSV they import. The browser's own HTTP cache for photos was not checked.
+- **Card copy** (`localStorage`, key `acac.card.v1`): name, member number, status, year, QR text, clock offset, whether they are
+  an exec, when it was last checked, and the approved photo with its path. It lets the card open offline. After 7 days without a check the card
+  says Out of date, but the copy stays until they sign out in the app or clear the site's data.
+- **Sign-in session**: kept in the browser by Firebase until they sign out.
+- **App files**: the service worker saves the app's own files, no member data.
+- **Small settings**: when the install hint was dismissed, whether the scanner is muted, and the time of the last
+  automatic reload.
+- **Exec phones and laptops**: the payments CSV they export (names, emails, methods) and the list they import.
 
-## To decide before launch
+## Open decisions
 
-1. Keep payment records after a member is deleted? The script keeps them unless told otherwise. Does the treasurer need them for their books, and for how long?
-2. When does a member's data get deleted without being asked (for example, a year or two after they stop renewing)? Today: never, unless someone runs the script.
-3. People on the imported list who never sign up: their name and email stay in `importedMembers`. Keep for how long?
-4. Entries linked to a member under a different email, and `previousYears` mentions: delete with the member, or keep?
-5. Check-in records: delete the name copy (what the script does), or keep attendance counts with the name removed?
-6. Who may ask for a deletion, how the club checks it is really that person, and who runs the script. Only an Owner with Google Cloud access can (see step 14 of `docs/LAUNCH.md` for when Jesthan leaves).
-7. How often to run `orphan-photos.mjs`, and who. Or change the app to clean up after itself, which this doc does not do.
-8. Backups and recovery: this repo configures none. In the console of the real project, check whether Firestore point-in-time recovery or scheduled backups are on, and the Storage bucket's soft-delete or versioning setting. Deleted data may still be recoverable there for a while.
-9. Execs can delete `importedMembers`, events, check-ins and partners directly (`allow write`). Is that wanted, or should the rules be narrowed to create and update? (This change was not made; the rules are untouched.)
-10. A deleted member's phone keeps its card snapshot until they sign out. Acceptable, or should the app clear it when it finds the account is gone?
-11. Execs hold the full list of members' names, emails and photos on their own phones and exports. Is there a rule about what they may do with it?
-12. A Google log retention setting for the real project, and who can see the logs.
+1. How long do I keep the data of someone who stops renewing? Today it stays until I delete it.
+2. How long do payment records stay after a member is deleted? I need to ask the treasurer.
+3. How long do I keep people on the paid list who never sign up?
+4. How long is attendance kept, and should old events keep a count but drop the names?
+5. Sign-up now has a two-line notice above the Join button (what is stored, who sees it, how to get it deleted). The
+   wording is my draft: do the execs agree with it, and does the club need more than that?
+6. Who can ask for a deletion, how do we check it's really them, and who runs the script after I leave?
+7. When a member is deleted, what happens to paid-list entries matched to them under another email?
+8. Who runs `orphan-photos.mjs`, and how often?
+9. Are Firestore backups or Storage soft-delete on in the real project, and how long do Google's logs last? This repo sets
+   up neither, so I have to look in the console. Deleted data could still be recoverable there.
+10. If an account is deleted, should the app clear the card copy on that phone? Today it doesn't.
+11. What may execs do with exported lists on their own devices?

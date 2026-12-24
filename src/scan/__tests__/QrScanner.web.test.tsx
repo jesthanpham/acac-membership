@@ -1,12 +1,16 @@
 import { act, create } from 'react-test-renderer';
-import { QrScanner } from '../QrScanner.web';
+import { recoverFromChunkError } from '@/pwa/chunkRecovery';
+import { HIDDEN_STOP_MS, QrScanner } from '../QrScanner.web';
 
 let mockStart: () => Promise<void> = async () => {};
-const mockInstances: { pause: jest.Mock; stop: jest.Mock; destroy: jest.Mock; start: jest.Mock }[] = [];
+type Instance = { pause: jest.Mock; stop: jest.Mock; destroy: jest.Mock; start: jest.Mock; read: (text: string) => void };
+const mockInstances: Instance[] = [];
+jest.mock('@/pwa/chunkRecovery', () => ({ recoverFromChunkError: jest.fn(() => false) }));
 jest.mock('qr-scanner', () => ({
   __esModule: true,
-  default: jest.fn().mockImplementation(() => {
+  default: jest.fn().mockImplementation((_video: unknown, onDecode: (r: { data: string }) => void) => {
     const inst = {
+      read: (data: string) => onDecode({ data }),
       pause: jest.fn(async () => true),
       stop: jest.fn(),
       destroy: jest.fn(),
@@ -33,13 +37,35 @@ const renderScanner = async (onError: jest.Mock) => {
   return tree;
 };
 
+/** Enough of a page to hide and show it. */
+let page: { hidden: boolean; listeners: Set<() => void> };
+const realDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+const setHidden = async (hidden: boolean) => {
+  page.hidden = hidden;
+  await act(async () => page.listeners.forEach((fn) => fn()));
+};
+
 beforeEach(() => {
+  const listeners = new Set<() => void>();
+  page = { hidden: false, listeners };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: Object.assign(page, {
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    }),
+  });
   mockInstances.length = 0;
   mockStart = async () => {};
   setNavigator({});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  if (realDocument) Object.defineProperty(globalThis, 'document', realDocument);
+  else delete (globalThis as { document?: unknown }).document;
+  jest.restoreAllMocks();
+});
 
 test('unmount stops the stream immediately and destroys the scanner', async () => {
   let tree!: ReturnType<typeof create>;
@@ -103,6 +129,14 @@ describe('when the camera does not start', () => {
     expect(onError).toHaveBeenCalledWith('camera');
   });
 
+  test('a missing code file reloads the app instead of blaming the camera', async () => {
+    mockStart = libraryFailure;
+    (recoverFromChunkError as jest.Mock).mockReturnValueOnce(true);
+    const onError = jest.fn();
+    await renderScanner(onError);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   test('a play() cut short by a pause is not an error', async () => {
     mockStart = () => Promise.reject(named('AbortError'));
     const onError = jest.fn();
@@ -118,5 +152,68 @@ describe('when the camera does not start', () => {
     await act(async () => tree.unmount());
     await act(async () => fail('Camera not found.'));
     expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('hiding the page', () => {
+  const renderLive = async (onError = jest.fn()) => {
+    const video = { paused: false, play: jest.fn(async () => {}), srcObject: { getVideoTracks: () => [{ readyState: 'live' }] } };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<QrScanner onScan={() => {}} onError={onError} />, { createNodeMock: () => video });
+    });
+    return { video, tree, inst: mockInstances[0] };
+  };
+  const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+  beforeEach(() => jest.useFakeTimers());
+
+  test('for a moment keeps the camera, and plays the video again if the browser stopped it', async () => {
+    const { inst, video } = await renderLive();
+    await setHidden(true);
+    await wait(HIDDEN_STOP_MS - 1000);
+    video.paused = true;
+    await setHidden(false);
+    await wait(HIDDEN_STOP_MS);
+    expect(inst.pause).not.toHaveBeenCalled();
+    expect(inst.start).toHaveBeenCalledTimes(1);
+    expect(video.play).toHaveBeenCalledTimes(1);
+  });
+
+  test('for longer turns the camera off, and on again on return', async () => {
+    const { inst } = await renderLive();
+    await setHidden(true);
+    await wait(HIDDEN_STOP_MS + 100);
+    expect(inst.pause).toHaveBeenCalledWith(true);
+    expect(inst.start).toHaveBeenCalledTimes(1);
+    await setHidden(false);
+    expect(inst.start).toHaveBeenCalledTimes(2);
+  });
+
+  test('restarts at once when the phone took the camera away', async () => {
+    const { inst, video } = await renderLive();
+    await setHidden(true);
+    video.srcObject = { getVideoTracks: () => [{ readyState: 'ended' }] };
+    await setHidden(false);
+    expect(inst.start).toHaveBeenCalledTimes(2);
+  });
+
+  test('a camera that does not come back is reported', async () => {
+    const onError = jest.fn();
+    await renderLive(onError);
+    await setHidden(true);
+    await wait(HIDDEN_STOP_MS + 100);
+    mockStart = libraryFailure;
+    await setHidden(false);
+    expect(onError).toHaveBeenCalledWith('camera');
+  });
+
+  test('nothing restarts after unmount', async () => {
+    const { inst, tree } = await renderLive();
+    await setHidden(true);
+    await act(async () => tree.unmount());
+    await setHidden(false);
+    expect(inst.start).toHaveBeenCalledTimes(1);
+    expect(page.listeners.size).toBe(0);
   });
 });

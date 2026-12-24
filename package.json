@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "^1.66.1",
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.20.7",
@@ -51,6 +52,8 @@
     "build:web": "expo export --platform web && node scripts/inject-head.mjs && workbox generateSW workbox-config.js",
     "test": "jest",
     "test:rules": "npm --prefix functions run build && firebase emulators:exec --only firestore,storage,functions,auth \"jest -c jest.rules.config.js --runInBand\"",
+    "test:e2e": "node e2e/run.mjs phone",
+    "screenshots": "node e2e/run.mjs screenshots",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "emulators": "firebase emulators:start",

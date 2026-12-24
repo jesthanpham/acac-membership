@@ -1,52 +1,104 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
-import { photoDownloadUrl } from '@/data/photos';
+import { photoObjectUrl } from '@/data/photos';
+import { Target } from '@/pwa/__tests__/fakeBrowser';
 import { resetTimedOutCheckIns } from '@/scan/timedOutCheckIns';
-import { color } from '@/ui/theme';
+import { clearFocused, focused } from '@/ui/__tests__/focused';
+import { KEEP_MS, resetPhotos } from '@/ui/usePhotoUrl';
 import EventScan from '../../../../app/(exec)/events/[id]/scan';
 
 let mockOnScan: (t: string) => void = () => {};
 let mockOnError: (p: 'permission' | 'camera') => void = () => {};
 let mockMounts = 0;
-let mockPaused: boolean | undefined;
-let mockFocused = true;
+let mockUnmounts = 0;
+const mockBack = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true }),
-  useIsFocused: () => mockFocused,
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: mockBack, canGoBack: () => true }),
+  useIsFocused: () => true,
   useLocalSearchParams: () => ({ id: 'ev1' }),
 }));
 jest.mock('@/scan/QrScanner', () => ({
-  QrScanner: (p: { onScan: (t: string) => void; onError: typeof mockOnError; paused?: boolean }) => {
+  QrScanner: (p: { onScan: (t: string) => void; onError: typeof mockOnError; }) => {
     mockOnScan = p.onScan;
     mockOnError = p.onError;
     jest.requireActual('react').useEffect(() => {
       mockMounts += 1;
+      return () => {
+        mockUnmounts += 1;
+      };
     }, []);
-    mockPaused = p.paused;
     return null;
   },
 }));
 const mockCheckIn = jest.fn();
 const mockAddNonMember = jest.fn();
+type MockEvent = { event: { id: string; name: string; nonMemberCount: number } | null; status: string; offline: boolean };
+let mockEvent: MockEvent;
 jest.mock('@/data/events', () => ({
-  checkIn: (...a: unknown[]) => mockCheckIn(...a),
+  EVENT_MISSING: 'This event no longer exists',
+  checkInAtDoor: (...a: unknown[]) => mockCheckIn(...a),
   addNonMember: (...a: unknown[]) => mockAddNonMember(...a),
-  useAttendance: () => ({ members: [], nonMemberCount: 3 }),
+  useEvent: () => mockEvent,
 }));
-jest.mock('@/data/photos', () => ({ photoDownloadUrl: jest.fn(async (p: string) => `https://img/${p}`) }));
-jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', user: null, uid: 'exec1' }) }));
+const mockListMembers = jest.fn();
+jest.mock('@/data/memberships', () => ({
+  UNKNOWN_MEMBER: 'Unknown member',
+  listMembers: (...a: unknown[]) => mockListMembers(...a),
+}));
+jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn() }));
+const mockRefreshCount = jest.fn();
+jest.mock('@/scan/useCheckInCount', () => ({ useCheckInCount: () => ({ count: 12, refresh: mockRefreshCount }) }));
+let mockUid: string | null;
+let mockStatus = 'signed-in';
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: mockStatus, user: null, uid: mockUid }) }));
 
 const alice = { uid: 'alice', name: 'Alice Wu', photoPath: 'photos/alice/1.jpg' };
+const bob = { uid: 'bob', name: 'Bob Tran', photoPath: null };
+const member = { outcome: 'member', member: alice };
+const notMember = { outcome: 'not-member', member: bob };
+const duplicate = (over: object = {}) => ({ outcome: 'duplicate', member: alice, firstScannedAt: new Date(), scannedBy: 'exec1', ...over });
+
+const store = new Map<string, string>();
+const vibrate = jest.fn();
+const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 
 beforeEach(() => {
   jest.useFakeTimers();
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
   resetTimedOutCheckIns();
-  mockFocused = true;
-  (photoDownloadUrl as jest.Mock).mockImplementation(async (p: string) => `https://img/${p}`);
+  mockMounts = 0;
+  mockUnmounts = 0;
+  mockUid = 'exec1';
+  mockStatus = 'signed-in';
+  mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 3 }, status: 'ready', offline: false };
+  resetPhotos();
+  (photoObjectUrl as jest.Mock).mockReset().mockImplementation(async (p: string) => `blob:${p}`);
+  URL.revokeObjectURL = jest.fn();
   mockCheckIn.mockReset();
-  mockAddNonMember.mockReset().mockResolvedValue(undefined);
+  mockRefreshCount.mockReset();
+  mockAddNonMember.mockReset().mockResolvedValue(4);
+  mockListMembers.mockReset().mockResolvedValue([
+    { ...alice, email: 'alice@example.com', paid: true },
+    { ...bob, email: 'bob@example.com', paid: false },
+  ]);
+  store.clear();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    },
+  });
+  vibrate.mockReset();
+  Object.defineProperty(globalThis.navigator, 'vibrate', { configurable: true, value: vibrate });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+  if (realStorage) Object.defineProperty(globalThis, 'localStorage', realStorage);
+  else delete (globalThis as { localStorage?: unknown }).localStorage;
+});
 
 const scan = async (text: string) => {
   // Not returned: act would wait for a check-in that never settles.
@@ -59,303 +111,313 @@ const advance = async (ms: number) => {
     jest.advanceTimersByTime(ms);
   });
 };
-const photoLoaded = async (name: string) => {
-  await act(async () => fireEvent(screen.getByLabelText(`Photo of ${name}`), 'load'));
+const next = () => fireEvent.press(screen.getByLabelText('Scan next'));
+/** The announced answer, which is also what is on screen. */
+const alerts = () => screen.container.queryAll((el) => el.props.accessibilityRole === 'alert');
+const answer = () => {
+  expect(alerts()).toHaveLength(1);
+  return within(alerts()[0]);
 };
-const styleOf = (el: { props: Record<string, any> }) => StyleSheet.flatten(el.props.style as never) as { backgroundColor?: string; color?: string };
+const photoLoads = () => fireEvent(screen.getByLabelText('Photo of Alice Wu'), 'load');
+const never = () => new Promise(() => {});
+const deferred = <T,>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => (resolve = res));
+  return { promise, resolve };
+};
+const NO_ANSWER = "Couldn't check. Look at their card instead.";
+const SAVED = 'Already saved. Member price if the photo matches.';
 
-test('a member shows green, name, Member price, photo; scanner pauses then resumes', async () => {
-  mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-  await render(<EventScan />);
-  await scan('acac:m:alice');
-  expect(mockCheckIn).toHaveBeenCalledWith('ev1', 'alice', 'exec1');
-  expect(screen.getByText('Alice Wu')).toBeTruthy();
-  expect(screen.getByText('Member price')).toBeTruthy();
-  expect(screen.getByLabelText('Photo of Alice Wu')).toBeTruthy();
-  expect(mockPaused).toBe(true);
-  await photoLoaded('Alice Wu');
-  await advance(2100);
-  expect(screen.queryByText('Member price')).toBeNull();
-  expect(mockPaused).toBe(false);
-});
+describe('each answer', () => {
+  const panelColour = () => {
+    let el = alerts()[0].parent;
+    while (el && !(StyleSheet.flatten(el.props.style) as { backgroundColor?: string } | undefined)?.backgroundColor) el = el.parent;
+    return (StyleSheet.flatten(el?.props.style) as { backgroundColor?: string }).backgroundColor;
+  };
+  const cases: [string, () => void, string, string | null][] = [
+    ['a paid member', () => mockCheckIn.mockResolvedValue(member), 'Member price', 'Alice Wu'],
+    [
+      'a paid member with no photo',
+      () => mockCheckIn.mockResolvedValue({ outcome: 'member-no-photo', member: bob }),
+      'Paid, no approved photo. Check ID.',
+      'Bob Tran',
+    ],
+    [
+      'a second scan',
+      () => mockCheckIn.mockResolvedValue(duplicate({ firstScannedAt: new Date('2026-09-10T23:42:00Z') })),
+      'Already checked in at 7:42 pm',
+      'Alice Wu',
+    ],
+    [
+      'a second scan with no saved time',
+      () => mockCheckIn.mockResolvedValue(duplicate({ firstScannedAt: undefined, scannedBy: 'exec2' })),
+      'Already checked in',
+      'Alice Wu',
+    ],
+    ['someone who has not paid', () => mockCheckIn.mockResolvedValue(notMember), 'Not paid: regular price', 'Bob Tran'],
+    ['a card for nobody', () => mockCheckIn.mockRejectedValue(new Error('Unknown member')), 'Not an ACAC card', null],
+    ['a failed check', () => mockCheckIn.mockRejectedValue(new Error('unavailable')), NO_ANSWER, null],
+  ];
 
-test('not-member shows amber regular price; no photo placeholder', async () => {
-  mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: { uid: 'bob', name: 'Bob', photoPath: null } });
-  await render(<EventScan />);
-  await scan('acac:m:bob');
-  expect(screen.getByText('Not a member: regular price')).toBeTruthy();
-  expect(screen.getByText('Bob')).toBeTruthy();
-  expect(screen.getByText('No photo')).toBeTruthy();
-});
-
-test('duplicate shows the first scan time in Toronto time', async () => {
-  mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date('2026-09-10T23:05:00Z') });
-  await render(<EventScan />);
-  await scan('acac:m:alice');
-  expect(screen.getByText('Already checked in at 19:05')).toBeTruthy();
-});
-
-test('tapping the result dismisses it early', async () => {
-  mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-  await render(<EventScan />);
-  await scan('acac:m:alice');
-  await fireEvent.press(screen.getByLabelText('Dismiss result'));
-  expect(screen.queryByText('Member price')).toBeNull();
-  expect(mockPaused).toBe(false);
-});
-
-test('a non-ACAC code shows Not an ACAC card and does not check in', async () => {
-  await render(<EventScan />);
-  await scan('https://example.com');
-  expect(screen.getByText('Not an ACAC card')).toBeTruthy();
-  expect(mockCheckIn).not.toHaveBeenCalled();
-  await act(async () => {
-    jest.advanceTimersByTime(2100);
-  });
-  expect(screen.queryByText('Not an ACAC card')).toBeNull();
-});
-
-test('two decodes at once check in only once', async () => {
-  mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-  await render(<EventScan />);
-  await act(async () => {
-    mockOnScan('acac:m:alice');
-    mockOnScan('acac:m:alice');
-  });
-  expect(mockCheckIn).toHaveBeenCalledTimes(1);
-});
-
-test('an unknown member shows an error and resumes', async () => {
-  mockCheckIn.mockRejectedValue(new Error('Unknown member'));
-  await render(<EventScan />);
-  await scan('acac:m:ghost');
-  expect(screen.getByText('Unknown member')).toBeTruthy();
-  await act(async () => {
-    jest.advanceTimersByTime(2100);
-  });
-  expect(screen.queryByText('Unknown member')).toBeNull();
-});
-
-test('+1 non-member is always visible, shows the count, and debounces', async () => {
-  await render(<EventScan />);
-  const btn = screen.getByLabelText('+1 non-member');
-  expect(screen.getByText('Non-members: 3')).toBeTruthy();
-  await fireEvent.press(btn);
-  await fireEvent.press(btn);
-  expect(mockAddNonMember).toHaveBeenCalledTimes(1);
-  await act(async () => {
-    jest.advanceTimersByTime(600);
-  });
-  await fireEvent.press(screen.getByLabelText('+1 non-member'));
-  expect(mockAddNonMember).toHaveBeenCalledTimes(2);
-});
-
-describe('photo loading and the hold', () => {
-  test('shows Loading photo… while the URL resolves, not No photo', async () => {
-    (photoDownloadUrl as jest.Mock).mockImplementation(() => new Promise(() => {}));
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
+  test.each(cases)('%s is announced in words', async (_, arrange, words, name) => {
+    arrange();
     await render(<EventScan />);
     await scan('acac:m:alice');
-    expect(screen.getByText('Loading photo…')).toBeTruthy();
-    expect(screen.queryByText('No photo')).toBeNull();
+    expect(answer().getByText(words)).toBeTruthy();
+    if (name) expect(answer().getByText(name)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Scan next' })).toBeTruthy();
   });
 
-  test('keeps Loading photo… until the image itself has loaded', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
+  test('a saved check-in says when, with the event and the counts around it', async () => {
+    jest.setSystemTime(new Date('2026-12-18T00:42:00Z')); // 19:42 in Ottawa
+    mockCheckIn.mockResolvedValue(member);
     await render(<EventScan />);
     await scan('acac:m:alice');
-    expect(screen.getByText('Loading photo…')).toBeTruthy();
-    await photoLoaded('Alice Wu');
-    expect(screen.queryByText('Loading photo…')).toBeNull();
+    expect(answer().getByText('Checked in 7:42 pm')).toBeTruthy();
+    expect(screen.getByText('Lunar New Year')).toBeTruthy();
+    expect(screen.getByText('Members: 12 · Non-members: 3')).toBeTruthy();
+    await next();
+    mockCheckIn.mockResolvedValue(notMember);
+    await scan('acac:m:bob');
+    expect(answer().getByText('No photo')).toBeTruthy();
+    expect(screen.queryByText(/^Checked in/)).toBeNull();
   });
 
-  test('a photo that fails to resolve shows No photo and starts the 2 s hold', async () => {
-    (photoDownloadUrl as jest.Mock).mockRejectedValue(new Error('offline'));
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
+  test('member, no photo, duplicate, not paid and error all have their own colour', async () => {
     await render(<EventScan />);
-    await scan('acac:m:alice');
-    expect(screen.getByText('No photo')).toBeTruthy();
-    await advance(2100);
-    expect(screen.queryByText('Member price')).toBeNull();
+    const seen: (string | undefined)[] = [];
+    for (const i of [0, 1, 2, 4, 6]) {
+      mockCheckIn.mockReset();
+      cases[i][1]();
+      await scan(`acac:m:person${i}`);
+      seen.push(panelColour());
+      await next();
+    }
+    expect(new Set(seen).size).toBe(5);
   });
 
-  test('an image that fails to load shows No photo', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
+  test('a code that is not ours is not looked up', async () => {
     await render(<EventScan />);
-    await scan('acac:m:alice');
-    await act(async () => fireEvent(screen.getByLabelText('Photo of Alice Wu'), 'error'));
-    expect(screen.getByText('No photo')).toBeTruthy();
+    await scan('https://example.com');
+    expect(answer().getByText('Not an ACAC card')).toBeTruthy();
+    expect(mockCheckIn).not.toHaveBeenCalled();
   });
 
-  test('the 2 s hold waits for the photo to load', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
+  test('each answer feels different', async () => {
+    await render(<EventScan />);
+    mockCheckIn.mockResolvedValue(member);
+    await scan('acac:m:alice');
+    await next();
+    mockCheckIn.mockResolvedValue(notMember);
+    await scan('acac:m:bob');
+    const [[ok], [notOk]] = vibrate.mock.calls;
+    expect(ok).not.toEqual(notOk);
+  });
+});
+
+describe('moving on to the next person', () => {
+  test('a member clears by itself 1.5 s after their photo shows', async () => {
+    mockCheckIn.mockResolvedValue(member);
     await render(<EventScan />);
     await scan('acac:m:alice');
-    await advance(3000);
-    expect(screen.getByText('Member price')).toBeTruthy();
-    await photoLoaded('Alice Wu');
-    await advance(1900);
+    await photoLoads();
+    await advance(1400);
     expect(screen.getByText('Member price')).toBeTruthy();
     await advance(200);
     expect(screen.queryByText('Member price')).toBeNull();
   });
 
-  test('the wait for the photo is capped at 4 s, then the 2 s hold', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
+  test('a slow photo holds the answer until it has been seen', async () => {
+    const photo = deferred<string>();
+    (photoObjectUrl as jest.Mock).mockReturnValue(photo.promise);
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(2000);
+    expect(screen.getByText('Member price')).toBeTruthy();
+    await act(async () => photo.resolve('blob:alice'));
+    await photoLoads();
+    await advance(1400);
+    expect(screen.getByText('Member price')).toBeTruthy();
+    await advance(200);
+    expect(screen.queryByText('Member price')).toBeNull();
+  });
+
+  test('a photo that never comes holds up the line for 4 s at most', async () => {
+    (photoObjectUrl as jest.Mock).mockReturnValue(never());
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(3900);
+    expect(screen.getByText('Member price')).toBeTruthy();
+    await advance(200);
+    expect(screen.queryByText('Member price')).toBeNull();
+  });
+
+  test('a photo that failed waits for a tap', async () => {
+    (photoObjectUrl as jest.Mock).mockRejectedValue(new Error('offline'));
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(60_000);
+    expect(screen.getByText('Member price')).toBeTruthy();
+    expect(screen.getByText("Photo didn't load")).toBeTruthy();
+    await next();
+    expect(alerts()).toHaveLength(0);
+  });
+
+  test('the answer takes focus, so Enter moves on, and what is behind it is out of reach', async () => {
+    const reachable = () => screen.container.queryAll((el) => el.props.inert === true).length === 0;
+    mockCheckIn.mockResolvedValue(notMember);
+    await render(<EventScan />);
+    clearFocused();
+    expect(reachable()).toBe(true);
+    await scan('acac:m:bob');
+    expect(focused()).toEqual(['Scan next']);
+    expect(reachable()).toBe(false);
+    await next();
+    expect(reachable()).toBe(true);
+  });
+
+  test('Escape moves on, and the keyboard is back where it was', async () => {
+    class MockElement {
+      focus = jest.fn();
+    }
+    const g = globalThis as Record<string, unknown>;
+    const saved = ['document', 'HTMLElement'].map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
+    const page = Object.assign(new Target(), { activeElement: new MockElement(), body: new MockElement() });
+    Object.defineProperty(g, 'document', { configurable: true, value: page });
+    Object.defineProperty(g, 'HTMLElement', { configurable: true, value: MockElement });
+    try {
+      mockCheckIn.mockResolvedValue(notMember);
+      const view = await render(<EventScan />);
+      await scan('acac:m:bob');
+      expect(page.activeElement.focus).not.toHaveBeenCalled();
+      await act(async () => page.emit('keydown', { key: 'Escape' }));
+      expect(alerts()).toHaveLength(0);
+      expect(page.activeElement.focus).toHaveBeenCalledTimes(1);
+      await view.unmount();
+    } finally {
+      saved.forEach(([k, d]) => (d ? Object.defineProperty(g, k, d) : delete g[k]));
+    }
+  });
+
+  test.each([
+    ['no photo', { outcome: 'member-no-photo', member: bob }],
+    ['duplicate', duplicate()],
+    ['not paid', notMember],
+    ['error', new Error('unavailable')],
+  ])('%s stays until tapped', async (_, res) => {
+    if (res instanceof Error) mockCheckIn.mockRejectedValue(res);
+    else mockCheckIn.mockResolvedValue(res);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(60_000);
+    expect(alerts()).toHaveLength(1);
+    expect(screen.getByText('Tap to scan next', { includeHiddenElements: true })).toBeTruthy();
+    await next();
+    expect(alerts()).toHaveLength(0);
+  });
+
+  test('the camera keeps running from one person to the next', async () => {
+    await render(<EventScan />);
+    mockCheckIn.mockResolvedValue(member);
+    await scan('acac:m:alice');
+    await photoLoads();
+    await advance(1600);
+    mockCheckIn.mockResolvedValue(notMember);
+    await scan('acac:m:bob');
+    await next();
+    expect(mockCheckIn).toHaveBeenCalledTimes(2);
+    expect([mockMounts, mockUnmounts]).toEqual([1, 0]);
+  });
+
+  test('codes read while an answer is showing are ignored', async () => {
+    mockCheckIn.mockResolvedValue(notMember);
+    await render(<EventScan />);
+    await scan('acac:m:bob');
+    await scan('acac:m:alice');
+    expect(mockCheckIn).toHaveBeenCalledTimes(1);
+    expect(answer().getByText('Bob Tran')).toBeTruthy();
+  });
+
+  test('two reads at once check in only once', async () => {
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await act(async () => {
+      mockOnScan('acac:m:alice');
+      mockOnScan('acac:m:alice');
+    });
+    expect(mockCheckIn).toHaveBeenCalledTimes(1);
+  });
+
+  test('a card is ignored while it stays in view, and read again 8 s after it left', async () => {
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await next();
+    mockCheckIn.mockResolvedValue(duplicate());
+    await advance(7000);
+    await scan('acac:m:alice');
+    expect(alerts()).toHaveLength(0);
+    await advance(7000);
+    await scan('acac:m:alice');
+    expect(alerts()).toHaveLength(0);
+    await advance(8100);
+    await scan('acac:m:alice');
+    expect(screen.getByText(/^Already checked in at/)).toBeTruthy();
+  });
+
+  test('a failed check can be scanned again straight away', async () => {
+    mockCheckIn.mockRejectedValueOnce(new Error('network'));
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await next();
+    mockCheckIn.mockResolvedValue(member);
+    await scan('acac:m:alice');
+    expect(screen.getByText('Member price')).toBeTruthy();
+  });
+});
+
+describe('the photo', () => {
+  test('does not hold up the answer, and appears when it arrives', async () => {
+    const photo = deferred<string>();
+    (photoObjectUrl as jest.Mock).mockReturnValue(photo.promise);
+    mockCheckIn.mockResolvedValue(duplicate());
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    expect(alerts()).toHaveLength(1);
+    expect(screen.queryByLabelText('Photo of Alice Wu')).toBeNull();
+    await act(async () => photo.resolve('blob:alice'));
+    expect(screen.getByLabelText('Photo of Alice Wu').props.source).toEqual({ uri: 'blob:alice' });
+  });
+
+  test('is freed a while after the answer goes away', async () => {
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await next();
+    await advance(KEEP_MS);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:photos/alice/1.jpg');
+  });
+});
+
+describe('a slow or refused check-in', () => {
+  const timeOut = async (text: string) => {
+    mockCheckIn.mockImplementationOnce(never);
+    await scan(text);
+    await advance(6100);
+  };
+
+  test('shows Checking…, then gives up after 6 s', async () => {
+    mockCheckIn.mockImplementationOnce(never);
     await render(<EventScan />);
     await scan('acac:m:alice');
     await advance(5900);
-    expect(screen.getByText('Member price')).toBeTruthy();
-    await advance(200);
-    expect(screen.queryByText('Member price')).toBeNull();
-  });
-
-  test('a member with no photo holds 2 s straight away', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: { uid: 'bob', name: 'Bob', photoPath: null } });
-    await render(<EventScan />);
-    await scan('acac:m:bob');
-    await advance(2100);
-    expect(screen.queryByText('Not a member: regular price')).toBeNull();
-  });
-
-  test('tapping still dismisses while the photo loads', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-    await render(<EventScan />);
-    await scan('acac:m:alice');
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
-    expect(screen.queryByText('Member price')).toBeNull();
-  });
-});
-
-describe('the same card still in view after the result', () => {
-  const bob = { uid: 'bob', name: 'Bob', photoPath: null };
-  const showAndDismiss = async (text: string) => {
-    await scan(text);
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
-  };
-
-  test('is ignored for 8 s, so it does not flip to Already checked in', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-    await render(<EventScan />);
-    await showAndDismiss('acac:m:alice');
-    mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date() });
-    await advance(7000);
-    await scan('acac:m:alice');
-    expect(mockCheckIn).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/Already checked in/)).toBeNull();
-    expect(mockPaused).toBe(false);
-  });
-
-  test('is checked again after 8 s', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-    await render(<EventScan />);
-    await showAndDismiss('acac:m:alice');
-    mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date('2026-09-10T23:05:00Z') });
-    await advance(8100);
-    await scan('acac:m:alice');
-    expect(mockCheckIn).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Already checked in at 19:05')).toBeTruthy();
-  });
-
-  test('a different card goes through straight away', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-    await render(<EventScan />);
-    await showAndDismiss('acac:m:alice');
-    mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: bob });
-    await scan('acac:m:bob');
-    expect(mockCheckIn).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Not a member: regular price')).toBeTruthy();
-  });
-
-  test('a failed check-in can be retried straight away', async () => {
-    mockCheckIn.mockRejectedValueOnce(new Error('network'));
-    await render(<EventScan />);
-    await showAndDismiss('acac:m:alice');
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-    await scan('acac:m:alice');
-    expect(mockCheckIn).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Member price')).toBeTruthy();
-  });
-});
-
-describe('panel colours', () => {
-  test('duplicate is a dark red clearly unlike the amber not-member panel, with white text', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date('2026-09-10T23:05:00Z') });
-    await render(<EventScan />);
-    await scan('acac:m:alice');
-    const dup = styleOf(screen.getByLabelText('Dismiss result')).backgroundColor;
-    expect(dup).toBe(color.duplicate);
-    expect(dup).not.toBe(color.notMember);
-    expect(styleOf(screen.getByText('Already checked in at 19:05')).color).toBe(color.onDark);
-    expect(styleOf(screen.getByText('Alice Wu')).color).toBe(color.onDark);
-  });
-
-  test('amber not-member keeps dark text; green member and red error use white text', async () => {
-    mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: { uid: 'bob', name: 'Bob', photoPath: null } });
-    await render(<EventScan />);
-    await scan('acac:m:bob');
-    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe(color.notMember);
-    expect(styleOf(screen.getByText('Not a member: regular price')).color).toBe(color.onAmber);
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
-
-    mockCheckIn.mockResolvedValue({ outcome: 'member', member: alice });
-    await scan('acac:m:alice');
-    expect(styleOf(screen.getByText('Member price')).color).toBe(color.onDark);
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
-
-    await scan('https://example.com');
-    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe(color.bad);
-    expect(styleOf(screen.getByText('Not an ACAC card')).color).toBe(color.onDark);
-  });
-});
-
-const deferred = <T,>() => {
-  let resolve!: (v: T) => void;
-  let reject!: (e: Error) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-};
-const bob = { uid: 'bob', name: 'Bob', photoPath: null };
-const TIMED_OUT = /took too long/;
-const SOFT = /most likely by the scan that timed out/;
-
-describe('a slow check-in', () => {
-  const timeOut = async (text: string) => {
-    mockCheckIn.mockImplementationOnce(() => new Promise(() => {}));
-    await scan(text);
-    await advance(10_100);
-  };
-  const duplicateNow = () => mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date() });
-
-  test('shows Checking… with the scanner paused until the result arrives', async () => {
-    const d = deferred<unknown>();
-    mockCheckIn.mockReturnValue(d.promise);
-    await render(<EventScan />);
-    await scan('acac:m:alice');
     expect(screen.getByText('Checking…')).toBeTruthy();
-    expect(mockPaused).toBe(true);
-    await act(async () => d.resolve({ outcome: 'member', member: alice }));
+    await advance(200);
+    expect(answer().getByText(NO_ANSWER)).toBeTruthy();
     expect(screen.queryByText('Checking…')).toBeNull();
-    expect(screen.getByText('Member price')).toBeTruthy();
-  });
-
-  test('gives up after 10 s with a message, then scanning works again', async () => {
-    mockCheckIn.mockImplementationOnce(() => new Promise(() => {}));
-    await render(<EventScan />);
-    await scan('acac:m:alice');
-    await advance(9_900);
-    expect(screen.getByText('Checking…')).toBeTruthy();
-    await advance(200);
-    expect(screen.getByText(TIMED_OUT)).toBeTruthy();
-    await advance(2100);
-    expect(screen.queryByText(TIMED_OUT)).toBeNull();
-    expect(mockPaused).toBe(false);
-    mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: bob });
-    await scan('acac:m:bob');
-    expect(screen.getByText('Not a member: regular price')).toBeTruthy();
   });
 
   test('a late result does not replace the next person on screen', async () => {
@@ -363,57 +425,47 @@ describe('a slow check-in', () => {
     mockCheckIn.mockReturnValueOnce(late.promise);
     await render(<EventScan />);
     await scan('acac:m:alice');
-    await advance(10_100);
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
-    mockCheckIn.mockResolvedValue({ outcome: 'not-member', member: bob });
+    await advance(6100);
+    await next();
+    mockCheckIn.mockResolvedValue(notMember);
     await scan('acac:m:bob');
-    await act(async () => late.resolve({ outcome: 'member', member: alice }));
-    expect(screen.getByText('Bob')).toBeTruthy();
+    await act(async () => late.resolve(member));
+    expect(answer().getByText('Bob Tran')).toBeTruthy();
     expect(screen.queryByText('Alice Wu')).toBeNull();
   });
 
-  test('rescanning someone whose check-in timed out does not accuse them of reusing a card', async () => {
+  test('scanning again after a timeout says it was already saved, once', async () => {
     await render(<EventScan />);
     await timeOut('acac:m:alice');
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
-    duplicateNow();
+    await next();
+    mockCheckIn.mockResolvedValue(duplicate());
     await scan('acac:m:alice');
-    expect(screen.getByText('Member: check the photo')).toBeTruthy();
-    expect(screen.getByText(SOFT)).toBeTruthy();
-    expect(screen.queryByText(/Already checked in/)).toBeNull();
-    expect(styleOf(screen.getByLabelText('Dismiss result')).backgroundColor).toBe(color.notMember); // not green: it could be a reuse
-  });
-
-  test('once that has been shown, the same card again is a real duplicate', async () => {
-    await render(<EventScan />);
-    await timeOut('acac:m:alice');
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
-    duplicateNow();
-    await scan('acac:m:alice');
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
+    expect(answer().getByText(SAVED)).toBeTruthy();
+    await next();
     await advance(8100);
     await scan('acac:m:alice');
-    expect(screen.getByText(/Already checked in at/)).toBeTruthy();
-    expect(screen.queryByText(SOFT)).toBeNull();
+    expect(screen.getByText(/^Already checked in at/)).toBeTruthy();
   });
 
-  test('a card first scanned well before the timeout is still a duplicate', async () => {
+  test('already saved, but with no photo to match, asks for ID', async () => {
     await render(<EventScan />);
-    await timeOut('acac:m:alice');
-    await fireEvent.press(screen.getByLabelText('Dismiss result'));
-    mockCheckIn.mockResolvedValue({ outcome: 'duplicate', member: alice, firstScannedAt: new Date(Date.now() - 30 * 60_000) });
-    await scan('acac:m:alice');
-    expect(screen.getByText(/Already checked in at/)).toBeTruthy();
+    await timeOut('acac:m:bob');
+    await next();
+    mockCheckIn.mockResolvedValue(duplicate({ member: bob }));
+    await scan('acac:m:bob');
+    expect(answer().getByText('Paid, no approved photo. Check ID.')).toBeTruthy();
   });
 
-  test('the timeout is remembered after leaving the scanner and coming back', async () => {
-    const view = await render(<EventScan />);
-    await timeOut('acac:m:alice');
-    await view.unmount();
+  test.each([
+    ['another exec', { scannedBy: 'exec2' }],
+    ['this exec long before', { firstScannedAt: new Date(Date.now() - 24 * 3600_000) }],
+  ])('after a timeout, a check-in made by %s is still a duplicate', async (_, over) => {
     await render(<EventScan />);
-    duplicateNow();
+    await timeOut('acac:m:alice');
+    await next();
+    mockCheckIn.mockResolvedValue(duplicate(over));
     await scan('acac:m:alice');
-    expect(screen.getByText(SOFT)).toBeTruthy();
+    expect(screen.getByText(/^Already checked in at/)).toBeTruthy();
   });
 
   test('a result that lands after the exec left was never seen, so a rescan is not a duplicate', async () => {
@@ -422,33 +474,237 @@ describe('a slow check-in', () => {
     const view = await render(<EventScan />);
     await scan('acac:m:alice');
     await view.unmount();
-    await act(async () => d.resolve({ outcome: 'member', member: alice }));
+    await act(async () => d.resolve(member));
     await render(<EventScan />);
-    duplicateNow();
+    mockCheckIn.mockResolvedValue(duplicate());
     await scan('acac:m:alice');
-    expect(screen.getByText(SOFT)).toBeTruthy();
+    expect(screen.getByText(SAVED)).toBeTruthy();
+  });
+
+  const denied = () => Object.assign(new Error('denied'), { code: 'permission-denied' });
+
+  test('losing a race with another exec shows their check-in, not an error', async () => {
+    mockCheckIn.mockRejectedValueOnce(denied()).mockResolvedValueOnce(duplicate({ scannedBy: 'exec2' }));
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    expect(screen.getByText(/^Already checked in at/)).toBeTruthy();
+  });
+
+  test('being refused twice is an error', async () => {
+    mockCheckIn.mockRejectedValue(denied());
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    expect(answer().getByText(NO_ANSWER)).toBeTruthy();
+    expect(mockCheckIn).toHaveBeenCalledTimes(2);
   });
 });
 
-test('a failed +1 says so, and the message clears on the next tap', async () => {
-  mockAddNonMember.mockRejectedValueOnce(new Error('denied'));
-  await render(<EventScan />);
-  await fireEvent.press(screen.getByLabelText('+1 non-member'));
-  expect(screen.getByText('Could not add the non-member. Try again.')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('+1 non-member'));
-  expect(mockAddNonMember).toHaveBeenCalledTimes(2);
-  expect(screen.queryByText('Could not add the non-member. Try again.')).toBeNull();
+describe('check in by name', () => {
+  const open = async () => {
+    await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Check in by name' })));
+  };
+
+  test('finds the member and checks them in like a scan', async () => {
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await open();
+    await fireEvent.changeText(screen.getByLabelText('Name or email'), 'wu');
+    expect(screen.queryByText('Bob Tran')).toBeNull();
+    await act(async () => fireEvent.press(screen.getByText('Alice Wu')));
+    expect(mockCheckIn).toHaveBeenCalledWith('ev1', 'alice', 'exec1');
+    expect(answer().getByText('Member price')).toBeTruthy();
+    expect(screen.queryByLabelText('Name or email')).toBeNull();
+  });
+
+  test('says who has paid in the row label too', async () => {
+    await render(<EventScan />);
+    await open();
+    expect(screen.getByRole('button', { name: 'Check in Alice Wu, alice@example.com, Active' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check in Bob Tran, bob@example.com, Not paid yet' })).toBeTruthy();
+  });
+
+  test('the search is empty again the next time', async () => {
+    await render(<EventScan />);
+    await open();
+    await fireEvent.changeText(screen.getByLabelText('Name or email'), 'wu');
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await open();
+    expect(screen.getByLabelText('Name or email').props.value).toBe('');
+    expect(screen.getByText('Bob Tran')).toBeTruthy();
+  });
+
+  test('is offered when the check timed out', async () => {
+    mockCheckIn.mockImplementationOnce(never);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    await advance(6100);
+    await open();
+    expect(screen.getByText('Alice Wu')).toBeTruthy();
+    expect(screen.queryByText(NO_ANSWER)).toBeNull();
+  });
+
+  test('nothing is scanned while searching', async () => {
+    await render(<EventScan />);
+    await open();
+    await scan('acac:m:bob');
+    expect(mockCheckIn).not.toHaveBeenCalled();
+  });
+
+  test('a list that does not load says so and can be tried again', async () => {
+    mockListMembers.mockRejectedValueOnce(new Error('offline'));
+    await render(<EventScan />);
+    await open();
+    expect(screen.getByText("Couldn't load the member list. Check your connection.")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByLabelText('Try again')));
+    expect(screen.getByText('Alice Wu')).toBeTruthy();
+  });
 });
 
-test.each([
-  ['permission', /Camera access is blocked/],
-  ['camera', /Could not start the camera/],
-] as const)('a %s problem shows a message, and Retry mounts a fresh scanner', async (problem, message) => {
+describe('the counts', () => {
+  test('shows the event and both counts', async () => {
+    await render(<EventScan />);
+    expect(screen.getByRole('header', { name: 'Lunar New Year' })).toBeTruthy();
+    expect(screen.getByText('Members: 12')).toBeTruthy();
+    expect(screen.getByText('Non-members: 3')).toBeTruthy();
+  });
+
+  test('offline says the counts may be old, and scanning stays open', async () => {
+    mockEvent = { ...mockEvent, offline: true };
+    await render(<EventScan />);
+    expect(screen.getByText('No connection. The counts may be out of date.')).toBeTruthy();
+    expect(mockMounts).toBe(1);
+  });
+
+  test('a new check-in updates the member count', async () => {
+    mockCheckIn.mockResolvedValue(member);
+    await render(<EventScan />);
+    await scan('acac:m:alice');
+    expect(mockRefreshCount).toHaveBeenCalled();
+  });
+
+  test('taps made while one is still saving are not lost: they are saved after it, one at a time and in order', async () => {
+    const saving = deferred<number>();
+    mockAddNonMember.mockReturnValueOnce(saving.promise);
+    await render(<EventScan />);
+    await fireEvent.press(screen.getByLabelText('+1 non-member'));
+    await fireEvent.press(screen.getByLabelText('+1 non-member'));
+    await fireEvent.press(screen.getByLabelText('−1 non-member'));
+    expect(mockAddNonMember.mock.calls).toEqual([['ev1', 1]]);
+    expect(screen.getByText('Saving 3 changes…')).toBeTruthy();
+    // The count already shows where it will land, so a slow save doesn't invite a second tap for the same person.
+    expect(screen.getByText('Non-members: 4')).toBeTruthy();
+    await act(async () => saving.resolve(4));
+    expect(mockAddNonMember.mock.calls).toEqual([['ev1', 1], ['ev1', 1], ['ev1', -1]]);
+    expect(screen.queryByText(/^Saving/)).toBeNull();
+  });
+
+  test('when a save fails, the taps waiting behind it are dropped and the message says how many', async () => {
+    let fail!: (e: Error) => void;
+    mockAddNonMember.mockReturnValueOnce(new Promise<number>((_, reject) => (fail = reject)));
+    await render(<EventScan />);
+    await fireEvent.press(screen.getByLabelText('+1 non-member'));
+    await fireEvent.press(screen.getByLabelText('+1 non-member'));
+    await act(async () => fail(new Error('offline')));
+    expect(mockAddNonMember).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Couldn't save your last 2 changes to the non-member count. Check the count and try again.")).toBeTruthy();
+    expect(screen.getByText('Non-members: 3')).toBeTruthy();
+    // The message stays while the next tap is on its way, and goes once that one is saved.
+    const next = deferred<number>();
+    mockAddNonMember.mockReturnValueOnce(next.promise);
+    await fireEvent.press(screen.getByLabelText('+1 non-member'));
+    expect(screen.getByText(/^Couldn't save your last 2 changes/)).toBeTruthy();
+    await act(async () => next.resolve(4));
+    expect(screen.queryByText(/^Couldn't save/)).toBeNull();
+  });
+
+  test('−1 cannot be queued past zero', async () => {
+    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 1 }, status: 'ready', offline: false };
+    mockAddNonMember.mockReturnValueOnce(new Promise(() => {}));
+    await render(<EventScan />);
+    await fireEvent.press(screen.getByLabelText('−1 non-member'));
+    await fireEvent.press(screen.getByLabelText('−1 non-member'));
+    expect(screen.getByText('Saving 1 change…')).toBeTruthy();
+  });
+
+  test('−1 is off at zero', async () => {
+    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 0 }, status: 'ready', offline: false };
+    await render(<EventScan />);
+    await fireEvent.press(screen.getByLabelText('−1 non-member'));
+    expect(mockAddNonMember).not.toHaveBeenCalled();
+  });
+
+  test('a failed change says so, and the message clears on the next tap', async () => {
+    mockAddNonMember.mockRejectedValueOnce(new Error('denied'));
+    await render(<EventScan />);
+    await act(async () => fireEvent.press(screen.getByLabelText('+1 non-member')));
+    expect(screen.getByText("Couldn't add the non-member. Check the count and try again.")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByLabelText('+1 non-member')));
+    expect(screen.queryByText(/Couldn't add/)).toBeNull();
+  });
+
+  test('someone who has not paid can be counted from their result', async () => {
+    mockCheckIn.mockResolvedValue(notMember);
+    await render(<EventScan />);
+    await scan('acac:m:bob');
+    await act(async () => fireEvent.press(screen.getByRole('button', { name: '+1 non-member' })));
+    expect(mockAddNonMember).toHaveBeenCalledWith('ev1', 1);
+    expect(screen.queryByText('Not paid: regular price')).toBeNull();
+  });
+});
+
+describe('when scanning is not possible', () => {
+  test('an event that does not exist says so, with no scanner', async () => {
+    mockEvent = { event: null, status: 'missing', offline: false };
+    await render(<EventScan />);
+    expect(screen.getByText("This event doesn't exist")).toBeTruthy();
+    expect(mockMounts).toBe(0);
+  });
+
+  test('a reloaded page whose profile has not arrived yet scans straight away for a known exec, and says it is connecting otherwise', async () => {
+    mockStatus = 'loading';
+    const view = await render(<EventScan />);
+    expect(mockMounts).toBe(1);
+    await view.unmount();
+    mockUid = null;
+    await render(<EventScan />);
+    expect(screen.getByText('Connecting…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Back/ })).toBeTruthy();
+    expect(screen.queryByText('Sign in again to check people in.')).toBeNull();
+    expect(mockMounts).toBe(1);
+  });
+
+  test('without a signed-in exec there is no scanner', async () => {
+    mockUid = null;
+    await render(<EventScan />);
+    expect(screen.getByText('Sign in again to check people in.')).toBeTruthy();
+    expect(mockMounts).toBe(0);
+  });
+
+  test.each([
+    ['permission', /Camera access is blocked/],
+    ['camera', /Could not start the camera/],
+  ] as const)('a %s problem shows a message, and Retry mounts a fresh scanner', async (problem, message) => {
+    await render(<EventScan />);
+    await act(async () => mockOnError(problem));
+    expect(screen.getByText(message)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Retry'));
+    expect(screen.queryByText(message)).toBeNull();
+    expect(mockMounts).toBe(2);
+  });
+});
+
+test('mute silences the answers and is remembered', async () => {
+  mockCheckIn.mockResolvedValue(member);
+  const view = await render(<EventScan />);
+  await fireEvent.press(screen.getByLabelText('Mute'));
+  await view.unmount();
   await render(<EventScan />);
-  const before = mockMounts;
-  await act(async () => mockOnError(problem));
-  expect(screen.getByText(message)).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Retry'));
-  expect(screen.queryByText(message)).toBeNull();
-  expect(mockMounts).toBe(before + 1);
+  await scan('acac:m:alice');
+  expect(screen.getByText('Member price')).toBeTruthy();
+  expect(vibrate).not.toHaveBeenCalled();
+  await next();
+  await fireEvent.press(screen.getByLabelText('Unmute'));
+  mockCheckIn.mockResolvedValue(notMember);
+  await scan('acac:m:bob');
+  expect(vibrate).toHaveBeenCalledTimes(1);
 });

@@ -40,6 +40,9 @@ export function connect(project, bucketName) {
   if (!demo && set.length > 0) {
     throw new Refusal(`${set.join(', ')} is set, but ${project} is not a demo- project. Unset it, or use the emulator project.`);
   }
+  // The emulators need no Google credentials. Without this, google-auth-library still looks for a Google Cloud
+  // metadata server, and on some hosts (GitHub's runners) that puts a warning on stderr.
+  if (demo) process.env.METADATA_SERVER_DETECTION ??= 'none';
   const admin = require('firebase-admin');
   const bucket = bucketName ?? (demo ? `${project}.appspot.com` : `${project}.firebasestorage.app`);
   admin.initializeApp({ projectId: project, storageBucket: bucket });

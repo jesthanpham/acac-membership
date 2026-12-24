@@ -2,47 +2,79 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Roles: member, exec, owner. An owner can do everything an exec can. No rule here lets anyone become an
+    // owner: that is set by hand in the console.
     function signedIn() {
       return request.auth != null;
     }
 
-    function isExec() {
+    function hasRole(roles) {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'exec';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in roles;
     }
 
-    function pendingOk(uid) {
-      return request.resource.data.pendingPhotoPath == null
-        || (request.resource.data.pendingPhotoPath is string
-          && request.resource.data.pendingPhotoPath.matches('photos/' + uid + '/[^/]+'));
+    function isExec() {
+      return hasRole(['exec', 'owner']);
     }
 
-    // An exec may only set photoPath to null, leave it as it is, or approve the pending photo,
-    // and only one stored in the member's own folder.
-    function execPhotoOk(uid) {
-      return request.resource.data.get('photoPath', null) == resource.data.get('photoPath', null)
-        || request.resource.data.get('photoPath', null) == null
-        || (request.resource.data.photoPath == resource.data.get('pendingPhotoPath', null)
-          && request.resource.data.photoPath is string
-          && request.resource.data.photoPath.matches('photos/' + uid + '/[^/]+'));
+    function isOwner() {
+      return hasRole(['owner']);
     }
 
-    // name is shown on the card and sorted with localeCompare on exec screens, so it must be a short,
-    // non-empty string. searchName (name lowercased) gets extra room, since lowercasing can lengthen a name.
-    function namesOk() {
-      return request.resource.data.name is string
-        && request.resource.data.name.size() > 0
-        && request.resource.data.name.size() <= 100
-        && request.resource.data.searchName is string
-        && request.resource.data.searchName.size() <= 200;
+    function text(value, max) {
+      return value is string && value.trim().size() > 0 && value.size() <= max;
     }
 
-    // "2026-27": four-digit start year, then the last two digits of the following year.
-    function yearOk(year) {
+    function textOrNull(value, max) {
+      return value == null || (value is string && value.size() <= max);
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // "2026-27": four-digit start year, then the last two digits of the following year. The start must be last
+    // calendar year or later, up to `ahead` years from now, so a wrong device clock can't write to the wrong year.
+    function yearOk(year, ahead) {
       return year is string
         && year.matches('^[0-9]{4}-[0-9]{2}$')
-        && int(year[5:7]) == (int(year[0:4]) + 1) % 100;
+        && int(year[5:7]) == (int(year[0:4]) + 1) % 100
+        && int(year[0:4]) >= request.time.year() - 1
+        && int(year[0:4]) <= request.time.year() + ahead;
+    }
+
+    // Rules' lower() only changes A-Z, but the app's toLowerCase() also changes letters like É. So only the
+    // plain ASCII characters are compared, or people with accented capitals could not sign up. İ and the Kelvin
+    // sign are swapped first because they are the only other characters that lowercase to an ASCII letter.
+    function asciiLower(s) {
+      return s.replace('İ', 'i').replace('\u212A', 'k').lower().replace('[^ -~]', '');
+    }
+
+    // The name is on the card and is sorted with localeCompare on exec screens, so it must be a short,
+    // non-empty string. searchName gets extra room, since lowercasing can lengthen a name.
+    function namesOk() {
+      return text(request.resource.data.name, 100)
+        && request.resource.data.searchName is string
+        && request.resource.data.searchName.size() <= 200
+        && asciiLower(request.resource.data.name) == asciiLower(request.resource.data.searchName);
+    }
+
+    function namesUnchanged() {
+      return !changed().hasAny(['name', 'searchName']);
+    }
+
+    function inOwnFolder(uid, path) {
+      return path is string && path.size() <= 200 && path.matches('photos/' + uid + '/[^/]+');
+    }
+
+    function memberCounter() {
+      return /databases/$(database)/documents/counters/members;
+    }
+
+    // The next member number to give out, before this write.
+    function nextMemberNo() {
+      return exists(memberCounter()) ? get(memberCounter()).data.next : 1;
     }
 
     match /users/{uid} {
@@ -52,59 +84,244 @@ service cloud.firestore {
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(
           ['name', 'searchName', 'email', 'role', 'photoPath', 'pendingPhotoPath', 'createdAt'])
+        && request.resource.data.keys().hasAll(
+          ['name', 'searchName', 'email', 'role', 'photoPath', 'pendingPhotoPath', 'createdAt'])
         && request.resource.data.role == 'member'
         && request.resource.data.photoPath == null
         && namesOk()
-        && pendingOk(uid)
-        && request.resource.data.email == request.auth.token.email;
+        && (request.resource.data.pendingPhotoPath == null || inOwnFolder(uid, request.resource.data.pendingPhotoPath))
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time;
+
+      // Your own doc: name and pending photo only. Once a photo is approved or a payment is recorded (that is when
+      // the member number is given) the name is locked, so a card can't be renamed to someone else after an exec
+      // has checked it or taken money for it.
+      function selfUpdateOk() {
+        return changed().hasOnly(['name', 'searchName', 'pendingPhotoPath'])
+          && (namesUnchanged()
+            || (resource.data.get('photoPath', null) == null && resource.data.get('memberNo', null) == null && namesOk()))
+          && (!('pendingPhotoPath' in changed())
+            || request.resource.data.pendingPhotoPath == null
+            || inOwnFolder(uid, request.resource.data.pendingPhotoPath));
+      }
+
+      // Any exec can promote a member. Only an owner can demote an exec. Nobody can make or change an owner.
+      function roleChangeOk() {
+        return !('role' in changed())
+          || (resource.data.role == 'member' && request.resource.data.role == 'exec')
+          || (resource.data.role == 'exec' && request.resource.data.role == 'member' && isOwner());
+      }
+
+      // The pending photo can be left, cleared (reject), or moved to photoPath (approve). photoPath can also be
+      // cleared. An exec can never point either field at a photo of their choosing.
+      function photoReviewOk() {
+        return (!('pendingPhotoPath' in changed()) || request.resource.data.pendingPhotoPath == null)
+          && (!('photoPath' in changed())
+            || request.resource.data.photoPath == null
+            || (request.resource.data.photoPath == resource.data.get('pendingPhotoPath', null)
+              && request.resource.data.pendingPhotoPath == null
+              && inOwnFolder(uid, request.resource.data.photoPath)));
+      }
+
+      // A member number is given once, and only the next one, in the same write that moves the counter past it for
+      // this member. lastUid is what stops one write from giving the same number to two people.
+      function memberNoOk() {
+        return resource.data.get('memberNo', null) == null
+          && request.resource.data.memberNo is int
+          && request.resource.data.memberNo == nextMemberNo()
+          && getAfter(memberCounter()).data.next == request.resource.data.memberNo + 1
+          && getAfter(memberCounter()).data.lastUid == uid;
+      }
+
+      // Someone else's doc. Renaming stays allowed because a member with an approved photo can't fix their own name.
+      function execUpdateOk() {
+        return changed().hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName', 'memberNo'])
+          && (!('memberNo' in changed()) || memberNoOk())
+          && (namesUnchanged() || namesOk())
+          && roleChangeOk()
+          && photoReviewOk();
+      }
 
       allow update: if signedIn() && (
-        // members (and execs) editing their own doc: name and pending photo only
-        (request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['name', 'searchName', 'pendingPhotoPath'])
-          && namesOk()
-          && pendingOk(uid))
-        // execs editing someone else's doc (never their own role)
-        || (isExec() && request.auth.uid != uid
-          && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName'])
-          && request.resource.data.role in ['member', 'exec']
-          && namesOk()
-          && execPhotoOk(uid))
+        (request.auth.uid == uid && selfUpdateOk())
+        // An exec who records their own payment gets their number with it, under the same conditions.
+        || (request.auth.uid == uid && isExec() && changed().hasOnly(['memberNo']) && memberNoOk())
+        || (request.auth.uid != uid && isExec() && execUpdateOk())
       );
+    }
+
+    match /counters/members {
+      allow read: if isExec();
+
+      // Moves only together with the number it gives out: lastUid had none before this write and has it after.
+      function numberGiven() {
+        return request.resource.data.keys().hasOnly(['next', 'lastUid'])
+          && request.resource.data.keys().hasAll(['next', 'lastUid'])
+          && request.resource.data.next is int
+          && text(request.resource.data.lastUid, 128)
+          && get(/databases/$(database)/documents/users/$(request.resource.data.lastUid)).data.get('memberNo', null) == null
+          && getAfter(/databases/$(database)/documents/users/$(request.resource.data.lastUid)).data.get('memberNo', null)
+            == request.resource.data.next - 1;
+      }
+
+      allow create: if isExec() && request.resource.data.next == 2 && numberGiven();
+      allow update: if isExec() && request.resource.data.next == resource.data.next + 1 && numberGiven();
     }
 
     match /memberships/{membershipId} {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isExec());
 
-      // Created only by execs (markPaid, linkImport). The ID is {year}_{uid}; year is "YYYY-YY" with the
-      // second part being the next year (2026-27, 2099-00), matching membershipYear() in the app.
-      allow create: if isExec()
-        && request.resource.data.keys().hasOnly(['uid', 'year', 'method', 'markedBy', 'paidAt'])
-        && request.resource.data.keys().hasAll(['uid', 'year', 'method', 'markedBy', 'paidAt'])
-        && request.resource.data.uid is string
-        && yearOk(request.resource.data.year)
-        && request.resource.data.method in ['cash', 'etransfer', 'imported']
-        && request.resource.data.markedBy == request.auth.uid
-        && request.resource.data.paidAt == request.time
-        && membershipId == request.resource.data.year + '_' + request.resource.data.uid;
+      // A payment as an exec records it. The ID is {year}_{uid}; year matches membershipYear() in the app.
+      // `extra` is what may be there besides the usual fields.
+      function paymentOk(extra) {
+        return request.resource.data.keys().hasOnly(
+            ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'].concat(extra))
+          && request.resource.data.keys().hasAll(
+            ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'])
+          && request.resource.data.uid is string
+          && yearOk(request.resource.data.year, 0)
+          && membershipId == request.resource.data.year + '_' + request.resource.data.uid
+          && request.resource.data.method in ['cash', 'etransfer', 'imported']
+          && request.resource.data.markedBy == request.auth.uid
+          && (request.resource.data.markedByName == null || text(request.resource.data.markedByName, 100))
+          && request.resource.data.paidAt == request.time
+          && request.resource.data.voidedAt == null
+          && request.resource.data.voidedBy == null;
+      }
+
+      function voidOk() {
+        return changed().hasOnly(['voidedAt', 'voidedBy'])
+          && request.resource.data.voidedAt == request.time
+          && request.resource.data.voidedBy == request.auth.uid;
+      }
+
+      // A payment that replaces an undone one must keep it, unchanged, at the end of `previous`.
+      function undoneKept() {
+        return request.resource.data.previous == resource.data.get('previous', []).concat([{
+          'method': resource.data.method,
+          'markedBy': resource.data.get('markedBy', null),
+          'markedByName': resource.data.get('markedByName', null),
+          'paidAt': resource.data.paidAt,
+          'voidedAt': resource.data.voidedAt,
+          'voidedBy': resource.data.get('voidedBy', null)
+        }]);
+      }
+
+      allow create: if isExec() && paymentOk([]);
+
+      // A payment can only be voided; a voided one can only be replaced by a new payment. Payments recorded
+      // before voiding existed have no voidedAt.
+      allow update: if isExec()
+        && (resource.data.get('voidedAt', null) == null ? voidOk() : (paymentOk(['previous']) && undoneKept()));
     }
 
     match /importedMembers/{email} {
-      allow read, write: if isExec();
+      allow read: if isExec();
+
+      function entryOk() {
+        return request.resource.data.keys().hasOnly(['name', 'email', 'year', 'claimedBy', 'importedBy', 'previousYears'])
+          && request.resource.data.keys().hasAll(['name', 'email', 'year', 'claimedBy', 'importedBy'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 200
+          && request.resource.data.email == email
+          && email == email.lower()
+          && email.size() <= 320
+          && yearOk(request.resource.data.year, 1) // next season's list can be loaded early
+          && request.resource.data.importedBy == request.auth.uid;
+      }
+
+      // A returning member: a later year, with the old year kept under previousYears. The entry is free again, or
+      // stays with the same member.
+      function renewalOk() {
+        return entryOk()
+          && (request.resource.data.claimedBy == null || request.resource.data.claimedBy == resource.data.claimedBy)
+          && request.resource.data.year > resource.data.year
+          && request.resource.data.get('previousYears', null) is map
+          && resource.data.year in request.resource.data.previousYears;
+      }
+
+      // Match an unclaimed entry to a member, or free it again. Never straight from one member to another.
+      function claimOk() {
+        return changed().hasOnly(['claimedBy', 'importedBy'])
+          && request.resource.data.importedBy == request.auth.uid
+          && (!('claimedBy' in changed())
+            || request.resource.data.claimedBy == null
+            || (resource.data.claimedBy == null && text(request.resource.data.claimedBy, 128)));
+      }
+
+      allow create: if isExec() && entryOk()
+        && request.resource.data.claimedBy == null
+        && !('previousYears' in request.resource.data);
+      allow update: if isExec() && (claimOk() || renewalOk());
+      allow delete: if isOwner();
     }
 
     match /events/{eventId} {
-      allow read, write: if isExec();
+      allow read: if isExec();
+
+      function eventNameOk() {
+        return text(request.resource.data.name, 120);
+      }
+
+      function eventDateOk() {
+        return request.resource.data.date is string
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      }
+
+      function countOk() {
+        return request.resource.data.nonMemberCount is int && request.resource.data.nonMemberCount >= 0;
+      }
+
+      allow create: if isExec()
+        && request.resource.data.keys().hasOnly(['name', 'date', 'createdBy', 'nonMemberCount'])
+        && request.resource.data.keys().hasAll(['name', 'date', 'createdBy', 'nonMemberCount'])
+        && eventNameOk()
+        && eventDateOk()
+        && countOk()
+        && request.resource.data.createdBy == request.auth.uid;
+
+      allow update: if isExec()
+        && changed().hasOnly(['name', 'date', 'nonMemberCount'])
+        && (!('name' in changed()) || eventNameOk())
+        && (!('date' in changed()) || eventDateOk())
+        && (!('nonMemberCount' in changed()) || countOk());
+
+      allow delete: if isOwner();
+
+      // The attendance record: written once by the exec who scanned, never edited.
       match /checkins/{uid} {
-        allow read, write: if isExec();
+        allow read: if isExec();
+        allow create: if isExec()
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'scannedAt', 'scannedBy'])
+          && request.resource.data.keys().hasAll(['uid', 'name', 'scannedAt', 'scannedBy'])
+          && request.resource.data.uid == uid
+          && text(request.resource.data.name, 100)
+          && request.resource.data.scannedBy == request.auth.uid
+          && request.resource.data.scannedAt == request.time
+          && exists(/databases/$(database)/documents/events/$(eventId));
+        allow delete: if isOwner();
       }
     }
 
     match /partners/{partnerId} {
       allow read: if signedIn() && (resource.data.hidden == false || isExec());
-      allow write: if isExec();
+
+      // The link is opened from members' phones, so it must be a web address.
+      function partnerOk() {
+        return request.resource.data.keys().hasOnly(['name', 'discount', 'category', 'address', 'url', 'hidden', 'sortOrder'])
+          && request.resource.data.keys().hasAll(['name', 'discount', 'category', 'address', 'url', 'hidden', 'sortOrder'])
+          && text(request.resource.data.name, 200)
+          && text(request.resource.data.discount, 500)
+          && text(request.resource.data.category, 100)
+          && textOrNull(request.resource.data.address, 300)
+          && textOrNull(request.resource.data.url, 2000)
+          && (request.resource.data.url == null || request.resource.data.url.matches('(?i)https?://.+'))
+          && request.resource.data.hidden is bool
+          && request.resource.data.sortOrder is number;
+      }
+
+      allow create, update: if isExec() && partnerOk();
+      allow delete: if isExec();
     }
   }
 }

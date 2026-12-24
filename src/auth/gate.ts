@@ -1,5 +1,6 @@
 import type { CardSnapshot } from '@/card/cardSnapshot';
 import { encodeMemberQr } from '@/domain/qr';
+import { isExecRole } from '@/domain/roles';
 import type { Session } from './useSession';
 
 /**
@@ -20,7 +21,7 @@ export function gateFor(
     // (auth) stays mounted while loading so the sign-up screen survives createAccount.
     auth: !offlineCard && (status === 'signed-out' || status === 'loading'),
     member: status === 'signed-in' || offlineCard,
-    exec: (status === 'signed-in' && session.user?.role === 'exec') || (offlineCard && savedCard?.exec === true),
+    exec: (status === 'signed-in' && isExecRole(session.user?.role)) || (offlineCard && savedCard?.exec === true),
     setup: status === 'needs-profile',
     spinner: status === 'loading' && !signingUp && !offlineCard,
     serverError: status === 'error',

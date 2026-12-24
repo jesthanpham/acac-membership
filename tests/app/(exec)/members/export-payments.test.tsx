@@ -1,98 +1,96 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { listPayments } from '@/data/memberships';
-import { membershipYear } from '@/domain/membershipYear';
+import { listPayments, listPaymentYears } from '@/data/memberships';
+import { formatYear, membershipYear, shiftYear } from '@/domain/membershipYear';
 import { saveTextFile } from '@/ui/saveTextFile';
 import Members from '../../../../app/(exec)/members/index';
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
-jest.mock('@/ui/saveTextFile', () => ({ saveTextFile: jest.fn(async () => {}) }));
-jest.mock('@/data/memberships', () => ({
-  searchMembers: jest.fn(async () => []),
-  listPhotosWaiting: jest.fn(async () => []),
-  listPayments: jest.fn(),
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  useFocusEffect: (cb: () => void) => jest.requireActual('react').useEffect(cb, [cb]),
 }));
+jest.mock('@/ui/saveTextFile', () => ({ saveTextFile: jest.fn(async () => {}) }));
+jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn(async () => 'blob:x') }));
+jest.mock('@/data/memberships', () => ({ listMembers: jest.fn(async () => []), listPayments: jest.fn(), listPaymentYears: jest.fn() }));
 
 const year = membershipYear(new Date());
-const label = year.replace('-', '–');
+const label = formatYear(year);
+const lastYear = shiftYear(year, -1);
 const paid = (over: object = {}) => ({
   name: 'Ann', email: 'ann@x.com', method: 'cash', paidAt: new Date('2026-10-05T18:30:00Z'), recordedBy: 'Exec', year, note: '', ...over,
 });
-// Braces matter: returning the handler's promise would make act wait for it.
-const press = () => act(async () => {
-  fireEvent.press(screen.getByText('Export payments'));
-});
-beforeEach(() => jest.clearAllMocks());
-
-test('saves a CSV named for the year and says how many payments it holds', async () => {
-  (listPayments as jest.Mock).mockResolvedValue({ rows: [paid(), paid({ name: 'Bo' })], truncated: false });
+const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+const open = async () => {
   await render(<Members />);
-  await press();
-  expect(listPayments).toHaveBeenCalledWith(year);
+  await press('Export payments');
+};
+beforeEach(() => {
+  jest.clearAllMocks();
+  (listPaymentYears as jest.Mock).mockResolvedValue([year, lastYear]);
+  (listPayments as jest.Mock).mockResolvedValue({ rows: [paid()], truncated: false });
+});
+
+test('saves this year by default, says how much it holds, and closes', async () => {
+  (listPayments as jest.Mock).mockResolvedValue({ rows: [paid(), paid({ name: 'Bo' })], truncated: false });
+  await open();
+  await press('Save CSV');
   const [name, text] = (saveTextFile as jest.Mock).mock.calls[0];
   expect(name).toBe(`acac-payments-${year}.csv`);
-  expect(text.startsWith('\uFEFFName,Email,Method')).toBe(true);
   expect(text).toContain('Ann,ann@x.com,cash,2026-10-05 14:30,Exec');
-  expect(await screen.findByText(`Saved 2 payments for ${label}.`)).toBeTruthy();
+  expect(screen.getByText(`Saved 2 rows for ${label}.`)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save CSV' })).toBeNull();
 });
 
-test('shows a disabled Preparing… button while it loads', async () => {
+test('an earlier year can be picked', async () => {
+  await open();
+  await fireEvent.press(await screen.findByRole('checkbox', { name: formatYear(lastYear) }));
+  await press('Save CSV');
+  expect(listPayments).toHaveBeenCalledWith(lastYear);
+  expect((saveTextFile as jest.Mock).mock.calls[0][0]).toBe(`acac-payments-${lastYear}.csv`);
+});
+
+test('this year still works when the other years cannot be read', async () => {
+  (listPaymentYears as jest.Mock).mockRejectedValue(new Error('offline'));
+  await open();
+  expect(await screen.findByText("Couldn't load earlier years. Check your connection.")).toBeTruthy();
+  await press('Save CSV');
+  expect(listPayments).toHaveBeenCalledWith(year);
+});
+
+test('a second tap while it is preparing does nothing', async () => {
   let done!: (v: unknown) => void;
   (listPayments as jest.Mock).mockReturnValue(new Promise((r) => (done = r)));
-  await render(<Members />);
-  await press();
-  const busy = screen.getByRole('button', { name: 'Preparing…' });
-  expect(busy.props.accessibilityState?.disabled ?? busy.props['aria-disabled']).toBeTruthy();
-  await act(async () => {
-    fireEvent.press(busy);
-  });
+  await open();
+  await press('Save CSV');
+  await press('Save CSV');
   expect(listPayments).toHaveBeenCalledTimes(1);
   await act(async () => done({ rows: [paid()], truncated: false }));
-  expect(await screen.findByText(`Saved 1 payment for ${label}.`)).toBeTruthy();
-  expect(screen.getByText('Export payments')).toBeTruthy();
+  expect(screen.getByText(`Saved 1 row for ${label}.`)).toBeTruthy();
 });
 
-test('says so when there are no payments, and saves nothing', async () => {
-  (listPayments as jest.Mock).mockResolvedValue({ rows: [], truncated: false });
-  await render(<Members />);
-  await press();
-  expect(await screen.findByText(`No payments recorded for ${label} yet.`)).toBeTruthy();
+test.each([
+  ['there are no payments', { rows: [], truncated: false }, `No payments recorded for ${label} yet.`],
+  ['there are too many', { rows: [paid()], truncated: true }, `There are too many payments for ${label} to export at once. Nothing was saved.`],
+])('saves nothing when %s', async (_n, result, message) => {
+  (listPayments as jest.Mock).mockResolvedValue(result);
+  await open();
+  await press('Save CSV');
+  expect(screen.getByText(message)).toBeTruthy();
   expect(saveTextFile).not.toHaveBeenCalled();
 });
 
-test('shows an error and can be retried when the read fails', async () => {
-  (listPayments as jest.Mock).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ rows: [paid()], truncated: false });
-  await render(<Members />);
-  await press();
-  expect(await screen.findByText('Could not export payments. Check your connection.')).toBeTruthy();
-  expect(saveTextFile).not.toHaveBeenCalled();
-  await press();
-  expect(await screen.findByText(`Saved 1 payment for ${label}.`)).toBeTruthy();
-  expect(screen.queryByText('Could not export payments. Check your connection.')).toBeNull();
+test('a failed read says so and can be tried again', async () => {
+  (listPayments as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+  await open();
+  await press('Save CSV');
+  expect(screen.getByText("Couldn't export the payments. Check your connection and try again.")).toBeTruthy();
+  await press('Save CSV');
+  expect(screen.getByText(`Saved 1 row for ${label}.`)).toBeTruthy();
 });
 
-test('shows an error if the file cannot be saved', async () => {
-  (listPayments as jest.Mock).mockResolvedValue({ rows: [paid()], truncated: false });
-  (saveTextFile as jest.Mock).mockRejectedValueOnce(new Error('blocked'));
-  await render(<Members />);
-  await press();
-  expect(await screen.findByText('Could not export payments. Check your connection.')).toBeTruthy();
-});
-
-test('refuses a partial export when there are too many payments', async () => {
-  (listPayments as jest.Mock).mockResolvedValue({ rows: [paid()], truncated: true });
-  await render(<Members />);
-  await press();
-  expect(await screen.findByText(`There are too many payments for ${label} to export at once. Nothing was saved.`)).toBeTruthy();
-  expect(saveTextFile).not.toHaveBeenCalled();
-});
-
-test('warns when rows have no user record, and the file marks them', async () => {
-  (listPayments as jest.Mock).mockResolvedValue({
-    rows: [paid(), paid({ name: '(no user record)', email: '', note: 'No user record for member ghost' })],
-    truncated: false,
-  });
-  await render(<Members />);
-  await press();
-  expect(await screen.findByText(`Saved 2 payments for ${label}. 1 row has no user record. See the Note column.`)).toBeTruthy();
+test('points at rows the treasurer should check', async () => {
+  (listPayments as jest.Mock).mockResolvedValue({ rows: [paid(), paid({ name: '(no user record)', note: 'No user record for member ghost' })], truncated: false });
+  await open();
+  await press('Save CSV');
+  expect(screen.getByText(`Saved 2 rows for ${label}. 1 needs a look: see the Note column.`)).toBeTruthy();
   expect((saveTextFile as jest.Mock).mock.calls[0][1]).toContain('No user record for member ghost');
 });

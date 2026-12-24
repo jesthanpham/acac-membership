@@ -1,6 +1,15 @@
 import { Platform } from 'react-native';
 
-export type InstallEvent = { preventDefault: () => void; prompt: () => Promise<void> };
+/** Chrome's `beforeinstallprompt` event, which TypeScript's DOM types leave out. */
+export interface InstallEvent extends Event {
+  prompt(): Promise<unknown>;
+}
+
+declare global {
+  interface WindowEventMap {
+    beforeinstallprompt: InstallEvent;
+  }
+}
 
 let attachedTo: unknown = null;
 let captured: InstallEvent | null = null;
@@ -14,10 +23,10 @@ export function startCapturingInstallPrompt(): void {
   if (Platform.OS !== 'web' || typeof window === 'undefined' || attachedTo === window) return;
   attachedTo = window;
   captured = null;
-  window.addEventListener('beforeinstallprompt', ((e: InstallEvent) => {
+  window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     setInstallEvent(e);
-  }) as never);
+  });
 }
 
 export function getInstallEvent(): InstallEvent | null {

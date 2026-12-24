@@ -19,4 +19,13 @@ describe('email', () => {
     expect(isEmail('a\tb@x.ca')).toBe(false);
     expect(isEmail('ab@x.ca\nzz@y.ca')).toBe(false);
   });
+  it.each(['.', '..', '__a@x.ca__', `${'a'.repeat(1500)}@x.ca`, 'a@x..ca', 'a@x.ca.', 'mailto:a@x.ca', 'a@x.ca;b', '<a@x.ca>'])(
+    'rejects %s, which is no address or not allowed as a doc id',
+    (s) => {
+      expect(isEmail(s)).toBe(false);
+    },
+  );
+  it.each(["o'neil+acac@cmail.carleton.ca", '__a@x.ca', 'a.b-c_d@sub.x-y.co.uk'])('accepts %s', (s) => {
+    expect(isEmail(s)).toBe(true);
+  });
 });

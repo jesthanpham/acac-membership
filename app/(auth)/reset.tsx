@@ -1,35 +1,40 @@
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { useState } from 'react';
-import { authErrorMessage } from '@/data/users';
-import { isEmail, normalizeEmail } from '@/domain/email';
+import { EmailField, emailProblem } from '@/auth/fields';
+import { useSubmit } from '@/auth/useSubmit';
+import { normalizeEmail } from '@/domain/email';
 import { auth } from '@/firebase';
-import { Button, Field } from '@/ui/form';
-import { FormScreen, Notice, TextLink } from '@/ui/kit';
+import { Button } from '@/ui/form';
+import { FormScreen, LiveRegion, Notice, TextLink } from '@/ui/kit';
+import { useInvalidFocus } from '@/ui/useInvalidFocus';
 
 export default function Reset() {
   const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const problem = emailProblem(email);
 
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
-      await sendPasswordResetEmail(auth, normalizeEmail(email));
-      setSent(true);
-    } catch (e) {
-      setError(authErrorMessage(e));
-    }
-    setBusy(false);
-  }
+  const { field, focusInvalid } = useInvalidFocus<'email'>();
+
+  const { busy, error, submit } = useSubmit(async () => {
+    setTried(true);
+    setSentTo(null);
+    if (focusInvalid({ email: problem })) return;
+    const address = normalizeEmail(email);
+    await sendPasswordResetEmail(auth, address).catch((e) => {
+      // Same answer whether or not the account exists, so this page can't be used to find out who is a member.
+      if (e?.code !== 'auth/user-not-found') throw e;
+    });
+    setSentTo(address);
+  }, "Couldn't send the reset link. Check your connection and try again.");
+  const send = () => void submit();
 
   return (
-    <FormScreen title="Reset password">
-      <Field placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
+    <FormScreen title="Reset password" intro="We'll email you a link to set a new one.">
+      <EmailField ref={field('email')} value={email} onChangeText={setEmail} error={tried ? problem : null} onSubmit={send} />
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {sent ? <Notice>Check your email for a reset link.</Notice> : null}
-      <Button label="Send reset link" onPress={submit} disabled={busy || !isEmail(normalizeEmail(email))} />
+      <LiveRegion>{sentTo ? <Notice tone="success">{`If ${sentTo} has an account, a reset link is on its way. Check your spam folder too.`}</Notice> : null}</LiveRegion>
+      <Button label="Send reset link" busy={busy} onPress={send} />
       <TextLink href="/sign-in">Back to sign in</TextLink>
     </FormScreen>
   );

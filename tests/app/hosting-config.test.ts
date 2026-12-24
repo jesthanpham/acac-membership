@@ -1,4 +1,9 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import config from '../../firebase.json';
+import manifest from '../../public/manifest.json';
 
 const { rewrites, headers } = config.hosting;
 
@@ -14,4 +19,106 @@ test('only the icons get a lifetime; everything else, build files included, is r
     ['**', 'no-cache'],
     ['/icons/**', 'public, max-age=86400'],
   ]);
+});
+
+describe('security headers on every page', () => {
+  const all = headers.find((h) => h.source === '**')!.headers;
+  const header = (key: string) => all.find((h) => h.key === key)?.value ?? '';
+  const directive = (name: string) =>
+    header('Content-Security-Policy')
+      .split(';')
+      .map((d) => d.trim().split(/\s+/))
+      .find(([n]) => n === name)
+      ?.slice(1);
+
+  test('no other site can put the app in a frame, and only our own scripts run', () => {
+    expect(directive('frame-ancestors')).toEqual(["'none'"]);
+    expect(directive('script-src')).toEqual(["'self'"]);
+  });
+
+  test('member photos can be shown from memory', () => {
+    expect(directive('img-src')).toContain('blob:');
+  });
+
+  test('the app can reach our functions, and the scanner can start its worker', () => {
+    const { prod } = JSON.parse(readFileSync(join(__dirname, '../../.firebaserc'), 'utf8')).projects;
+    const region = /const REGION = '([^']+)'/.exec(readFileSync(join(__dirname, '../../functions/src/index.ts'), 'utf8'))?.[1];
+    expect(directive('connect-src')).toContain(`https://${region}-${prod}.cloudfunctions.net`);
+    expect(directive('worker-src')).toContain('blob:');
+  });
+
+  test('file types are not guessed and full addresses are not sent to other sites', () => {
+    expect(header('X-Content-Type-Options')).toBe('nosniff');
+    expect(['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin']).toContain(header('Referrer-Policy'));
+  });
+
+  test('the scanner may use the camera, and only on our own pages', () => {
+    expect(header('Permissions-Policy').split(/,\s*/)).toContain('camera=(self)');
+  });
+});
+
+describe('head injection', () => {
+  const EXPO_HTML = `<html><head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>ACAC</title>
+  <link rel="icon" href="/favicon.ico" /></head><body><div id="root"></div></body></html>`;
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'inject-head-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const inject = (html: string) => {
+    const file = join(dir, 'index.html');
+    writeFileSync(file, html);
+    const run = () => execFileSync(process.execPath, [join(__dirname, '../../scripts/inject-head.mjs'), file], { stdio: 'pipe' });
+    return { run, read: () => readFileSync(file, 'utf8') };
+  };
+
+  test('adds the installable-app tags, the title and the safe-area viewport', () => {
+    const page = inject(EXPO_HTML);
+    page.run();
+    const html = page.read();
+    expect(html).toContain('<title>ACAC Membership</title>');
+    expect(html).toContain('shrink-to-fit=no, viewport-fit=cover"');
+    expect(html).toContain('rel="manifest"');
+    expect(html).not.toContain('/favicon.ico');
+    page.run(); // a second run changes nothing
+    expect(page.read()).toBe(html);
+  });
+
+  test('the page says it is loading, with a way to reload, before any script has arrived', () => {
+    const page = inject(EXPO_HTML);
+    page.run();
+    const root = /<div id="root">(.*?)<\/div><\/body>/s.exec(page.read())?.[1] ?? '';
+    expect(root).toContain('Loading ACAC');
+    expect(root).toMatch(/<a href=""[^>]*>[^<]*reload[^<]*<\/a>/i);
+    // The Content-Security-Policy refuses inline scripts, so this must work without one.
+    expect(root).not.toMatch(/<script|onclick=/i);
+  });
+
+  test('the browser bar and the splash screen use the same colour', () => {
+    const page = inject(EXPO_HTML);
+    page.run();
+    const themeColor = /name="theme-color" content="([^"]+)"/.exec(page.read())?.[1];
+    expect([themeColor, manifest.theme_color, manifest.background_color]).toEqual(['#ffffff', '#ffffff', '#ffffff']);
+  });
+
+  test.each([
+    ['title', '<title>ACAC</title>'],
+    ['favicon', '<link rel="icon" href="/favicon.ico" />'],
+    ['viewport', 'name="viewport"'],
+    ['</head>', '</head>'],
+    ['root element', '<div id="root"></div>'],
+  ])('stops the build and leaves the file alone when the %s is missing', (name, part) => {
+    const html = EXPO_HTML.replace(part, '');
+    const page = inject(html);
+    expect(page.run).toThrow(new RegExp(`could not find .*${name}`));
+    expect(page.read()).toBe(html);
+  });
+});
+
+test('the deploy keeps the built files under assets/node_modules, which the service worker saves for offline', () => {
+  // Hosting would skip them, the rewrite would answer with index.html, and the worker would save that as the image.
+  expect(config.hosting.ignore).not.toContain('**/node_modules/**');
 });

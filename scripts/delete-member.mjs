@@ -9,14 +9,15 @@
  *   --project <id>             required. demo-acac for the emulators; the real project id for live data.
  *   --bucket <name>            Storage bucket (default <id>.firebasestorage.app, or <id>.appspot.com for demo-).
  *   --delete                   really delete, after you type the member's uid at the prompt.
- *   --allow-exec               needed to delete an exec. Execs are the only people who can run the club's tools.
+ *   --allow-exec               needed to delete an exec or owner. They are the only people who can run the club's tools.
  *   --delete-memberships       also delete the member's memberships/ (payment) records. Kept by default.
  *
  * A live project needs Application Default Credentials: `gcloud auth application-default login` with an Owner account.
  *
  * Order (safe to run again after a crash; every step skips what is already gone):
  *   1 sign-in disabled and sessions revoked   2 photo files   3 check-in name copies   4 imported-list entry
- *   5 users/{uid}   6 memberships (only with --delete-memberships)   7 the Auth user, last.
+ *   5 the member's name on payments they recorded as an exec   6 users/{uid}
+ *   7 memberships (only with --delete-memberships)   8 the Auth user, last.
  * The Auth user goes last so a half-finished run can still find the member by email or uid and be run again.
  */
 import { Refusal, ask, connect, normalizeEmail, parseArguments, run } from './lib/admin.mjs';
@@ -24,6 +25,8 @@ import { Refusal, ask, connect, normalizeEmail, parseArguments, run } from './li
 const USAGE = 'Usage: node scripts/delete-member.mjs <uid-or-email> --project <id> [--delete] [--allow-exec] [--delete-memberships] [--bucket <name>]';
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
+const EXEC_ROLES = ['exec', 'owner'];
+const isExecRole = (role) => EXEC_ROLES.includes(role);
 const notFound = (e) => e?.code === 'auth/user-not-found';
 
 /** Turn the argument into exactly one uid, or refuse. */
@@ -51,6 +54,19 @@ async function resolveUid(ctx, arg) {
   return [...found.keys()][0];
 }
 
+/** A payment, or an undone one it replaced, that this person recorded and that still has their name on it. */
+const isNamed = (p, uid) => p.markedBy === uid && (p.markedByName ?? null) !== null;
+
+/** The payment's fields without that name. The ids stay. */
+function withoutName(payment, uid) {
+  const out = {};
+  if (isNamed(payment, uid)) out.markedByName = null;
+  if (payment.previous?.some((p) => isNamed(p, uid))) {
+    out.previous = payment.previous.map((p) => (isNamed(p, uid) ? { ...p, markedByName: null } : p));
+  }
+  return out;
+}
+
 /** Everything that exists for this uid right now. Reads only. */
 async function buildPlan(ctx, uid) {
   const { auth, db, bucket } = ctx;
@@ -74,26 +90,33 @@ async function buildPlan(ctx, uid) {
   }));
   const strayPhotos = [...current].filter((p) => !p.startsWith(`photos/${uid}/`));
 
-  // Walk every event's check-ins: the name copy (doc id = uid) and the ones this person scanned as an exec.
+  // Every check-in at once: the name copy (doc id = uid) and the ones this person scanned as an exec. Filtering here
+  // rather than in the query avoids needing a collection-group index. It also finds check-ins of a deleted event.
+  const events = new Map((await db.collection('events').get()).docs.map((d) => [d.id, d.data()]));
+  const eventsCreated = [...events.values()].filter((e) => e.createdBy === uid).length;
   const checkins = [];
   let scannedOthers = 0;
-  let eventsCreated = 0;
-  for (const ev of (await db.collection('events').get()).docs) {
-    if (ev.data().createdBy === uid) eventsCreated++;
-    for (const c of (await ev.ref.collection('checkins').get()).docs) {
-      const d = c.data();
-      if (c.id === uid || d.uid === uid) checkins.push({ path: c.ref.path, event: ev.data().name ?? ev.id, name: d.name });
-      else if (d.scannedBy === uid) scannedOthers++;
-    }
+  for (const c of (await db.collectionGroup('checkins').get()).docs) {
+    const d = c.data();
+    const eventId = c.ref.parent.parent?.id ?? '';
+    if (c.id === uid || d.uid === uid) checkins.push({ path: c.ref.path, event: events.get(eventId)?.name ?? eventId, name: d.name });
+    else if (d.scannedBy === uid) scannedOthers++;
   }
 
   // importedMembers is small (the paid list), so read it all and match in memory.
   const imports = [];
   const reviewImports = [];
+  let imported = 0;
   for (const d of (await db.collection('importedMembers').get()).docs) {
     const data = d.data();
+    if (data.importedBy === uid) imported++;
     const mine = emails.includes(normalizeEmail(d.id)) || emails.includes(normalizeEmail(data.email));
-    if (mine) {
+    if (mine && data.claimedBy != null && data.claimedBy !== uid) {
+      reviewImports.push({ id: d.id, why: `has the member's email but was claimed by another account, ${data.claimedBy}` });
+    } else if (mine && data.claimedBy == null && authUser?.emailVerified !== true) {
+      // Anyone can sign up with someone else's email. Until it is confirmed, the entry is that person's proof of payment.
+      reviewImports.push({ id: d.id, why: "has the member's email, but this account never confirmed that email or claimed the entry" });
+    } else if (mine) {
       imports.push({ id: d.id, why: 'its email is the member\'s; holds name and email' });
     } else if (data.claimedBy === uid) {
       reviewImports.push({ id: d.id, why: 'linked to this member by hand under a different email' });
@@ -102,15 +125,23 @@ async function buildPlan(ctx, uid) {
     }
   }
 
-  const memberships = (await db.collection('memberships').where('uid', '==', uid).get()).docs.map((d) => ({
-    id: d.id,
-    year: d.data().year,
-    method: d.data().method,
-  }));
-  const markedOthers = (await db.collection('memberships').where('markedBy', '==', uid).get()).size;
+  // All of them, since the undone payments kept inside a newer one can't be queried.
+  const memberships = [];
+  const named = [];
+  let markedOthers = 0;
+  let voidedOthers = 0;
+  for (const d of (await db.collection('memberships').get()).docs) {
+    const data = d.data();
+    if (data.uid === uid) memberships.push({ id: d.id, year: data.year, method: data.method });
+    const payments = [data, ...(data.previous ?? [])];
+    if (payments.some((p) => isNamed(p, uid))) named.push(d.id);
+    if (payments.some((p) => p.markedBy === uid)) markedOthers++;
+    if (payments.some((p) => p.voidedBy === uid)) voidedOthers++;
+  }
 
-  const execs = user?.role === 'exec' ? (await db.collection('users').where('role', '==', 'exec').get()).size : 0;
-  return { uid, authUser, user, emails, photos, strayPhotos, checkins, imports, reviewImports, memberships, markedOthers, scannedOthers, eventsCreated, execs };
+  const lastNumbered = (await db.doc('counters/members').get()).data()?.lastUid === uid;
+  const execs = isExecRole(user?.role) ? (await db.collection('users').where('role', 'in', EXEC_ROLES).get()).size : 0;
+  return { uid, authUser, user, emails, photos, strayPhotos, checkins, imports, reviewImports, imported, memberships, named, markedOthers, voidedOthers, scannedOthers, eventsCreated, lastNumbered, execs };
 }
 
 function printPlan(plan, { deleting, deleteMemberships, project, live }) {
@@ -124,7 +155,7 @@ function printPlan(plan, { deleting, deleteMemberships, project, live }) {
   const none = [];
   if (plan.authUser) out.push(`  Auth user ${plan.uid} (email and password hash); sign-in is disabled first`);
   else none.push('Auth user');
-  if (plan.user) out.push(`  users/${plan.uid}  (name, searchName, email, photo paths)`);
+  if (plan.user) out.push(`  users/${plan.uid}  (name, searchName, email, photo paths${plan.user.memberNo ? `, member number ${plan.user.memberNo}, which is never given out again` : ''})`);
   else none.push('users/ record');
   for (const p of plan.photos) out.push(`  ${p.name}  (${p.size} bytes; ${p.use})`);
   if (!plan.photos.length) none.push('photo files');
@@ -133,6 +164,7 @@ function printPlan(plan, { deleting, deleteMemberships, project, live }) {
   for (const i of plan.imports) out.push(`  importedMembers/${i.id}  (${i.why})`);
   if (!plan.imports.length) none.push('imported-list entry');
   if (deleteMemberships) for (const m of plan.memberships) out.push(`  memberships/${m.id}  (${m.method}, ${m.year}; --delete-memberships)`);
+  if (plan.named.length) out.push(`  their name (markedByName) on ${plan.named.length} payments they recorded; the payments stay`);
   if (none.length) out.push(`  (nothing to delete for: ${none.join(', ')})`);
   out.push('');
   out.push(`${k}:`);
@@ -142,7 +174,10 @@ function printPlan(plan, { deleting, deleteMemberships, project, live }) {
   }
   for (const i of plan.reviewImports) out.push(`  importedMembers/${i.id}  (${i.why}; check by hand, it may be another person's entry)`);
   for (const p of plan.strayPhotos) out.push(`  ${p}  (named by users/ but outside this member's photo folder; check by hand)`);
-  if (plan.markedOthers) out.push(`  ${plan.markedOthers} memberships record this uid as markedBy (an id only, no name)`);
+  if (plan.markedOthers) out.push(`  ${plan.markedOthers} memberships record this uid as markedBy (an id only${plan.named.length ? ', once the name above is cleared' : ''})`);
+  if (plan.voidedOthers) out.push(`  ${plan.voidedOthers} memberships record this uid as voidedBy (an id only)`);
+  if (plan.imported) out.push(`  ${plan.imported} imported-list entries record this uid as importedBy (an id only)`);
+  if (plan.lastNumbered) out.push('  counters/members records this uid as lastUid (an id only), until the next member number is given');
   if (plan.eventsCreated) out.push(`  ${plan.eventsCreated} events record this uid as createdBy (an id only)`);
   if (plan.scannedOthers) out.push(`  ${plan.scannedOthers} check-ins of other members record this uid as scannedBy (an id only)`);
   out.push('  Not reachable from here: backups, Google log retention, and copies on the member\'s own devices (see docs/DATA.md).');
@@ -167,16 +202,16 @@ async function main() {
   printPlan(plan, show);
 
   const nothing = !plan.authUser && !plan.user && !plan.photos.length && !plan.checkins.length && !plan.imports.length
-    && !(show.deleteMemberships && plan.memberships.length);
+    && !plan.named.length && !(show.deleteMemberships && plan.memberships.length);
   if (nothing) {
     console.log('\nNothing left to delete for this member (already deleted?).');
     return 0;
   }
-  const isExec = plan.user?.role === 'exec';
+  const isExec = isExecRole(plan.user?.role);
   if (isExec) {
-    console.log(`\nThis member is an exec (${plan.execs} execs in total). Deleting one removes their access to the club's tools.`);
+    console.log(`\nThis member is an ${plan.user.role} (${plan.execs} execs and owners in total). Deleting one removes their access to the club's tools.`);
     if (!values['allow-exec']) {
-      console.log(values.delete ? 'Refusing: add --allow-exec to delete an exec.' : 'A real run would refuse unless --allow-exec is given.');
+      console.log(values.delete ? 'Refusing: add --allow-exec to delete an exec or owner.' : 'A real run would refuse unless --allow-exec is given.');
       if (values.delete) return 2;
     }
   }
@@ -204,6 +239,15 @@ async function main() {
   step(`${plan.checkins.length} check-in name copies`);
   for (const i of plan.imports) await db.doc(`importedMembers/${i.id}`).delete();
   step(`${plan.imports.length} imported-list entries`);
+  for (const id of plan.named) {
+    const ref = db.doc(`memberships/${id}`);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const change = withoutName(snap.data() ?? {}, uid);
+      if (Object.keys(change).length) tx.update(ref, change);
+    });
+  }
+  step(`name cleared on ${plan.named.length} payments they recorded`);
   await db.doc(`users/${uid}`).delete();
   step('users record');
   if (show.deleteMemberships) {
@@ -227,6 +271,7 @@ async function main() {
     ...after.photos.map((p) => p.name),
     ...after.checkins.map((c) => c.path),
     ...after.imports.map((i) => `importedMembers/${i.id}`),
+    ...after.named.map((id) => `their name on memberships/${id}`),
     ...(show.deleteMemberships ? after.memberships.map((m) => `memberships/${m.id}`) : []),
   ].filter(Boolean);
   if (left.length) {

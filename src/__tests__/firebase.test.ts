@@ -14,9 +14,9 @@ describe('firebase in emulator mode with no other env vars', () => {
   it('imports without throwing and exposes usable clients', () => {
     jest.isolateModules(() => {
       // Same module registry as ../firebase, so storage's instance matches.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
+       
       const { ref } = require('firebase/storage') as typeof import('firebase/storage');
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
+       
       const fb = require('../firebase') as typeof import('../firebase');
       expect(fb.auth).toBeDefined();
       expect(fb.db).toBeDefined();

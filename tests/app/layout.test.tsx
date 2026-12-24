@@ -10,7 +10,10 @@ jest.mock('@/auth/useSession', () => ({
   useSession: jest.fn(),
   signOutNow: jest.fn(),
 }));
-jest.mock('@/data/memberships', () => ({ claimImport: jest.fn(async () => ({ claimed: false })) }));
+jest.mock('@/data/memberships', () => ({
+  claimImport: jest.fn(async () => ({ claimed: false })),
+  fetchServerTime: jest.fn(async () => Date.now()),
+}));
 jest.mock('@/firebase', () => ({ auth: {}, db: {} }));
 jest.mock('expo-router/js-tabs', () => {
   const Screen = ({ name }: { name: string }) => <MockText>{`screen:${name}`}</MockText>;
@@ -39,7 +42,8 @@ const snapshotFor = (uid: string, exec = false) =>
     JSON.stringify({ name: 'Ann', status: 'active', year: '2026-27', photoPath: null, photoDataUrl: null, qrValue: `acac:m:${uid}`, offsetMs: 0, savedAt: 1, exec }),
   );
 
-const screens = () => screen.queryAllByText(/^screen:/).map((n) => n.props.children);
+// Hidden ones too: under the loading or error cover the screens stay mounted but are closed to keyboard and screen reader.
+const screens = () => screen.queryAllByText(/^screen:/, { includeHiddenElements: true }).map((n) => n.props.children);
 
 test('signed out sees only (auth)', async () => {
   mockSession('signed-out');
@@ -59,6 +63,12 @@ test('exec gets member and exec screens', async () => {
   expect(screens()).toEqual(['screen:(member)', 'screen:(exec)']);
 });
 
+test('owner gets the same screens as an exec', async () => {
+  mockSession('signed-in', 'owner');
+  await render(<RootLayout />);
+  expect(screens()).toEqual(['screen:(member)', 'screen:(exec)']);
+});
+
 test('needs-profile routes to Finish setting up and nothing else', async () => {
   mockSession('needs-profile');
   await render(<RootLayout />);
@@ -71,6 +81,23 @@ test('error state shows retry message and Sign out, keeps nothing authed', async
   expect(screens()).toEqual([]);
   expect(screen.getByText("Can't reach the server. Retrying…")).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+});
+
+test('an error later on keeps the screens under the message, so nothing typed is lost', async () => {
+  mockSession('signed-in', 'exec');
+  const r = await render(<RootLayout />);
+  mockSession('error');
+  await r.rerender(<RootLayout />);
+  expect(screens()).toEqual(['screen:(member)', 'screen:(exec)']);
+  expect(screen.getByText("Can't reach the server. Retrying…")).toBeTruthy();
+});
+
+test('an error before the profile was ever read opens no screens', async () => {
+  mockSession('loading');
+  const r = await render(<RootLayout />);
+  mockSession('error');
+  await r.rerender(<RootLayout />);
+  expect(screens()).toEqual([]);
 });
 
 test('loading after sign-out keeps (auth) mounted and shows a spinner (sign-up survives createAccount)', async () => {
@@ -137,4 +164,14 @@ test('the loading spinner offers Sign out after 5 s', async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('screens under the cover are kept but cannot be reached by keyboard or screen reader', async () => {
+  mockSession('signed-in', 'exec');
+  const r = await render(<RootLayout />);
+  expect(screen.queryAllByText(/^screen:/)).toHaveLength(2);
+  mockSession('error');
+  await r.rerender(<RootLayout />);
+  expect(screen.queryAllByText(/^screen:/)).toHaveLength(0);
+  expect(screens()).toHaveLength(2);
 });

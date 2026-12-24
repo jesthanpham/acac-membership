@@ -2,22 +2,27 @@ import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/ui/form';
 import { TextButton } from '@/ui/kit';
-import { color, radius, space, type } from '@/ui/theme';
+import { color, hairline, radius, space, type, width } from '@/ui/theme';
 import { getInstallEvent, setInstallEvent, startCapturingInstallPrompt, subscribeInstallEvent } from './installPrompt';
 
 export const DISMISS_KEY = 'acac.a2hs.dismissedAt';
-const HIDE_MS = 30 * 24 * 60 * 60 * 1000;
+/** "Not now" only buys a week: without the home-screen icon the card is slow to reach at a till. */
+const HIDE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Safari's own flag for a page opened from the home screen. */
+type SafariNavigator = Navigator & { standalone?: boolean };
+
+const INSTALLED = '(display-mode: standalone), (display-mode: minimal-ui)';
 
 function isStandalone(): boolean {
-  const w = window as any;
-  return Boolean(w.matchMedia?.('(display-mode: standalone)').matches || w.navigator?.standalone);
+  return window.matchMedia?.(INSTALLED).matches === true || (window.navigator as SafariNavigator).standalone === true;
 }
 
 function isIosSafari(): boolean {
-  const nav = window.navigator as any;
-  const ua: string = nav?.userAgent ?? '';
+  const nav = window.navigator;
+  const ua = nav.userAgent;
   // iPadOS Safari reports itself as a Mac, but a Mac has no touch screen.
-  if (nav?.platform === 'MacIntel' && nav?.maxTouchPoints > 1) return true;
+  if (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1) return true;
   return /iPhone|iPad|iPod/.test(ua) && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
 }
 
@@ -30,7 +35,7 @@ function recentlyDismissed(): boolean {
   }
 }
 
-/** A small hint under the card: iOS Safari instructions, or an Install button where the browser offers one. */
+/** The step right under the card: iOS Safari instructions, or an Install button where the browser offers one. */
 export function AddToHomeScreen() {
   const web = Platform.OS === 'web' && typeof window !== 'undefined';
   const [hidden, setHidden] = useState(() => !web || isStandalone() || recentlyDismissed());
@@ -66,13 +71,18 @@ export function AddToHomeScreen() {
 
   return (
     <View style={styles.box}>
+      <Text accessibilityRole="header" aria-level={2} style={styles.title}>
+        Put your card on your home screen
+      </Text>
+      <Text style={styles.text}>One tap at the till, and it still opens with no signal.</Text>
       {installEvent ? (
-        <>
-          <Text style={styles.text}>Keep your card on your home screen.</Text>
-          <Button label="Install" compact onPress={install} />
-        </>
+        <Button label="Install" compact onPress={install} />
       ) : (
-        <Text style={styles.text}>To keep your card handy, tap Share → Add to Home Screen.</Text>
+        <>
+          <Text style={styles.steps}>Tap Share → Add to Home Screen.</Text>
+          {/* On an iPhone the home-screen app doesn't share Safari's sign-in. */}
+          <Text style={styles.text}>Then open it once and sign in while you still have signal.</Text>
+        </>
       )}
       <TextButton label="Not now" tone="muted" onPress={dismiss} />
     </View>
@@ -82,14 +92,16 @@ export function AddToHomeScreen() {
 const styles = StyleSheet.create({
   box: {
     gap: space.sm,
-    maxWidth: 380,
+    maxWidth: width.card,
     width: '100%',
     alignSelf: 'center',
-    borderWidth: 2,
-    borderColor: color.line,
-    borderRadius: radius.md,
-    padding: space.md + 2,
+    borderWidth: hairline,
+    borderColor: color.brand,
+    borderRadius: radius.lg,
+    padding: space.md,
     backgroundColor: color.surface,
   },
-  text: { ...type.body, color: color.ink },
+  title: { ...type.lead, color: color.ink },
+  text: { ...type.body, color: color.muted },
+  steps: { ...type.bodyStrong, color: color.ink },
 });

@@ -7,6 +7,7 @@ import { act, render, screen } from '@testing-library/react-native';
 import { SessionProvider } from '@/auth/useSession';
 import { installFakeStorage } from '@/card/__tests__/fakeStorage';
 import { membershipYear } from '@/domain/membershipYear';
+import { NO_ANSWER_MS } from '@/member/useCardData';
 import MemberHome from '../../../app/(member)/index';
 import RootLayout from '../../../app/_layout';
 
@@ -35,9 +36,9 @@ jest.mock('@/data/memberships', () => ({
     throw new Error('offline');
   }),
   claimImport: jest.fn(),
-  watchMyMemberships: jest.fn(() => () => {}),
+  useMyMemberships: () => ({ memberships: null, fromCache: true, status: 'loading' }),
 }));
-jest.mock('@/data/photos', () => ({ photoDownloadUrl: jest.fn(), urlToDataUrl: jest.fn() }));
+jest.mock('@/data/photos', () => ({ photoDataUrl: jest.fn() }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
 // The real navigator needs a router; this one mounts the real card screen when the gate lets it.
 jest.mock('expo-router/js-tabs', () => {
@@ -60,21 +61,21 @@ const saveCardFor = (uid: string) =>
       name: 'Ann',
       status: 'active',
       year: membershipYear(new Date()),
-      photoPath: null,
+      photoPath: 'photos/u1/1.jpg',
       photoDataUrl: null,
       qrValue: `acac:m:${uid}`,
       offsetMs: 0,
-      savedAt: 1,
+      savedAt: Date.now(),
     }),
   );
 
-/** Let the async auth callback land, then let the "no card yet" timer run out. */
+/** Let the async auth callback land, then let time pass without an answer. */
 const settle = async () => {
   await act(async () => {
     await Promise.resolve();
     await Promise.resolve();
   });
-  await act(async () => jest.advanceTimersByTime(10_000));
+  await act(async () => jest.advanceTimersByTime(NO_ANSWER_MS));
 };
 
 beforeEach(() => {
@@ -88,14 +89,14 @@ afterEach(() => {
 });
 
 describe('the app, cold start offline', () => {
-  test('a card saved for this uid shows (name, ACTIVE), not "Connect to the internet"', async () => {
+  test('a card saved for this uid shows (name, Active), not "Can\'t load your card"', async () => {
     saveCardFor('u1');
     await render(<RootLayout />);
     await settle();
     expect(screen.getByText('Ann')).toBeTruthy();
-    expect(screen.getByText('ACTIVE')).toBeTruthy();
-    expect(screen.queryByText('Connect to the internet once to load your card.')).toBeNull();
-    expect(screen.queryByText('Loading your card…')).toBeNull();
+    expect(screen.getByText('Active')).toBeTruthy();
+    expect(screen.queryByText("Can't load your card.")).toBeNull();
+    expect(screen.queryByLabelText('Loading your card')).toBeNull();
   });
 
   test('one sign-in subscription feeds every screen', async () => {
@@ -110,7 +111,7 @@ describe('the app, cold start offline', () => {
     await render(<RootLayout />);
     await settle();
     expect(screen.queryByText('Ann')).toBeNull();
-    expect(screen.queryByText('ACTIVE')).toBeNull();
+    expect(screen.queryByText('Active')).toBeNull();
   });
 });
 
@@ -129,8 +130,8 @@ describe('the card screen, uid known only after its first render', () => {
     await mount();
     await settle();
     expect(screen.getByText('Ann')).toBeTruthy();
-    expect(screen.getByText('ACTIVE')).toBeTruthy();
-    expect(screen.queryByText('Connect to the internet once to load your card.')).toBeNull();
+    expect(screen.getByText('Active')).toBeTruthy();
+    expect(screen.queryByText("Can't load your card.")).toBeNull();
   });
 
   test('never shows a card saved for a different uid', async () => {
@@ -138,19 +139,19 @@ describe('the card screen, uid known only after its first render', () => {
     await mount();
     await settle();
     expect(screen.queryByText('Ann')).toBeNull();
-    expect(screen.getByText('Connect to the internet once to load your card.')).toBeTruthy();
+    expect(screen.getByText("Can't load your card.")).toBeTruthy();
   });
 
-  test('an ACTIVE card saved in a past membership year shows as not active', async () => {
+  test('an Active card saved in a past membership year shows as not active', async () => {
     localStorage.setItem(
       'acac.card.v1',
-      JSON.stringify({ name: 'Ann', status: 'active', year: '2020-21', photoPath: null, photoDataUrl: null, qrValue: 'acac:m:u1', offsetMs: 0, savedAt: 1 }),
+      JSON.stringify({ name: 'Ann', status: 'active', year: '2020-21', photoPath: null, photoDataUrl: null, qrValue: 'acac:m:u1', offsetMs: 0, savedAt: Date.now() }),
     );
     await mount();
     await settle();
     expect(screen.getByText('Ann')).toBeTruthy();
-    expect(screen.getByText('Not active')).toBeTruthy();
-    expect(screen.queryByText('ACTIVE')).toBeNull();
+    expect(screen.getByText('Expired')).toBeTruthy();
+    expect(screen.queryByText('Active')).toBeNull();
   });
 });
 

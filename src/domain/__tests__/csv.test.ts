@@ -84,4 +84,52 @@ describe('parseMemberCsv', () => {
     const r = parseMemberCsv('name,email\nAl');
     expect(r.errors).toEqual([{ line: 2, message: 'Not a valid email' }]);
   });
+
+  describe('real exports', () => {
+    const ann = { name: 'Ann Lee', email: 'ann@x.ca' };
+    it('reads a Google Forms export', () => {
+      const r = parseMemberCsv(
+        '"Timestamp","Email Address","Full Name","Student number","Can we email you about events?"\r\n' +
+          '"2026/09/08 2:14:07 PM EST","Ann@x.ca","Ann Lee","101234567","Yes, please"\r\n' +
+          '"2026/09/08 2:15:40 PM EST","bo@x.ca","Wu, Bo","101234568","No"',
+      );
+      expect(r).toEqual({ rows: [ann, { name: 'Wu, Bo', email: 'bo@x.ca' }], errors: [] });
+    });
+    it('takes the email column that holds addresses, not a question that mentions email', () => {
+      const r = parseMemberCsv('Timestamp,Can we email you?,Your email please,Your name\n1,Yes,ann@x.ca,Ann Lee');
+      expect(r).toEqual({ rows: [ann], errors: [] });
+    });
+    it('reads an Excel export with semicolons, first and last names and empty rows at the end', () => {
+      const r = parseMemberCsv('\uFEFFFirst Name;Last Name;E-mail;Paid\r\nAnn;Lee;ann@x.ca;10,00\r\nCher;;cher@x.ca;10,00\r\n;;;\r\n;;;\r\n');
+      expect(r).toEqual({ rows: [ann, { name: 'Cher', email: 'cher@x.ca' }], errors: [] });
+    });
+    it('reads cells pasted from a spreadsheet, separated by tabs', () => {
+      expect(parseMemberCsv('Name\tEmail\n"Ann\nLee"\tann@x.ca\nBo, Jr\tbo@x.ca')).toEqual({
+        rows: [{ name: 'Ann\nLee', email: 'ann@x.ca' }, { name: 'Bo, Jr', email: 'bo@x.ca' }], errors: [],
+      });
+    });
+    it('does not take the username column, or an emergency contact, for the member name', () => {
+      expect(parseMemberCsv('Username,Emergency contact name,Email,Name (first and last)\nal99,Mum,ann@x.ca,Ann Lee').rows).toEqual([ann]);
+      expect(parseMemberCsv('First name,Last name,Email,Emergency contact full name\nAnn,Lee,ann@x.ca,Mum Lee').rows).toEqual([ann]);
+      expect(parseMemberCsv('Email,Emergency contact full name\nann@x.ca,Mum Lee').errors).toEqual([{ line: 1, message: 'No name column' }]);
+      expect(parseMemberCsv('Username,Email\nal99,ann@x.ca').errors).toEqual([{ line: 1, message: 'No name column' }]);
+    });
+    it('takes "Username" for the email only when it holds emails, as older Google Forms do', () => {
+      expect(parseMemberCsv('Timestamp,Username,Name\n1,Ann@x.ca,Ann Lee')).toEqual({ rows: [ann], errors: [] });
+      expect(parseMemberCsv('Timestamp,Username,Name,Can we email you?\n1,ann@x.ca,Ann Lee,Yes')).toEqual({ rows: [ann], errors: [] });
+      expect(parseMemberCsv('Username,Name\nal99,Ann Lee').errors).toEqual([{ line: 1, message: 'No email column' }]);
+    });
+    it('cleans up invisible characters, mailto: and a trailing dot', () => {
+      const r = parseMemberCsv('name,email\u200B\n\u200BAnn\u00A0Lee,\u00A0mailto:ann@x.ca\u200B\nAnn Lee,ann@x.ca.\n');
+      expect(r.rows).toEqual([ann]);
+      expect(r.errors).toEqual([{ line: 3, message: 'Duplicate email (first seen on line 2)' }]);
+    });
+    it('treats a quote inside a cell as a plain character', () => {
+      const r = parseMemberCsv('name,email\nBob "B" Wu,b@x.ca\nAnn 5\'2" Lee,ann@x.ca');
+      expect(r).toEqual({ rows: [{ name: 'Bob "B" Wu', email: 'b@x.ca' }, { name: 'Ann 5\'2" Lee', email: 'ann@x.ca' }], errors: [] });
+    });
+    it('rejects an address that could not be stored', () => {
+      expect(parseMemberCsv('name,email\nAl,a/b@x.ca\nBo,__b@x.ca__').errors.map((e) => e.line)).toEqual([2, 3]);
+    });
+  });
 });
