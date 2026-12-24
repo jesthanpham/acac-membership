@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
 import { EmailField, emailProblem, NameField, nameProblem, newPasswordProblem, PasswordField } from '@/auth/fields';
 import { SelfieField } from '@/auth/SelfieField';
 import { useSubmit } from '@/auth/useSubmit';
@@ -7,6 +8,7 @@ import { createAccount } from '@/data/users';
 import { normalizeEmail } from '@/domain/email';
 import { Button } from '@/ui/form';
 import { FormScreen, Notice, TextLink } from '@/ui/kit';
+import { color, type } from '@/ui/theme';
 import { useInvalidFocus } from '@/ui/useInvalidFocus';
 import { useSelfie } from '@/ui/useSelfie';
 
@@ -37,8 +39,16 @@ export default function SignUp() {
       <PasswordField ref={field('password')} isNew value={password} onChangeText={setPassword} error={tried ? problems.password : null} onSubmit={send} />
       <SelfieField selfie={selfie} disabled={busy} hint="Your card needs a photo. Camera not working? Join now and add it later." />
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {/* What docs/DATA.md says, in two lines. Change both together. */}
+      <Text style={styles.privacy}>
+        We store your name, email, photo and the ACAC events you check in at. Only ACAC execs can see them. Ask an exec if you want your account deleted.
+      </Text>
       <Button label="Join ACAC" busy={busy} onPress={send} />
       <TextLink href="/sign-in">Already have an account? Sign in</TextLink>
     </FormScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  privacy: { ...type.small, color: color.muted, textAlign: 'center' },
+});

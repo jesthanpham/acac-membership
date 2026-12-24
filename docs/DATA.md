@@ -118,7 +118,8 @@ It skips files newer than 24 hours (`--min-age-hours`), so a sign-up in progress
 2. How long do payment records stay after a member is deleted? I need to ask the treasurer.
 3. How long do I keep people on the paid list who never sign up?
 4. How long is attendance kept, and should old events keep a count but drop the names?
-5. Sign-up shows no notice about what is stored and who sees it. What should it say, and where?
+5. Sign-up now has a two-line notice above the Join button (what is stored, who sees it, how to get it deleted). The
+   wording is my draft: do the execs agree with it, and does the club need more than that?
 6. Who can ask for a deletion, how do we check it's really them, and who runs the script after I leave?
 7. When a member is deleted, what happens to paid-list entries matched to them under another email?
 8. Who runs `orphan-photos.mjs`, and how often?

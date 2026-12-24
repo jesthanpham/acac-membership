@@ -200,6 +200,11 @@ describe('SignUp screen', () => {
     expect(uploadPhoto).not.toHaveBeenCalled();
   });
 
+  it('says what is stored and who can see it, before they join', async () => {
+    await render(<SignUp />);
+    expect(screen.getByText(/^We store your name, email, photo and the ACAC events you check in at\. Only ACAC execs can see them\./)).toBeTruthy();
+  });
+
   it('Enter in the last field submits', async () => {
     (createUserWithEmailAndPassword as jest.Mock).mockClear();
     await render(<SignUp />);
