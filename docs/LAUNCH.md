@@ -153,7 +153,7 @@ Joining:
 
 Paying:
 
-- [ ] More > **Scan card**, scan the member, tap **Mark paid: cash** and confirm. Their card turns **Active** without
+- [ ] Members > **Scan card**, scan the member, tap **Mark paid: cash** and confirm. Their card turns **Active** without
       a reload, with the photo on it.
 - [ ] Find someone by name and use **Mark paid: e-transfer**.
 - [ ] **Undo payment**. Their card goes back to **Not paid yet**.
@@ -168,12 +168,16 @@ Door:
 - [ ] Not paid: **Not paid: regular price**. A random QR code: **Not an ACAC card**.
 - [ ] **Check in by name**, **+1 non-member** and **−1** each work once per tap.
 - [ ] Leave the scanner. The camera light turns off.
+- [ ] While scanning, take a phone call or open the camera app, then come back. The scanner shows a live picture again,
+      or an error with Retry. A frozen picture is a bug: note the phone and browser.
+- [ ] Tap **+1 non-member** five times quickly. The count goes up by five.
 
 Offline and updates:
 
 - [ ] Open the card online, close the app, turn on airplane mode, open it again. The card, photo and QR show, with
       "Offline. Last checked …".
 - [ ] Deploy a small change. The phone shows **Update ready**, and Reload brings in the new version.
+- [ ] As an exec, Members > **Export payments** from the home-screen app. The CSV saves or opens.
 - [ ] iPhone: Share > Add to Home Screen. Android: **Install** under the card. It opens full screen from the icon.
 
 ## 9. Fixing a payment mistake

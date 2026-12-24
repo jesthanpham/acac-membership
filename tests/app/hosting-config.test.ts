@@ -117,3 +117,8 @@ describe('head injection', () => {
     expect(page.read()).toBe(html);
   });
 });
+
+test('the deploy keeps the built files under assets/node_modules, which the service worker saves for offline', () => {
+  // Hosting would skip them, the rewrite would answer with index.html, and the worker would save that as the image.
+  expect(config.hosting.ignore).not.toContain('**/node_modules/**');
+});

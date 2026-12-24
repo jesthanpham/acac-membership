@@ -19,7 +19,7 @@ The plastic card is retired. Members show their card in the ACAC app instead. Yo
 **Don't give the discount if you see:**
 
 - an amber bar that says **"Not paid yet"**
-- a grey bar that says **"Expired"** or **"Out of date"**
+- a grey bar that says **"Expired"**, or a white bar that says **"Out of date"**
 - a photo that isn't the person
 - a clock that isn't moving
 

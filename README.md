@@ -133,7 +133,7 @@ Emulator data disappears when the emulators stop, so run the seed script again a
 
 ```bash
 npm test             # unit and screen tests
-npm run test:rules   # security rules, Cloud Functions and the delete-member script, against the Firebase emulators
+npm run test:rules   # security rules, Cloud Functions and the scripts (delete-member, orphan-photos, seed), against the Firebase emulators
 npm run test:e2e     # the built app in a real browser (Chromium), on the emulators
 npm run typecheck
 npm run lint
@@ -149,6 +149,7 @@ The emulator tests attack the rules directly, not through the app: members marki
 
 ```
 app/(auth)/      welcome, sign in, join, password reset
+app/(setup)/     finish setting up, after an interrupted sign-up
 app/(member)/    the card, partners, change photo
 app/(exec)/      members, payments, photos, events and door scanner, import, partners
 src/card/        the card, the server clock, the offline copy

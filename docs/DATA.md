@@ -35,7 +35,7 @@ them.
 The rules check the shape of every write, not only who sends it.
 
 - `users`: people create their own as a member with no approved photo. They can change their waiting photo, and their
-  name until a photo is approved. Execs can approve, reject or clear someone else's photo, fix a name, and make a member
+  name until a photo is approved or a payment is recorded. Execs can approve, reject or clear someone else's photo, fix a name, and make a member
   an exec. They can't pick a photo themselves. Only an owner can turn an exec back into a member. Nobody can change
   their own role or make an owner.
 - `memberships`: execs only, under their own uid and the server's time, for a year that starts this calendar year or
@@ -103,8 +103,8 @@ It skips files newer than 24 hours (`--min-age-hours`), so a sign-up in progress
 
 ## Copies on phones
 
-- **Card copy** (`localStorage`, key `acac.card.v1`): name, status, year, QR text, clock offset, whether they are an exec,
-  when it was last checked, and the approved photo. It lets the card open offline. After 7 days without a check the card
+- **Card copy** (`localStorage`, key `acac.card.v1`): name, member number, status, year, QR text, clock offset, whether they are
+  an exec, when it was last checked, and the approved photo with its path. It lets the card open offline. After 7 days without a check the card
   says Out of date, but the copy stays until they sign out in the app or clear the site's data.
 - **Sign-in session**: kept in the browser by Firebase until they sign out.
 - **App files**: the service worker saves the app's own files, no member data.
