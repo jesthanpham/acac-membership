@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { signOutNow } from '@/auth/useSession';
 import { fakeBrowser } from '@/pwa/__tests__/fakeBrowser';
+import { RELOADED_KEY } from '@/pwa/chunkRecovery';
 import { CrashScreen } from '../CrashScreen';
 
 let mockReloads = 0;
@@ -32,6 +33,16 @@ test('Sign out reloads only after the sign-out worked', async () => {
   expect(screen.getByText("Couldn't sign out. Try again.")).toBeTruthy();
   expect(mockReloads).toBe(0);
   await press('Sign out');
+  expect(mockReloads).toBe(1);
+});
+
+test('a screen file that still will not load blames the connection, and does not offer Sign out', async () => {
+  sessionStorage.setItem(RELOADED_KEY, String(Date.now())); // the one automatic reload has just happened
+  await crash(new Error('Loading module /_expo/a.js failed.'));
+  expect(screen.getByText("Couldn't load this page")).toBeTruthy();
+  expect(screen.getByText('Check your connection, then reload.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  await press('Reload');
   expect(mockReloads).toBe(1);
 });
 

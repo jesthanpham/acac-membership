@@ -61,7 +61,7 @@ describe('head injection', () => {
   const EXPO_HTML = `<html><head>
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <title>ACAC</title>
-  <link rel="icon" href="/favicon.ico" /></head><body></body></html>`;
+  <link rel="icon" href="/favicon.ico" /></head><body><div id="root"></div></body></html>`;
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'inject-head-'));
@@ -87,6 +87,16 @@ describe('head injection', () => {
     expect(page.read()).toBe(html);
   });
 
+  test('the page says it is loading, with a way to reload, before any script has arrived', () => {
+    const page = inject(EXPO_HTML);
+    page.run();
+    const root = /<div id="root">(.*?)<\/div><\/body>/s.exec(page.read())?.[1] ?? '';
+    expect(root).toContain('Loading ACAC');
+    expect(root).toMatch(/<a href=""[^>]*>[^<]*reload[^<]*<\/a>/i);
+    // The Content-Security-Policy refuses inline scripts, so this must work without one.
+    expect(root).not.toMatch(/<script|onclick=/i);
+  });
+
   test('the browser bar and the splash screen use the same colour', () => {
     const page = inject(EXPO_HTML);
     page.run();
@@ -99,6 +109,7 @@ describe('head injection', () => {
     ['favicon', '<link rel="icon" href="/favicon.ico" />'],
     ['viewport', 'name="viewport"'],
     ['</head>', '</head>'],
+    ['root element', '<div id="root"></div>'],
   ])('stops the build and leaves the file alone when the %s is missing', (name, part) => {
     const html = EXPO_HTML.replace(part, '');
     const page = inject(html);

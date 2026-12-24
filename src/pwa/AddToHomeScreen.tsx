@@ -78,7 +78,11 @@ export function AddToHomeScreen() {
       {installEvent ? (
         <Button label="Install" compact onPress={install} />
       ) : (
-        <Text style={styles.steps}>Tap Share → Add to Home Screen.</Text>
+        <>
+          <Text style={styles.steps}>Tap Share → Add to Home Screen.</Text>
+          {/* On an iPhone the home-screen app doesn't share Safari's sign-in. */}
+          <Text style={styles.text}>Then open it once and sign in while you still have signal.</Text>
+        </>
       )}
       <TextButton label="Not now" tone="muted" onPress={dismiss} />
     </View>

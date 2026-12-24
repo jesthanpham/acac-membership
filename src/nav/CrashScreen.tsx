@@ -2,7 +2,7 @@ import type { ErrorBoundaryProps } from 'expo-router';
 import { useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { signOutNow } from '@/auth/useSession';
-import { recoverFromChunkError } from '@/pwa/chunkRecovery';
+import { isChunkLoadError, recoverFromChunkError } from '@/pwa/chunkRecovery';
 import { applyUpdate } from '@/pwa/updates';
 import { Button } from '@/ui/form';
 import { color, space, type, width } from '@/ui/theme';
@@ -26,6 +26,20 @@ export function CrashScreen({ error, retry }: ErrorBoundaryProps) {
   };
 
   if (recovering) return <View style={styles.page} />; // reloading right away
+  // A screen's file didn't download, and reloading once didn't help. That is the connection, not the account.
+  if (isChunkLoadError(error)) {
+    return (
+      <View style={styles.page}>
+        <View style={styles.column}>
+          <Text accessibilityRole="header" style={styles.title}>
+            Couldn&apos;t load this page
+          </Text>
+          <Text style={styles.text}>Check your connection, then reload.</Text>
+          <Button label="Reload" onPress={reload} />
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={styles.page}>
       <View style={styles.column}>
