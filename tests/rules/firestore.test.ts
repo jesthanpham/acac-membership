@@ -228,6 +228,21 @@ describe('users update', () => {
       await assertSucceeds(updateDoc(doc(as('owner1'), 'users/alice'), { name: 'Alice', searchName: 'alice' }));
     });
   });
+  describe('the name is locked once a payment is recorded, photo or not', () => {
+    beforeEach(() => seedDoc('users/alice', { memberNo: 7 }));
+    it('the member cannot rename themselves to a friend who then shows their own ID', async () => {
+      await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { name: 'Bob', searchName: 'bob' }));
+    });
+    it('the member can still send a photo, and an exec can correct the name', async () => {
+      await assertSucceeds(updateDoc(doc(as('alice'), 'users/alice'), { pendingPhotoPath: 'photos/alice/2.jpg' }));
+      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/alice'), { name: 'Alicia', searchName: 'alicia' }));
+    });
+  });
+  it('a photo path is short: every exec list downloads it', async () => {
+    const long = `photos/alice/${'a'.repeat(300)}.jpg`;
+    await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { pendingPhotoPath: long }));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol'), newUser({ pendingPhotoPath: `photos/carol/${'a'.repeat(300)}.jpg` })));
+  });
   it('renaming needs a matching searchName', async () => {
     await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { name: 'Al' }));
     await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { searchName: 'al' }));

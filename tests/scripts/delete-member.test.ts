@@ -250,6 +250,17 @@ describe('delete-member.mjs', () => {
     expect(await docExists(`importedMembers/${A.email}`)).toBe(false);
   });
 
+  test("an unclaimed paid-list entry is kept when the account never confirmed that email: it may be someone else's proof of payment", async () => {
+    await seedAll();
+    await db.doc(`importedMembers/${A.email}`).update({ claimedBy: null });
+    await auth.updateUser(A.uid, { emailVerified: false });
+    const r = run('delete-member', base(A.uid, '--delete'), `${A.uid}\n`);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('never confirmed that email');
+    expect(await docExists(`importedMembers/${A.email}`)).toBe(true);
+    expect(await docExists(`users/${A.uid}`)).toBe(false);
+  });
+
   test('a check-in left behind by a deleted event is removed too', async () => {
     await seedAll();
     await db.doc('events/e2').delete();

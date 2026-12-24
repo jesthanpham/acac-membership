@@ -113,6 +113,9 @@ async function buildPlan(ctx, uid) {
     const mine = emails.includes(normalizeEmail(d.id)) || emails.includes(normalizeEmail(data.email));
     if (mine && data.claimedBy != null && data.claimedBy !== uid) {
       reviewImports.push({ id: d.id, why: `has the member's email but was claimed by another account, ${data.claimedBy}` });
+    } else if (mine && data.claimedBy == null && authUser?.emailVerified !== true) {
+      // Anyone can sign up with someone else's email. Until it is confirmed, the entry is that person's proof of payment.
+      reviewImports.push({ id: d.id, why: "has the member's email, but this account never confirmed that email or claimed the entry" });
     } else if (mine) {
       imports.push({ id: d.id, why: 'its email is the member\'s; holds name and email' });
     } else if (data.claimedBy === uid) {

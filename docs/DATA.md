@@ -70,7 +70,9 @@ It deletes:
 - The sign-in account and `users/{uid}`.
 - Every file under `photos/{uid}/`, old ones included.
 - Their check-ins, so those events list one fewer name.
-- The paid-list entry with their email, unless another account claimed it.
+- The paid-list entry with their email, unless another account claimed it, or this account never confirmed that email
+  and never claimed the entry. Anyone can sign up with someone else's email, so that entry is kept and listed for you to
+  check.
 
 It keeps, and lists where it can:
 

@@ -65,7 +65,7 @@ service cloud.firestore {
     }
 
     function inOwnFolder(uid, path) {
-      return path is string && path.matches('photos/' + uid + '/[^/]+');
+      return path is string && path.size() <= 200 && path.matches('photos/' + uid + '/[^/]+');
     }
 
     function memberCounter() {
@@ -93,11 +93,13 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.createdAt == request.time;
 
-      // Your own doc: name and pending photo only. Once a photo is approved the name is locked, so a card
-      // can't be renamed to someone else after an exec has checked it.
+      // Your own doc: name and pending photo only. Once a photo is approved or a payment is recorded (that is when
+      // the member number is given) the name is locked, so a card can't be renamed to someone else after an exec
+      // has checked it or taken money for it.
       function selfUpdateOk() {
         return changed().hasOnly(['name', 'searchName', 'pendingPhotoPath'])
-          && (namesUnchanged() || (resource.data.get('photoPath', null) == null && namesOk()))
+          && (namesUnchanged()
+            || (resource.data.get('photoPath', null) == null && resource.data.get('memberNo', null) == null && namesOk()))
           && (!('pendingPhotoPath' in changed())
             || request.resource.data.pendingPhotoPath == null
             || inOwnFolder(uid, request.resource.data.pendingPhotoPath));
