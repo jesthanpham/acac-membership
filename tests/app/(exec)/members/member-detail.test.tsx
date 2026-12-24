@@ -33,6 +33,9 @@ jest.mock('@/data/memberships', () => ({
   setRole: jest.fn(),
 }));
 
+// A photo that leaves the screen is kept for a while on a real timer; the last test's would outlive the file.
+afterAll(resetPhotos);
+
 const year = membershipYear(new Date());
 const label = formatYear(year);
 const at = (iso: string) => ({ toDate: () => new Date(iso) });

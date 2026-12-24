@@ -12,7 +12,7 @@ jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in'
 jest.mock('@/data/events', () => ({ useEvents: jest.fn(), createEvent: jest.fn() }));
 
 const set = (state: object) => (useEvents as jest.Mock).mockReturnValue({ events: [], loaded: true, error: false, offline: false, ...state });
-const event = { id: 'e1', name: 'Mooncake Night', date: '2027-01-15', createdBy: 'exec1', nonMemberCount: 0 };
+const event = { id: 'e1', name: 'Mooncake Night', date: '2026-01-16', createdBy: 'exec1', nonMemberCount: 0 };
 const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
 const fill = async (name: string, date: string) => {
   await render(<Events />);
@@ -49,8 +49,8 @@ test('loading, offline and empty lists read differently', async () => {
 test('lists events with readable dates, and is a first page with no way back', async () => {
   set({ events: [event] });
   await render(<Events />);
-  expect(screen.getByText('Fri, Jan 15, 2027')).toBeTruthy();
-  expect(screen.queryByText('2027-01-15')).toBeNull();
+  expect(screen.getByText('Fri, Jan 16, 2026')).toBeTruthy();
+  expect(screen.queryByText('2026-01-16')).toBeNull();
   expect(screen.queryByRole('button', { name: /^Back/ })).toBeNull();
   await fireEvent.press(screen.getByText('Mooncake Night'));
   expect(mockRouter.push).toHaveBeenCalledWith('/events/e1');

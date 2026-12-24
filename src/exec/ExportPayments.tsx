@@ -6,7 +6,7 @@ import { paymentsCsv } from '@/domain/paymentsCsv';
 import { serverDate } from '@/domain/serverClock';
 import { ConfirmSheet, TextButton, TextTab, TextTabs } from '@/ui/kit';
 import { saveTextFile } from '@/ui/saveTextFile';
-import { color, space, touch, type } from '@/ui/theme';
+import { color, touch, type } from '@/ui/theme';
 import { useSaving } from './useSaving';
 
 export type ExportNote = { tone: 'success' | 'warn'; text: string };

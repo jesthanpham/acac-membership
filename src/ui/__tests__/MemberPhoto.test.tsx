@@ -3,6 +3,9 @@ import { photoObjectUrl } from '@/data/photos';
 import { MemberPhoto } from '../MemberPhoto';
 import { resetPhotos } from '../usePhotoUrl';
 
+// A photo that leaves the screen is kept for a while on a real timer; the last test's would outlive the file.
+afterAll(resetPhotos);
+
 jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn() }));
 const load = photoObjectUrl as jest.Mock;
 

@@ -697,6 +697,8 @@ describe('partners', () => {
   it('member cannot write', async () => {
     await assertFails(updateDoc(doc(as('alice'), 'partners/p1'), { discount: '99%' }));
     await assertFails(setDoc(doc(as('alice'), 'partners/p3'), { name: 'x', hidden: false }));
+    await assertFails(setDoc(doc(as('alice'), 'partners/p3'), { name: 'x', discount: '10%', category: 'Food', address: null, url: null, hidden: false, sortOrder: 1 }));
+    await assertFails(deleteDoc(doc(as('alice'), 'partners/p1')));
   });
   it('unauthenticated cannot read', async () => {
     await assertFails(getDoc(doc(anon(), 'partners/p1')));

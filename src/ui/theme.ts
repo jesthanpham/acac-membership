@@ -1,4 +1,4 @@
-import { Platform, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, type TextStyle } from 'react-native';
 
 /**
  * The one place for colour, type, spacing, radius and photo sizes.
