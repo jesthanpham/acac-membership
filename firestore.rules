@@ -150,6 +150,24 @@ service cloud.firestore {
       );
     }
 
+    // How many photos this person has sent. storage.rules only takes the photo whose number was just counted here,
+    // so this is the limit on uploads: 20 at any speed, then one a day. It never goes down. Keep 20 the same as
+    // PHOTO_LIMIT in src/data/photos.ts.
+    match /photoUploads/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+
+      function countOk(count) {
+        return request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['count', 'lastAt'])
+          && request.resource.data.count == count
+          && request.resource.data.lastAt == request.time;
+      }
+
+      allow create: if signedIn() && countOk(1);
+      allow update: if signedIn() && countOk(resource.data.count + 1)
+        && (resource.data.count < 20 || request.time > resource.data.lastAt + duration.value(1, 'd'));
+    }
+
     match /counters/members {
       allow read: if isExec();
 

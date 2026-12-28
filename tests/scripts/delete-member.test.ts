@@ -31,6 +31,7 @@ async function remains(m: typeof A, files: string[]) {
   return {
     auth: await authExists(m.uid),
     user: await docExists(`users/${m.uid}`),
+    photoCount: await docExists(`photoUploads/${m.uid}`),
     files: (await Promise.all(files.map(fileExists))).filter(Boolean).length,
     checkins: [await docExists(`events/e1/checkins/${m.uid}`), await docExists(`events/e2/checkins/${m.uid}`)].filter(Boolean).length,
     imported: await docExists(`importedMembers/${m.email}`),
@@ -38,7 +39,7 @@ async function remains(m: typeof A, files: string[]) {
   };
 }
 const photosOf = (uid: string) => [`photos/${uid}/1000.jpg`, `photos/${uid}/3000.jpg`, `photos/${uid}/0500.jpg`];
-const FULL = { auth: true, user: true, files: 3, checkins: 2, imported: true, membership: true };
+const FULL = { auth: true, user: true, photoCount: true, files: 3, checkins: 2, imported: true, membership: true };
 const FULL_B = { ...FULL, checkins: 1 }; // B was checked in at one event only
 
 beforeEach(async () => {
@@ -90,7 +91,7 @@ describe('delete-member.mjs', () => {
     const r = run('delete-member', base(A.email, '--delete'), `${A.uid}\n`);
     expect(r.code).toBe(0);
     expect(r.out).toContain('Verified');
-    expect(await remains(A, photosOf(A.uid))).toEqual({ auth: false, user: false, files: 0, checkins: 0, imported: false, membership: true });
+    expect(await remains(A, photosOf(A.uid))).toEqual({ auth: false, user: false, photoCount: false, files: 0, checkins: 0, imported: false, membership: true });
     expect(await remains(B, photosOf(B.uid))).toEqual(FULL_B);
     // the other-email entry is kept for the owner to look at
     expect(await docExists('importedMembers/ada.other@example.com')).toBe(true);
@@ -117,7 +118,7 @@ describe('delete-member.mjs', () => {
     const r = run('delete-member', base(A.email, '--delete'), `${A.uid}\n`);
     expect(r.code).toBe(0);
     expect(r.out).toContain(`importedMembers/${A.email}`); // still found through the Auth email
-    expect(await remains(A, photosOf(A.uid))).toEqual({ auth: false, user: false, files: 0, checkins: 0, imported: false, membership: true });
+    expect(await remains(A, photosOf(A.uid))).toEqual({ auth: false, user: false, photoCount: false, files: 0, checkins: 0, imported: false, membership: true });
 
     // State after a crash right after the photos: Auth and docs remain, by uid this time.
     await seedMember({ uid: 'memberC', name: 'Cy Cole', email: 'cy.cole@example.com' });

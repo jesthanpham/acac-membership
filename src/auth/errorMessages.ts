@@ -10,6 +10,7 @@ const MESSAGES: Record<string, string> = {
   'auth/user-disabled': 'This account is turned off. Ask an exec.',
   'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
   'storage/retry-limit-exceeded': "Your photo didn't upload. Check your connection and try again.",
+  'app/photo-limit': "You've sent a lot of photos. Try again tomorrow, or ask an exec.",
   'app/save-timeout': 'Saving took too long. Check your connection and try again.',
   'app/signed-out': 'You are signed out. Reload the page and sign in again.',
 };

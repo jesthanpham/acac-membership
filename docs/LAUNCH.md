@@ -73,14 +73,14 @@ npm run build:web
 npx firebase deploy --project prod --only firestore:rules,storage,functions,hosting
 ```
 
-- **Deploy all four together.** The new rules refuse payments and imports from older versions of the app. The old rules
+- **Deploy all four together.** The new rules refuse payments, imports and photos from older versions of the app. The old rules
   refuse payments from the new one and don't know what an owner is.
 - **Close the old app once.** Any phone that opened the old build keeps it until every tab and the home-screen app
   are fully closed and opened again. After that, new versions show an "Update ready" bar.
 - Don't skip `build:web`. It also makes the offline service worker (`dist/sw.js`). The functions are compiled by the
   deploy itself.
-- It may ask to give Cloud Storage a role so the photo rules can read Firestore. Answer **yes**, or execs can't see
-  members' photos.
+- It may ask to give Cloud Storage a role so the photo rules can read Firestore. Answer **yes**, or nobody can
+  send a photo and execs can't see members' photos.
 - There are no Firestore indexes to create. If a screen's error has a "create index" link, open it and click Create.
 
 Then check the site (copy a real file name from `dist/_expo/static/js/web/`):
