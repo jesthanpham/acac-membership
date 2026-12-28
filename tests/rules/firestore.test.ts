@@ -392,7 +392,7 @@ describe('users read', () => {
 
 describe('memberships', () => {
   const m = (uid: string, over: Record<string, unknown> = {}) => ({
-    uid, year: YEAR, method: 'cash', markedBy: 'exec1', markedByName: 'Xia', paidAt: serverTimestamp(), voidedAt: null, voidedBy: null, ...over,
+    uid, year: YEAR, method: 'cash', markedBy: 'exec1', markedByName: null, paidAt: serverTimestamp(), voidedAt: null, voidedBy: null, ...over,
   });
   it('member cannot create own membership', async () => {
     await assertFails(setDoc(doc(as('carol'), `memberships/${YEAR}_carol`), m('carol', { markedBy: 'carol' })));
@@ -466,6 +466,20 @@ describe('memberships', () => {
   it('allows a payment without the name of who marked it', async () => {
     await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { markedByName: null })));
   });
+  it("only takes the exec's own name", async () => {
+    const pay = (by: string, uid: string, markedByName: string) =>
+      setDoc(doc(as(by), `memberships/${YEAR}_${uid}`), m(uid, { markedBy: by, markedByName }));
+    for (const name of ['exec2', 'owner1', 'Somebody Else', 'EXEC1', 'exec1 ']) await assertFails(pay('exec1', 'carol', name));
+    await assertFails(pay('owner1', 'carol', 'exec1'));
+    await assertSucceeds(pay('exec1', 'carol', 'exec1'));
+    await assertSucceeds(pay('owner1', 'dave', 'owner1'));
+  });
+  it('goes by the name on their profile now, and ignores spaces around it', async () => {
+    await seedDoc('users/exec1', { name: ' Xia Li ' });
+    const pay = (markedByName: string) => setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { markedByName }));
+    await assertFails(pay('exec1'));
+    await assertSucceeds(pay('Xia Li'));
+  });
   it('an owner can record a payment', async () => {
     await assertSucceeds(setDoc(doc(as('owner1'), `memberships/${YEAR}_carol`), m('carol', { markedBy: 'owner1' })));
   });
@@ -524,6 +538,7 @@ describe('memberships', () => {
         const previous = [await undone()];
         await assertFails(setDoc(doc(as('exec2'), alicePaid), m('alice', { markedBy: 'exec1', previous })));
         await assertFails(setDoc(doc(as('exec1'), alicePaid), m('alice', { paidAt: new Date('2026-01-01'), previous })));
+        await assertFails(setDoc(doc(as('exec1'), alicePaid), m('alice', { markedByName: 'exec2', previous })));
         await assertFails(setDoc(doc(as('exec1'), alicePaid), m('bob', { previous })));
         await assertFails(setDoc(doc(as('exec1'), alicePaid), m('alice', { extra: 1, previous })));
         await assertFails(setDoc(doc(as('alice'), alicePaid), m('alice', { markedBy: 'alice', previous })));

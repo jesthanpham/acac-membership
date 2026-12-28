@@ -38,7 +38,7 @@ The rules check the shape of every write, not only who sends it.
   name until a photo is approved or a payment is recorded. Execs can approve, reject or clear someone else's photo, fix a name, and make a member
   an exec. They can't pick a photo themselves. Only an owner can turn an exec back into a member. Nobody can change
   their own role or make an owner.
-- `memberships`: execs only, under their own uid and the server's time, for a year that starts this calendar year or
+- `memberships`: execs only, under their own uid and name (or no name) and the server's time, for a year that starts this calendar year or
   last. A payment can't be edited, only undone (`voidedAt`, `voidedBy`). An undone one can be replaced by a new payment
   on the same record, which keeps the undone one in a `previous` list so the export still shows it. The `claimImportedMembership` function also writes here, for
   people on the paid list.

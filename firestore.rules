@@ -171,6 +171,12 @@ service cloud.firestore {
     match /memberships/{membershipId} {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isExec());
 
+      // The signed-in exec's own name, as it is on their profile or without spaces around it, as the app sends it.
+      function ownNames() {
+        let name = get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name;
+        return [name, name.trim()];
+      }
+
       // A payment as an exec records it. The ID is {year}_{uid}; year matches membershipYear() in the app.
       // `extra` is what may be there besides the usual fields.
       function paymentOk(extra) {
@@ -183,7 +189,7 @@ service cloud.firestore {
           && membershipId == request.resource.data.year + '_' + request.resource.data.uid
           && request.resource.data.method in ['cash', 'etransfer', 'imported']
           && request.resource.data.markedBy == request.auth.uid
-          && (request.resource.data.markedByName == null || text(request.resource.data.markedByName, 100))
+          && (request.resource.data.markedByName == null || request.resource.data.markedByName in ownNames())
           && request.resource.data.paidAt == request.time
           && request.resource.data.voidedAt == null
           && request.resource.data.voidedBy == null;
