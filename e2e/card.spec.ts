@@ -34,6 +34,8 @@ test('the card opens with no connection, but not as active once the saved copy i
   await expect(cardStatus(phone)).toHaveAccessibleName('Membership status: Active');
   await expect(phone.getByRole('img', { name: 'Member photo' })).toBeVisible();
   await expect(phone.getByText(/^Offline\. Last checked /)).toBeVisible();
+  // The worker saved every picture the card uses. One it skipped would be broken here.
+  expect(await phone.evaluate(() => [...document.images].filter((i) => !i.naturalWidth).map((i) => i.src))).toEqual([]);
 
   const card = (await savedCard(phone))!;
   const old: CardSnapshot = { ...card, savedAt: Date.now() - 8 * 24 * 60 * 60_000 };

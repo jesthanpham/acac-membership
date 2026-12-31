@@ -4,7 +4,17 @@
 module.exports = {
   globDirectory: 'dist',
   globPatterns: ['**/*.{html,js,css,woff,woff2,ttf,otf,png,jpg,svg,ico,json}'],
-  globIgnores: ['sw.js', 'workbox-*.js', '**/*.map'],
+  globIgnores: [
+    'sw.js',
+    'workbox-*.js',
+    '**/*.map',
+    // Nothing on screen uses these, and each one makes a phone wait longer before its card works offline: the
+    // home screen icons (the phone fetches those itself), and Expo Router's own pictures for headers we don't show.
+    'icons/**',
+    'favicon.ico',
+    'metadata.json',
+    'assets/node_modules/expo-router/**',
+  ],
   swDest: 'dist/sw.js',
   navigateFallback: '/index.html',
   // Never treat API-style paths as app navigations.
