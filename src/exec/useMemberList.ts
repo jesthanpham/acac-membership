@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { listMembers, type MemberListRow } from '@/data/memberships';
 import { membershipYear } from '@/domain/membershipYear';
 import { serverDate } from '@/domain/serverClock';
+import { reportFailure } from '@/report/reportFailure';
 
 /**
  * Everyone, with this year's paid status. Read again each time the screen gets focus, so it is right after a payment
@@ -21,7 +22,7 @@ export function useMemberList() {
       setRows(next);
       setFailed(false);
     } catch (e) {
-      console.warn('listMembers failed', e);
+      reportFailure('memberList', e);
       if (mine === latest.current) setFailed(true);
     }
   }, []);

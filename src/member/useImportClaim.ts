@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { refreshEmailVerified } from '@/auth/emailVerification';
 import { claimedFor, claiming, useClaimRetry } from '@/card/claimState';
 import { claimImport } from '@/data/memberships';
+import { reportFailure } from '@/report/reportFailure';
 import type { MembershipDoc } from '@/types';
 
 /**
@@ -22,7 +23,7 @@ export function useImportClaim({ uid, active, confirmed, verified }: { uid: stri
         if (!res.claimed && res.reason === 'not-verified') await refreshEmailVerified();
         else claimedFor.add(uid);
       })
-      .catch((e) => console.warn('claimImport failed', e))
+      .catch((e) => reportFailure('claimImport', e))
       .finally(() => claiming.delete(uid));
   }, [uid, waiting, confirmed, retries]);
 }

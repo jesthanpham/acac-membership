@@ -68,7 +68,7 @@ Campus doors often have bad signal, so the app is a PWA (a website that can be a
 ## Stack
 
 - Expo Router (React Native) and TypeScript, exported for the web
-- Firebase: Authentication (email and password), Firestore, Cloud Storage for photos, and 2 Cloud Functions (`functions/src/index.ts`)
+- Firebase: Authentication (email and password), Firestore, Cloud Storage for photos, and 3 Cloud Functions (`functions/src/index.ts`)
 - Security rules in [`firestore.rules`](firestore.rules) and [`storage.rules`](storage.rules)
 - Jest and React Native Testing Library, plus `@firebase/rules-unit-testing` against the Firebase emulators
 
@@ -85,6 +85,8 @@ flowchart TB
     auth["Authentication"]
     time["getServerTime<br/>Cloud Function"]
     claim["claimImportedMembership<br/>Cloud Function"]
+    report["reportFailure<br/>Cloud Function"]
+    errors["Error Reporting<br/>emails me"]
     fsrules{{"firestore.rules"}}
     strules{{"storage.rules"}}
     db[("Firestore")]
@@ -97,6 +99,7 @@ flowchart TB
   app -->|sign up, sign in| auth
   app -->|asks for the time| time
   app -->|"sign-in token: am I on the paid list?"| claim
+  app -->|"what failed, with no personal data"| report --> errors
   app -->|reads and writes| fsrules --> db
   app -->|"photos: upload, read, delete"| strules --> photos
   strules -.->|exec or owner?| db
@@ -154,10 +157,11 @@ app/(member)/    the card, partners, change photo
 app/(exec)/      members, payments, photos, events and door scanner, import, partners
 src/card/        the card, the server clock, the offline copy
 src/pwa/         updates, install prompt, service worker
+src/report/      failure reports: what they say, and sending them
 src/domain/      pure logic: membership year, QR format, check-in outcomes, CSV
 src/data/        Firestore and Storage reads and writes
-functions/       Cloud Functions: server time, claiming an imported membership
-scripts/         seed and build helpers, plus two I run by hand: delete-member and orphan-photos
+functions/       Cloud Functions: server time, claiming an imported membership, failure reports
+scripts/         seed and build helpers, plus three I run by hand: delete-member, orphan-photos and read-stack
 tests/           screen tests (tests/app), rules, functions and script tests (tests/rules, tests/functions, tests/scripts)
 docs/            design doc, launch checklist, data inventory
 ```

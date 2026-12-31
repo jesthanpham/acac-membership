@@ -7,6 +7,7 @@ import { serverDate } from '../domain/serverClock';
 import { withTimeout } from '../domain/timeout';
 import type { ImportedMemberDoc, MembershipDoc, UserDoc } from '../types';
 import { db } from '../firebase';
+import { reportFailure } from '../report/reportFailure';
 import { ALREADY_PAID, nextMemberNo, requireServerTime, saveWithNumber, setPayment, UNKNOWN_MEMBER, updateMember } from './memberships';
 import { SaveTimeoutError } from './saving';
 
@@ -151,7 +152,7 @@ async function importChunk(chunk: MemberToImport[], year: string, execUid: strin
   );
   // The rules allow one new member number per save. The group is saved by now, so a failure here must not report it as
   // failed. Rarely needed: someone matched last year got a number then.
-  for (const uid of unnumbered) await giveMemberNo(uid).catch((e) => console.warn('could not give a member number', e));
+  for (const uid of unnumbered) await giveMemberNo(uid).catch((e) => reportFailure('memberNumber', e));
   return count;
 }
 
@@ -206,6 +207,7 @@ export async function importMemberList(rows: MemberToImport[], opts: ImportOptio
       if (lost) throw lost;
       add({ ...(await importChunk(chunk, year, execUid, execName)), failed: [], reason: null });
     } catch (e) {
+      if (!lost) reportFailure('importList', e); // the rest of the list repeats the same error
       if (isHopeless(e)) lost = e;
       add({ imported: 0, renewed: 0, linked: 0, failed: chunk, reason: reasonFor(e) });
     }

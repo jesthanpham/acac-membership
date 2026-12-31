@@ -17,7 +17,7 @@ export default function SignIn() {
 
   const { field, focusInvalid } = useInvalidFocus<keyof typeof problems>();
 
-  const { busy, error, submit } = useSubmit(async () => {
+  const { busy, error, submit } = useSubmit('signIn', async () => {
     setTried(true);
     if (focusInvalid(problems)) return;
     await signInWithEmailAndPassword(auth, normalizeEmail(email), password);

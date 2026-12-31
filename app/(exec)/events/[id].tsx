@@ -7,6 +7,7 @@ import { EventForm } from '@/exec/EventForm';
 import { formatDay } from '@/exec/formatDay';
 import { saveErrorText } from '@/exec/saveError';
 import { useSaving } from '@/exec/useSaving';
+import { reportFailure } from '@/report/reportFailure';
 import { doorTime } from '@/scan/doorResult';
 import { unlockSound } from '@/scan/feedback';
 import { Button } from '@/ui/form';
@@ -64,6 +65,7 @@ export default function EventDetail() {
       setEditing(false);
       return null;
     } catch (e) {
+      reportFailure('eventSave', e);
       return saveErrorText(e, "Couldn't save the event.", true);
     }
   };
@@ -76,6 +78,7 @@ export default function EventDetail() {
         toEvents();
       } catch (e) {
         const notOwner = e instanceof Error && e.message === OWNER_ONLY_DELETE;
+        if (!notOwner) reportFailure('eventDelete', e);
         setDeleteError(notOwner ? OWNER_ONLY_DELETE : saveErrorText(e, "Couldn't delete the event.", true));
       }
     });

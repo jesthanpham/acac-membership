@@ -11,6 +11,7 @@ import { serverNow } from '@/domain/clock';
 import { membershipYear } from '@/domain/membershipYear';
 import { encodeMemberQr } from '@/domain/qr';
 import { isExecRole } from '@/domain/roles';
+import { reportFailure } from '@/report/reportFailure';
 import type { MembershipDoc } from '@/types';
 import { useOnResume } from '@/ui/useOnResume';
 import { useOnline } from './useOnline';
@@ -144,7 +145,7 @@ function usePhotoBytes(path: string | null): { data: string | null; failed: bool
     photoDataUrl(path).then(
       (data) => wanted && setGot({ path, data }),
       (e) => {
-        console.warn('could not load the card photo', e);
+        reportFailure('cardPhoto', e);
         if (wanted) setFailure((f) => ({ path, count: f?.path === path ? f.count + 1 : 1 }));
       },
     );

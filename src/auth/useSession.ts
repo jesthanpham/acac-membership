@@ -3,6 +3,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { createContext, createElement, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { clearSnapshot } from '@/card/cardSnapshot';
 import { auth, db } from '@/firebase';
+import { reportFailure } from '@/report/reportFailure';
 import type { UserDoc } from '@/types';
 import { isSigningUp, subscribeSigningUp } from './signingUp';
 
@@ -84,7 +85,8 @@ function useSessionSubscription(): Session {
             );
           }
         },
-        () => {
+        (e) => {
+          reportFailure('profile', e);
           unsubDoc?.();
           unsubDoc = null;
           if (graceTimer) clearTimeout(graceTimer);

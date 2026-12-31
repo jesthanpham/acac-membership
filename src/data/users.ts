@@ -3,6 +3,7 @@ import { doc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firesto
 import { normalizeEmail } from '@/domain/email';
 import { withTimeout } from '@/domain/timeout';
 import { auth, db } from '@/firebase';
+import { reportFailure } from '@/report/reportFailure';
 import { uploadPhoto } from './photos';
 import { saveNow, SaveTimeoutError } from './saving';
 import { whileSigningUp } from '@/auth/signingUp';
@@ -73,7 +74,7 @@ export async function sendVerification(user: User): Promise<void> {
   try {
     await sendEmailVerification(user);
   } catch (e) {
-    console.warn('sendEmailVerification failed', e);
+    reportFailure('verificationEmail', e);
   }
 }
 
@@ -94,7 +95,7 @@ export function createAccount({ name, email, password, photo }: CreateAccountInp
       try {
         await deleteUser(auth.currentUser ?? cred.user);
       } catch (delErr) {
-        console.warn('could not remove partial account', delErr);
+        reportFailure('removePartialAccount', delErr);
       }
       throw e;
     }

@@ -1,15 +1,19 @@
 import type { ErrorBoundaryProps } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { signOutNow } from '@/auth/useSession';
 import { isChunkLoadError, recoverFromChunkError } from '@/pwa/chunkRecovery';
 import { applyUpdate } from '@/pwa/updates';
+import { reportFailure } from '@/report/reportFailure';
 import { Button } from '@/ui/form';
 import { color, space, type, width } from '@/ui/theme';
 
 /** Shown in place of the whole app when a screen throws. */
 export function CrashScreen({ error, retry }: ErrorBoundaryProps) {
   const [recovering] = useState(() => recoverFromChunkError(error)); // reloads at most once, however often it is asked
+  useEffect(() => {
+    if (!recovering) reportFailure('crash', error);
+  }, [error, recovering]);
   const [signOutFailed, setSignOutFailed] = useState(false);
 
   const reload = () => {

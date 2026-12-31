@@ -85,8 +85,9 @@ If people get locked out, turn enforcement off again on the same page.
 - Leave **Authentication** alone. App Check for it is still a preview, and I haven't checked that the links in the
   confirmation and password emails keep working. Someone could still make accounts with a script, but those accounts
   can't reach the database or photos.
-- The two Cloud Functions aren't covered by the console. To enforce it there too, add `enforceAppCheck: true` to
-  `OPTIONS` in `functions/src/index.ts` and deploy, after the steps above.
+- The Cloud Functions aren't covered by the console. To enforce it there too, add `enforceAppCheck: true` to `OPTIONS`
+  in `functions/src/index.ts` and deploy, after the steps above. `reportFailure` stays off on purpose, so a problem with
+  App Check itself can still be reported.
 - Once it's enforced, a phone or network that blocks Google's reCAPTCHA can't load anything new from the app.
 - The first 10,000 checks a month are free. An open app makes about one an hour.
 - Without the key, App Check is off and the app works as before.
@@ -212,6 +213,27 @@ Offline and updates:
 - [ ] Deploy a small change. The phone shows **Update ready**, and Reload brings in the new version.
 - [ ] As an exec, Members > **Export payments** from the home-screen app. The CSV saves or opens.
 - [ ] iPhone: Share > Add to Home Screen. Android: **Install** under the card. It opens full screen from the icon.
+
+### Get an email when the app fails
+
+Do this once, after the first deploy that has the `reportFailure` function. Without it, reports are saved but nobody is
+told.
+
+1. Google Cloud console > Monitoring > Alerting > **Edit notification channels** > Email > **Add new**: your address.
+2. Google Cloud console > **Error Reporting** (pick project `acacapp-47347`) > **Configure notifications**: tick that
+   address and save.
+
+- [ ] Send a test report. This should show up in Error Reporting within a few minutes, and as an email:
+      ```
+      curl -X POST https://northamerica-northeast2-acacapp-47347.cloudfunctions.net/reportFailure \
+        -H 'Content-Type: application/json' \
+        -d '{"data":{"where":"testReport","kind":"Error","message":"","stack":"","screen":"/","at":"2027-01-01T00:00:00.000Z"}}'
+      ```
+
+You get one email the first time a problem appears, not one per person. Mark it **Resolved** in Error Reporting once it's
+fixed, and you hear again if it comes back. The first word of a report without code lines (`doorCheckIn`) is a label:
+search the repo for it. For a crash, paste its lines into `npm run read-stack` on the computer that deployed, and it shows
+the real file and line. What a report holds is in [`DATA.md`](DATA.md).
 
 ## 9. Fixing a payment mistake
 

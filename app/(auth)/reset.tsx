@@ -16,7 +16,7 @@ export default function Reset() {
 
   const { field, focusInvalid } = useInvalidFocus<'email'>();
 
-  const { busy, error, submit } = useSubmit(async () => {
+  const { busy, error, submit } = useSubmit('passwordReset', async () => {
     setTried(true);
     setSentTo(null);
     if (focusInvalid({ email: problem })) return;

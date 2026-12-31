@@ -12,6 +12,18 @@ test('pages are served with the security headers from firebase.json', async ({ r
   expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
 });
 
+test('a failure on a phone reaches the server, without the address or the id in it', async ({ phone }) => {
+  await signIn(phone, DEMO.member);
+  const reported = phone.waitForResponse((r) => r.url().endsWith('/reportFailure') && r.request().method() === 'POST');
+  await phone.evaluate(() => {
+    void Promise.reject(Object.assign(new Error('users/abc123 for ann@example.com'), { code: 'permission-denied' }));
+  });
+  const answer = await reported;
+  expect(answer.status()).toBe(200);
+  expect(answer.request().postDataJSON().data).toMatchObject({ where: 'uncaught', kind: 'permission-denied', message: '', screen: '/' });
+  await expect.poll(() => phone.evaluate(() => localStorage.getItem('acac.failures.v1'))).toBeNull();
+});
+
 test('this build talks to the emulators and to nothing else', async ({ phone }) => {
   const hosts = new Set<string>();
   phone.context().on('request', (r) => {

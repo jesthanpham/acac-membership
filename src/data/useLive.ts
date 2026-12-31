@@ -1,5 +1,6 @@
 import type { Unsubscribe } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
+import { reportFailure } from '../report/reportFailure';
 import { keepListening } from './keepListening';
 
 /** With no answer at all for this long, treat it as offline. */
@@ -47,7 +48,7 @@ export function useLive<T>(key: string, listen: Listen<T>): Live<T> {
           });
         },
         (e) => {
-          console.warn(`listening to ${key} failed`, e);
+          reportFailure('liveData', e);
           change((old) => ({ ...old, failed: true }));
           fail();
         },

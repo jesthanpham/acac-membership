@@ -24,7 +24,7 @@ export default function SignUp() {
 
   const { field, focusInvalid } = useInvalidFocus<keyof typeof problems>();
 
-  const { busy, error, submit } = useSubmit(async () => {
+  const { busy, error, submit } = useSubmit('signUp', async () => {
     setTried(true);
     if (focusInvalid(problems)) return;
     const file = photo ? await preparePhoto(photo.uri, photo) : null;

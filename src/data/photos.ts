@@ -3,6 +3,7 @@ import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { deleteObject, getBlob, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from '@/firebase';
 import { withTimeout } from '@/domain/timeout';
+import { reportFailure } from '@/report/reportFailure';
 import type { PhotoUploadsDoc } from '../types';
 import { PHOTO_CHANGED } from './memberships';
 import { SaveTimeoutError, saveNow, WRITE_TIMEOUT_MS } from './saving';
@@ -136,7 +137,7 @@ export async function rejectPhoto(uid: string, pendingPath: string): Promise<voi
   if (pendingPath === approvedPath) return;
   // The path is the member's own text, so never delete outside their folder.
   if (!pendingPath.startsWith(`photos/${uid}/`)) return;
-  await deletePhoto(pendingPath).catch((e) => console.warn('could not delete the rejected photo', e));
+  await deletePhoto(pendingPath).catch((e) => reportFailure('deleteRejectedPhoto', e));
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { normalizeUrl, savePartner, type PartnerRow } from '@/data/partners';
+import { reportFailure } from '@/report/reportFailure';
 import { Button, Field } from '@/ui/form';
 import { Notice, SectionTitle } from '@/ui/kit';
 import { space } from '@/ui/theme';
@@ -79,6 +80,7 @@ export function PartnerForm({ partner, nextPosition = 1, onDone, onCancel }: {
         });
         onDone(full.name.trim());
       } catch (e) {
+        reportFailure('partnerSave', e);
         // Saving an edit twice is harmless. Adding twice makes a second partner, and partners can only be hidden.
         const unsure = !partner && e instanceof SaveTimeoutError && e.mayHaveSaved;
         setError(unsure ? "We can't tell if that was saved. Look for it in the list before you add it again." : saveErrorText(e, "Couldn't save the partner.", true));

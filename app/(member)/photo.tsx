@@ -19,7 +19,7 @@ export default function ChangePhoto() {
   const [tried, setTried] = useState(false);
   const [sent, setSent] = useState(false);
 
-  const { busy, error, submit } = useSubmit(async () => {
+  const { busy, error, submit } = useSubmit('sendPhoto', async () => {
     setTried(true);
     if (!photo || !uid) return;
     await submitNewPhoto(uid, await preparePhoto(photo.uri, photo));

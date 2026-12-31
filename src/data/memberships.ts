@@ -10,6 +10,7 @@ import type { PaymentRow } from '../domain/paymentsCsv';
 import { needServerTime, serverDate } from '../domain/serverClock';
 import type { ImportedMemberDoc, MemberCounterDoc, MembershipDoc, PaymentMethod, Role, UndonePayment, UserDoc } from '../types';
 import { db, functions } from '../firebase';
+import { reportFailure } from '../report/reportFailure';
 import { keepListening } from './keepListening';
 import { saveNow } from './saving';
 
@@ -61,7 +62,7 @@ export function watchMyMemberships(
         onStatus?.('ready');
       },
       (e) => {
-        console.warn('watchMyMemberships failed', e);
+        reportFailure('myMemberships', e);
         onStatus?.('error');
         fail();
       },

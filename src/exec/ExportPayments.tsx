@@ -4,6 +4,7 @@ import { listPayments, listPaymentYears } from '@/data/memberships';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
 import { paymentsCsv } from '@/domain/paymentsCsv';
 import { serverDate } from '@/domain/serverClock';
+import { reportFailure } from '@/report/reportFailure';
 import { ConfirmSheet, TextButton, TextTab, TextTabs } from '@/ui/kit';
 import { saveTextFile } from '@/ui/saveTextFile';
 import { color, touch, type } from '@/ui/theme';
@@ -30,7 +31,8 @@ export function ExportPayments({ onNote }: { onNote: (note: ExportNote | null) =
     try {
       const found = await listPaymentYears();
       setYears([...new Set([current, ...found])].sort().reverse());
-    } catch {
+    } catch (e) {
+      reportFailure('paymentYears', e);
       setYears([current]);
       setYearsFailed(true);
     }
@@ -53,7 +55,8 @@ export function ExportPayments({ onNote }: { onNote: (note: ExportNote | null) =
             (unknown ? ` ${unknown} ${unknown === 1 ? 'needs' : 'need'} a look: see the Note column.` : ''),
         });
         setOpen(false);
-      } catch {
+      } catch (e) {
+        reportFailure('exportPayments', e);
         setError("Couldn't export the payments. Check your connection and try again.");
       }
     });
