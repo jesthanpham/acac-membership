@@ -44,6 +44,15 @@ service cloud.firestore {
         && int(year[0:4]) <= request.time.year() + ahead;
     }
 
+    // The membership year label ("2026-27") at a moment. The year starts September 1, Toronto time, which is UTC-4
+    // on that date. Keep this the same as membershipYear() in src/domain/membershipYear.ts.
+    function membershipYearAt(t) {
+      let local = t - duration.value(4, 'h');
+      let start = local.month() >= 9 ? local.year() : local.year() - 1;
+      let end = (start + 1) % 100;
+      return string(start) + (end < 10 ? '-0' : '-') + string(end);
+    }
+
     // Rules' lower() only changes A-Z, but the app's toLowerCase() also changes letters like É. So only the
     // plain ASCII characters are compared, or people with accented capitals could not sign up. İ and the Kelvin
     // sign are swapped first because they are the only other characters that lowercase to an ASCII letter.
@@ -330,6 +339,20 @@ service cloud.firestore {
       // undoing it, which writes a log entry in the same write (undoneCheckins below).
       match /checkins/{uid} {
         allow read: if isExec();
+
+        // The member exists, under this name, and has a payment for this year that wasn't undone. Payments recorded
+        // before voiding existed have no voidedAt or voidedBy. Keep "undone" the same as isPaid() in
+        // src/domain/cardStatus.ts.
+        function paidMember() {
+          let profile = /databases/$(database)/documents/users/$(uid);
+          let payment = /databases/$(database)/documents/memberships/$(membershipYearAt(request.time) + '_' + uid);
+          return exists(profile)
+            && request.resource.data.name == get(profile).data.name
+            && exists(payment)
+            && get(payment).data.get('voidedAt', null) == null
+            && get(payment).data.get('voidedBy', null) == null;
+        }
+
         allow create: if isExec()
           && request.resource.data.keys().hasOnly(['uid', 'name', 'scannedAt', 'scannedBy'])
           && request.resource.data.keys().hasAll(['uid', 'name', 'scannedAt', 'scannedBy'])
@@ -337,7 +360,8 @@ service cloud.firestore {
           && text(request.resource.data.name, 100)
           && request.resource.data.scannedBy == request.auth.uid
           && request.resource.data.scannedAt == request.time
-          && exists(/databases/$(database)/documents/events/$(eventId));
+          && exists(/databases/$(database)/documents/events/$(eventId))
+          && paidMember();
 
         // The entry that goes with deleting this check-in: new in this write, and made by this exec now. What else
         // it has to say is checked where it is created. Keep its ID the same as undoneId() in src/data/events.ts.

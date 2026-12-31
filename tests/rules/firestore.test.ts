@@ -729,7 +729,9 @@ describe('check-ins', () => {
   it('exec and owner read and record', async () => {
     await assertSucceeds(getDoc(doc(as('exec1'), 'events/e1/checkins/alice')));
     await assertSucceeds(create('exec1'));
-    await assertSucceeds(setDoc(doc(as('owner1'), 'events/e1/checkins/carol'), checkin({ uid: 'carol', scannedBy: 'owner1' })));
+    await seedDoc('users/carol', memberUser('carol', { name: 'carol' }));
+    await seedDoc(`memberships/${YEAR}_carol`, { uid: 'carol', year: YEAR, method: 'cash', markedBy: 'exec1', paidAt: new Date() });
+    await assertSucceeds(setDoc(doc(as('owner1'), 'events/e1/checkins/carol'), checkin({ uid: 'carol', name: 'carol', scannedBy: 'owner1' })));
   });
   it('member cannot read or write attendance, their own included', async () => {
     await assertFails(getDoc(doc(as('alice'), 'events/e1/checkins/alice')));

@@ -53,10 +53,11 @@ The rules check the shape of every write, not only who sends it.
   reads Firebase Authentication and answers yes only if the confirmed address is the one on their `users` record.
 - `importedMembers`: execs, and every write records who made it in `importedBy`. An entry can't go straight from one
   member to another.
-- `events`: execs. Check-ins are written once by the exec who scanned and never edited. An exec can undo one: the rules
-  only take the delete together with a new log entry that copies it, under their own uid and the server's time, and only
-  take such an entry together with that delete. Nobody can edit an entry. Owners can delete a check-in with no entry,
-  which deleting an event needs.
+- `events`: execs. Check-ins are written once by the exec who scanned and never edited. The rules only take one for a
+  member who has a profile under that name and a payment for this membership year that wasn't undone. An exec can undo
+  one: the rules only take the delete together with a new log entry that copies it, under their own uid and the server's
+  time, and only take such an entry together with that delete. Nobody can edit an entry. Owners can delete a check-in
+  with no entry, which deleting an event needs.
 - A phone still running the old app can't undo. If an owner deletes an event from one, its log entries stay behind.
 - `partners`: execs. Links must be web addresses.
 - Photos: members add JPEGs under 2 MB to their own folder. Nobody can overwrite a file. Each account can send 20, then
