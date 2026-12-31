@@ -44,6 +44,15 @@ service cloud.firestore {
         && int(year[0:4]) <= request.time.year() + ahead;
     }
 
+    // The membership year label ("2026-27") at a moment. The year starts September 1, Toronto time, which is UTC-4
+    // on that date. Keep this the same as membershipYear() in src/domain/membershipYear.ts.
+    function membershipYearAt(t) {
+      let local = t - duration.value(4, 'h');
+      let start = local.month() >= 9 ? local.year() : local.year() - 1;
+      let end = (start + 1) % 100;
+      return string(start) + (end < 10 ? '-0' : '-') + string(end);
+    }
+
     // Rules' lower() only changes A-Z, but the app's toLowerCase() also changes letters like É. So only the
     // plain ASCII characters are compared, or people with accented capitals could not sign up. İ and the Kelvin
     // sign are swapped first because they are the only other characters that lowercase to an ASCII letter.
@@ -195,11 +204,22 @@ service cloud.firestore {
         return [name, name.trim()];
       }
 
+      // An imported payment takes no money now, so it must say why: an exec checked their ID against the name on the
+      // list, or an import carried last year's match over. Phones on the old app send neither and are refused.
+      function proofOk() {
+        return request.resource.data.method == 'imported'
+          ? request.resource.data.keys().hasAny(['idChecked', 'carriedOver'])
+            && request.resource.data.get('idChecked', true) == true
+            && request.resource.data.get('carriedOver', true) == true
+          : !request.resource.data.keys().hasAny(['idChecked', 'carriedOver']);
+      }
+
       // A payment as an exec records it. The ID is {year}_{uid}; year matches membershipYear() in the app.
       // `extra` is what may be there besides the usual fields.
       function paymentOk(extra) {
         return request.resource.data.keys().hasOnly(
-            ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'].concat(extra))
+            ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy', 'idChecked', 'carriedOver']
+              .concat(extra))
           && request.resource.data.keys().hasAll(
             ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'])
           && request.resource.data.uid is string
@@ -210,7 +230,8 @@ service cloud.firestore {
           && (request.resource.data.markedByName == null || request.resource.data.markedByName in ownNames())
           && request.resource.data.paidAt == request.time
           && request.resource.data.voidedAt == null
-          && request.resource.data.voidedBy == null;
+          && request.resource.data.voidedBy == null
+          && proofOk();
       }
 
       function voidOk() {
@@ -227,7 +248,9 @@ service cloud.firestore {
           'markedByName': resource.data.get('markedByName', null),
           'paidAt': resource.data.paidAt,
           'voidedAt': resource.data.voidedAt,
-          'voidedBy': resource.data.get('voidedBy', null)
+          'voidedBy': resource.data.get('voidedBy', null),
+          'idChecked': resource.data.get('idChecked', null),
+          'carriedOver': resource.data.get('carriedOver', null)
         }]);
       }
 
@@ -292,29 +315,57 @@ service cloud.firestore {
           && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
       }
 
-      function countOk() {
-        return request.resource.data.nonMemberCount is int && request.resource.data.nonMemberCount >= 0;
-      }
-
+      // The non-member count has its own document (counts below). A phone on the old app still sends a zero here when
+      // it makes an event. It can't change it, so its +1 shows an error rather than saving where nobody looks.
       allow create: if isExec()
         && request.resource.data.keys().hasOnly(['name', 'date', 'createdBy', 'nonMemberCount'])
-        && request.resource.data.keys().hasAll(['name', 'date', 'createdBy', 'nonMemberCount'])
+        && request.resource.data.keys().hasAll(['name', 'date', 'createdBy'])
         && eventNameOk()
         && eventDateOk()
-        && countOk()
+        && (!('nonMemberCount' in request.resource.data)
+          || (request.resource.data.nonMemberCount is int && request.resource.data.nonMemberCount == 0))
         && request.resource.data.createdBy == request.auth.uid;
 
       allow update: if isExec()
-        && changed().hasOnly(['name', 'date', 'nonMemberCount'])
+        && changed().hasOnly(['name', 'date'])
         && (!('name' in changed()) || eventNameOk())
-        && (!('date' in changed()) || eventDateOk())
-        && (!('nonMemberCount' in changed()) || countOk());
+        && (!('date' in changed()) || eventDateOk());
 
       allow delete: if isOwner();
 
-      // The attendance record: written once by the exec who scanned, never edited.
+      // How many non-members came. It is not on the event, which every check-in reads.
+      match /counts/nonMembers {
+        allow read: if isExec();
+
+        allow create, update: if isExec()
+          && request.resource.data.keys().hasOnly(['count'])
+          && request.resource.data.keys().hasAll(['count'])
+          && request.resource.data.count is int
+          && request.resource.data.count >= 0
+          && existsAfter(/databases/$(database)/documents/events/$(eventId));
+
+        // Only as part of deleting the event, or the count would fall back to the number on the event.
+        allow delete: if isOwner() && !existsAfter(/databases/$(database)/documents/events/$(eventId));
+      }
+
+      // The attendance record: written once by the exec who scanned, never edited. An exec can take one away only by
+      // undoing it, which writes a log entry in the same write (undoneCheckins below).
       match /checkins/{uid} {
         allow read: if isExec();
+
+        // The member exists, under this name, and has a payment for this year that wasn't undone. Payments recorded
+        // before voiding existed have no voidedAt or voidedBy. Keep "undone" the same as isPaid() in
+        // src/domain/cardStatus.ts.
+        function paidMember() {
+          let profile = /databases/$(database)/documents/users/$(uid);
+          let payment = /databases/$(database)/documents/memberships/$(membershipYearAt(request.time) + '_' + uid);
+          return exists(profile)
+            && request.resource.data.name == get(profile).data.name
+            && exists(payment)
+            && get(payment).data.get('voidedAt', null) == null
+            && get(payment).data.get('voidedBy', null) == null;
+        }
+
         allow create: if isExec()
           && request.resource.data.keys().hasOnly(['uid', 'name', 'scannedAt', 'scannedBy'])
           && request.resource.data.keys().hasAll(['uid', 'name', 'scannedAt', 'scannedBy'])
@@ -322,8 +373,48 @@ service cloud.firestore {
           && text(request.resource.data.name, 100)
           && request.resource.data.scannedBy == request.auth.uid
           && request.resource.data.scannedAt == request.time
-          && exists(/databases/$(database)/documents/events/$(eventId));
-        allow delete: if isOwner();
+          && exists(/databases/$(database)/documents/events/$(eventId))
+          && paidMember();
+
+        // The entry that goes with deleting this check-in: new in this write, and made by this exec now. What else
+        // it has to say is checked where it is created. Keep its ID the same as undoneId() in src/data/events.ts.
+        function undoLogged() {
+          let log = /databases/$(database)/documents/events/$(eventId)/undoneCheckins/$(uid + '_' + string(resource.data.scannedAt.toMillis()));
+          return !exists(log)
+            && existsAfter(log)
+            && getAfter(log).data.undoneBy == request.auth.uid
+            && getAfter(log).data.undoneAt == request.time;
+        }
+
+        // Owners delete check-ins without an entry, as part of deleting the event.
+        allow delete: if isOwner() || (isExec() && undoLogged());
+      }
+
+      // One entry for each undone check-in: what it said, who undid it and when. Never edited.
+      match /undoneCheckins/{logId} {
+        allow read: if isExec();
+
+        // Only together with the undo itself: the check-in is there before this write and gone after it, and the
+        // entry is a true copy of it.
+        function copyOfUndone() {
+          let entry = request.resource.data;
+          let checkin = /databases/$(database)/documents/events/$(eventId)/checkins/$(entry.uid);
+          return entry.keys().hasOnly(['uid', 'name', 'scannedAt', 'scannedBy', 'undoneBy', 'undoneAt'])
+            && entry.keys().hasAll(['uid', 'name', 'scannedAt', 'scannedBy', 'undoneBy', 'undoneAt'])
+            && logId == entry.uid + '_' + string(entry.scannedAt.toMillis())
+            && exists(checkin)
+            && !existsAfter(checkin)
+            && entry.uid == get(checkin).data.uid
+            && entry.name == get(checkin).data.name
+            && entry.scannedAt == get(checkin).data.scannedAt
+            && entry.scannedBy == get(checkin).data.scannedBy
+            && entry.undoneBy == request.auth.uid
+            && entry.undoneAt == request.time;
+        }
+
+        allow create: if isExec() && copyOfUndone();
+        // Only as part of deleting the event: with it, or after it.
+        allow delete: if isOwner() && !existsAfter(/databases/$(database)/documents/events/$(eventId));
       }
     }
 

@@ -16,11 +16,13 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 | Firestore `users/{uid}` | Name, `searchName` (the name in lowercase), email, role, paths of the approved and waiting photo, created time, and a member number (`memberNo`) given at the first payment and never reused | The member, and execs | By hand. The rules let nobody delete it. |
 | Cloud Storage `photos/{uid}/{number}.jpg` | The selfie, a 480 x 480 JPEG. One new file per photo sent. | The member, and execs | Execs. Rejecting a photo deletes it. Members can't, not even their own. |
 | Firestore `photoUploads/{uid}` | How many photos the member has sent, and when the last one was. It limits uploads. | The member | By hand. The rules let nobody delete it. |
-| Firestore `memberships/{year}_{uid}` | uid, year, payment method, time, uid and name of the exec who recorded it, and if it was undone, when and by whom (uid) | The member for their own, and execs | By hand. The rules let nobody delete it. |
+| Firestore `memberships/{year}_{uid}` | uid, year, payment method, time, uid and name of the exec who recorded it, whether their ID was checked (`idChecked`) or the match was carried over from last year (`carriedOver`), and if it was undone, when and by whom (uid) | The member for their own, and execs | By hand. The rules let nobody delete it. |
 | Firestore `importedMembers/{email}` | Name and email of everyone on the paid list, including people who never sign up. The uid that claimed it, the exec who imported or matched it (`importedBy`), and earlier years' name and claimant (`previousYears`). | Execs | Owner only |
 | Firestore `counters/members` | The next member number and the uid of the last person numbered | Execs | Nobody |
-| Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name, scan time, uid of the exec who scanned. This is an attendance record. | Execs | Owner only. Deleting an event in the app deletes its check-ins. |
-| Firestore `events/{id}` | Event name, date, uid of the exec who made it, number of non-members (no names) | Execs | Owner only |
+| Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name, scan time, uid of the exec who scanned. This is an attendance record. | Execs | Execs, one at a time, by undoing it on the event page, which keeps a log entry (next row). Owners without one. Deleting an event in the app deletes its check-ins. |
+| Firestore `events/{id}/undoneCheckins/{uid}_{scan time in ms}` | An undone check-in: uid, a copy of the member's name, scan time, uid of the exec who scanned, uid of the exec who undid it, and when. No screen shows it. | Execs | Owner only, and only as part of deleting the event. Deleting an event in the app deletes them. |
+| Firestore `events/{id}` | Event name, date, uid of the exec who made it. Events made before the non-member count moved also keep the old number, which nothing changes any more. | Execs | Owner only |
+| Firestore `events/{id}/counts/nonMembers` | Number of non-members (no names) | Execs | Owner only, and only as part of deleting the event. Deleting an event in the app deletes it. |
 | Firestore `partners/{id}` | None (business names and discounts) | Members for visible ones, execs for all | Execs. The app only hides them. |
 
 Some data goes to places I don't control. If App Check is on, Google's reCAPTCHA runs in the app and gets technical
@@ -43,11 +45,24 @@ The rules check the shape of every write, not only who sends it.
   their own role or make an owner.
 - `memberships`: execs only, under their own uid and name (or no name) and the server's time, for a year that starts this calendar year or
   last. A payment can't be edited, only undone (`voidedAt`, `voidedBy`). An undone one can be replaced by a new payment
-  on the same record, which keeps the undone one in a `previous` list so the export still shows it. The `claimImportedMembership` function also writes here, for
-  people on the paid list.
+  on the same record, which keeps the undone one in a `previous` list so the export still shows it. An `imported` payment
+  an exec records also needs `idChecked` (Match to paid list: the exec ticked that the person's ID shows the name on the
+  list entry) or `carriedOver` (an import repeating last year's match). The rules only see the field, so an exec writing
+  to the database directly could set it without looking. The `claimImportedMembership` function also writes here, for
+  people on the paid list who confirmed their email, with neither field.
+- Whether an account has confirmed its email is not stored in Firestore. Execs ask the `isEmailConfirmed` function, which
+  reads Firebase Authentication and answers yes only if the confirmed address is the one on their `users` record.
 - `importedMembers`: execs, and every write records who made it in `importedBy`. An entry can't go straight from one
   member to another.
-- `events`: execs. Check-ins are written once by the exec who scanned and never edited.
+- `events`: execs. After an event is made only its name and date can change. The non-member count is in its own
+  document, so that counting someone doesn't hold up a check-in; it is a whole number, 0 or more. Check-ins are written
+  once by the exec who scanned and never edited. The rules only take one for a member who has a profile under that name
+  and a payment for this membership year that wasn't undone. An exec can undo one: the rules only take the delete
+  together with a new log entry that copies it, under their own uid and the server's time, and only take such an entry
+  together with that delete. Nobody can edit an entry. Owners can delete a check-in with no entry, which deleting an
+  event needs.
+- A phone still running the old app can't undo, and its +1 and −1 show an error. If an owner deletes an event from one,
+  its log entries and its non-member count stay behind.
 - `partners`: execs. Links must be web addresses.
 - Photos: members add JPEGs under 2 MB to their own folder. Nobody can overwrite a file. Each account can send 20, then
   one a day. The app counts each photo in `photoUploads` first, and the photo rules only take the one just counted.
@@ -75,6 +90,7 @@ It deletes:
 - The sign-in account and `users/{uid}`.
 - Every file under `photos/{uid}/`, old ones included, and their `photoUploads/{uid}` count.
 - Their check-ins, so those events list one fewer name.
+- Log entries of their undone check-ins, which hold their name.
 - The paid-list entry with their email, unless another account claimed it, or this account never confirmed that email
   and never claimed the entry. Anyone can sign up with someone else's email, so that entry is kept and listed for you to
   check.
@@ -84,7 +100,7 @@ It keeps, and lists where it can:
 - Payments in `memberships`, unless you add `--delete-memberships`. They hold the member's uid, not their name. The export
   shows them as `(no user record)`.
 - Paid-list entries under a different email that were matched to them, now or in an earlier year.
-- Their uid on things they did as an exec (`markedBy`, `voidedBy`, `importedBy`). The script clears their **name**
+- Their uid on things they did as an exec (`markedBy`, `voidedBy`, `importedBy`, `scannedBy`, `undoneBy`). The script clears their **name**
   from payments they recorded (`markedByName`) and prints how many it cleared.
 
 It can't reach backups, Google's logs, or copies on phones. A sign-in token already on a phone can keep working for up to

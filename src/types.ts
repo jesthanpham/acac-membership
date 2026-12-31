@@ -29,6 +29,8 @@ export interface UndonePayment {
   paidAt: Timestamp;
   voidedAt: Timestamp | null;
   voidedBy: string | null;
+  idChecked?: true | null;            // always written now, null if the payment had none; missing on old entries
+  carriedOver?: true | null;          // the same
 }
 export interface MembershipDoc {      // memberships/{year}_{uid}
   uid: string;
@@ -39,6 +41,10 @@ export interface MembershipDoc {      // memberships/{year}_{uid}
   paidAt: Timestamp;                  // for imported: when it was claimed, not when they paid
   voidedAt?: Timestamp | null;        // set when an exec undid the payment; missing on old docs
   voidedBy?: string | null;
+  // An imported payment an exec records has one of these two, or the rules refuse it. Cash and e-transfer have neither,
+  // and nor do imported ones the server claimed or that were saved before these existed.
+  idChecked?: true | null;            // matched by hand after checking their ID against the name on the list
+  carriedOver?: true | null;          // carried over by an import from last year's match
   previous?: UndonePayment[];         // undone payments this one replaced, oldest first; missing if none
 }
 export interface ImportedMemberDoc {  // importedMembers/{email}
@@ -52,13 +58,22 @@ export interface EventDoc {           // events/{eventId}
   name: string;
   date: string;                       // "YYYY-MM-DD"
   createdBy: string;
-  nonMemberCount: number;
+  nonMemberCount?: number;            // only on events made before the count moved to its own doc, or by an old phone
+}
+/** Apart from the event, which every check-in reads, so that counting someone doesn't make a check-in start over. */
+export interface NonMemberCountDoc {  // events/{eventId}/counts/nonMembers
+  count: number;
 }
 export interface CheckinDoc {         // events/{eventId}/checkins/{uid}
   uid: string;
   name: string;
   scannedAt: Timestamp;
   scannedBy: string;
+}
+/** A check-in an exec took back. */
+export interface UndoneCheckinDoc extends CheckinDoc {  // events/{eventId}/undoneCheckins/{uid}_{scannedAt in ms}
+  undoneBy: string;
+  undoneAt: Timestamp;
 }
 export interface PartnerDoc {         // partners/{partnerId}
   name: string;

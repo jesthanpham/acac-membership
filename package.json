@@ -49,7 +49,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "build:web": "expo export --platform web --source-maps && node scripts/inject-head.mjs && workbox generateSW workbox-config.js",
+    "build:web": "node scripts/check-build-env.mjs && expo export --platform web --source-maps && node scripts/inject-head.mjs && workbox generateSW workbox-config.js",
     "test": "jest",
     "test:rules": "npm --prefix functions run build && firebase emulators:exec --only firestore,storage,functions,auth \"jest -c jest.rules.config.js --runInBand\"",
     "test:e2e": "node e2e/run.mjs phone",

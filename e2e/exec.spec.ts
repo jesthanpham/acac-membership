@@ -41,6 +41,18 @@ test('with the camera blocked, someone can be checked in by name, and only once'
   await expect(phone.getByRole('alert').filter({ hasText: 'Already checked in' })).toContainText('Benz Pham');
 });
 
+test('the non-member count loads, goes up with +1 and shows on the event page', async ({ phone }) => {
+  await signIn(phone, DEMO.exec);
+  await phone.goto('/events/demo-winter-social/scan');
+  await expect(phone.getByText('Non-members: 7', { exact: true })).toBeVisible();
+  await phone.getByRole('button', { name: '+1 non-member' }).click();
+  await expect(phone.getByText(/^Saving /)).toHaveCount(0);
+  await expect(phone.getByText('Non-members: 8', { exact: true })).toBeVisible();
+  // A fresh load, so this is the number that was saved.
+  await phone.goto('/events/demo-winter-social');
+  await expect(phone.getByLabel('Non-members: 8')).toBeVisible();
+});
+
 test('a list pasted from Google Forms is previewed, then imported without its bad line', async ({ phone }) => {
   await signIn(phone, DEMO.exec);
   await phone.goto('/import');

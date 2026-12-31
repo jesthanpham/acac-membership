@@ -39,6 +39,7 @@ What actually enforces membership:
 
 - The door scanner reads the member's record and photo from the database, whatever their screen says. The QR code only holds the member's ID, so a copied code still brings up the real owner's face.
 - Only execs can record a payment. The database rules check this, not just the app.
+- The rules only save a check-in for a member who has paid for this year.
 - A new photo waits until an exec approves it, next to the current one. The card keeps the old photo until then.
 - A second scan of the same card at one event shows when it was first scanned.
 
@@ -50,25 +51,28 @@ At the booth, a student signs up and their card says Not paid yet. They pay, an 
 
 About 150 people paid for 2026-27 before the app existed. An exec imports that list as a CSV. When someone on it signs up with the same email and confirms it, the `claimImportedMembership` Cloud Function (code that runs on Firebase's servers) marks them paid. An exec still has to approve their photo.
 
+If they signed up with another email, an exec can match them to their entry by hand (Match to paid list). The exec has to check their ID against the name on the list first, and the payment records that they did. The app also shows execs whether an account's email is confirmed, since anyone can sign up with someone else's address.
+
 A membership covers one school year (Sept 1 to Aug 31, Toronto time). Undo payment keeps the record, marked as voided with who undid it. Marking that person paid again for the same year replaces it. Export payments saves one year as a CSV for the treasurer, including undone payments and people on the imported list who haven't signed up.
 
 ## At the door
 
 An exec opens an event's scanner on their phone:
 
-- Green "Member price", with their photo. Attendance is saved.
+- Green "Member price", with their photo. Attendance is saved. It clears itself 1.5 seconds after the photo shows.
+- Amber "Photo didn't load. Check ID." if the photo fails or takes more than 4 seconds. Attendance is saved, and the screen waits for a tap.
 - Amber "Paid, no approved photo. Check ID." Attendance is saved.
 - "Already checked in at 7:42 pm" for a repeat scan.
 - "Not paid: regular price". Nobody is turned away.
 
-Execs can also check someone in by name, and count non-members with +1 and −1 (no names). Several execs can scan the same event at once.
+Execs can also check someone in by name, undo a mistaken check-in on the event page (the undo is logged), and count non-members with +1 and −1 (no names). Several execs can scan the same event at once.
 
 Campus doors often have bad signal, so the app is a PWA (a website that can be added to the home screen and open offline). It keeps the last checked card and photo on the phone. The scanner itself needs a connection. When a new version is out, an "Update ready" bar offers a reload.
 
 ## Stack
 
 - Expo Router (React Native) and TypeScript, exported for the web
-- Firebase: Authentication (email and password), Firestore, Cloud Storage for photos, and 3 Cloud Functions (`functions/src/index.ts`)
+- Firebase: Authentication (email and password), Firestore, Cloud Storage for photos, and 4 Cloud Functions (`functions/src/index.ts`)
 - Security rules in [`firestore.rules`](firestore.rules) and [`storage.rules`](storage.rules)
 - Jest and React Native Testing Library, plus `@firebase/rules-unit-testing` against the Firebase emulators
 
@@ -85,6 +89,7 @@ flowchart TB
     auth["Authentication"]
     time["getServerTime<br/>Cloud Function"]
     claim["claimImportedMembership<br/>Cloud Function"]
+    confirmed["isEmailConfirmed<br/>Cloud Function"]
     report["reportFailure<br/>Cloud Function"]
     errors["Error Reporting<br/>emails me"]
     fsrules{{"firestore.rules"}}
@@ -99,6 +104,7 @@ flowchart TB
   app -->|sign up, sign in| auth
   app -->|asks for the time| time
   app -->|"sign-in token: am I on the paid list?"| claim
+  app -->|"exec: is this email confirmed?"| confirmed --> auth
   app -->|"what failed, with no personal data"| report --> errors
   app -->|reads and writes| fsrules --> db
   app -->|"photos: upload, read, delete"| strules --> photos
@@ -142,7 +148,7 @@ npm run typecheck
 npm run lint
 ```
 
-The browser tests need Chromium once: `npx playwright install chromium`. They cover sign-up, marking paid and undoing it, the offline card, roles, door check-in by name and the list import. `npm run screenshots` retakes the images above.
+The browser tests need Chromium once: `npx playwright install chromium`. They cover sign-up, marking paid and undoing it, the offline card, roles, door check-in by name, the non-member count and the list import. `npm run screenshots` retakes the images above.
 
 CI runs all five on every pull request and every push to `main`, and checks that the web app builds with its offline files. It has no secrets and doesn't deploy.
 
@@ -160,7 +166,7 @@ src/pwa/         updates, install prompt, service worker
 src/report/      failure reports: what they say, and sending them
 src/domain/      pure logic: membership year, QR format, check-in outcomes, CSV
 src/data/        Firestore and Storage reads and writes
-functions/       Cloud Functions: server time, claiming an imported membership, failure reports
+functions/       Cloud Functions: server time, claiming an imported membership, whether an email is confirmed, failure reports
 scripts/         seed and build helpers, plus three I run by hand: delete-member, orphan-photos and read-stack
 tests/           screen tests (tests/app), rules, functions and script tests (tests/rules, tests/functions, tests/scripts)
 docs/            design doc, launch checklist, data inventory

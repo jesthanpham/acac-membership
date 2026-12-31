@@ -4,7 +4,7 @@ type Endpoint = { platform?: string; maxInstances?: unknown; concurrency?: unkno
 const endpoints = Object.entries(fns).map(([name, fn]) => [name, (fn as unknown as { __endpoint: Endpoint }).__endpoint] as const);
 
 test('every function is covered', () => {
-  expect(endpoints.map(([name]) => name).sort()).toEqual(['claimImportedMembership', 'getServerTime', 'reportFailure']);
+  expect(endpoints.map(([name]) => name).sort()).toEqual(['claimImportedMembership', 'getServerTime', 'isEmailConfirmed', 'reportFailure']);
 });
 
 // The budget alert does not stop spending, so every function needs its own ceiling.

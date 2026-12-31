@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { findListEntry } from '@/data/imports';
-import { ALREADY_PAID, markPaid, NAME_CHANGED, PAYMENT_CHANGED, PHOTO_CHANGED, voidMembership } from '@/data/memberships';
+import { ALREADY_PAID, isEmailConfirmed, markPaid, NAME_CHANGED, PAYMENT_CHANGED, PHOTO_CHANGED, voidMembership } from '@/data/memberships';
 import { isPaid } from '@/domain/cardStatus';
 import { formatYear } from '@/domain/membershipYear';
+import { withTimeout } from '@/domain/timeout';
+import { reportFailure } from '@/report/reportFailure';
 import type { MembershipDoc } from '@/types';
 import { Button } from '@/ui/form';
 import { ConfirmSheet, Notice, SectionTitle } from '@/ui/kit';
 import { color, space, type } from '@/ui/theme';
 import { E_TRANSFER } from '@/ui/words';
 import { formatMoment } from './formatDay';
-import { MatchToPaidList } from './MatchToPaidList';
+import { MatchToPaidList, type EmailStatus } from './MatchToPaidList';
 import { PhotoTile, type ShownPhoto } from './MemberPhotos';
-import type { SectionProps } from './useMember';
+import { LOAD_TIMEOUT_MS, type SectionProps } from './useMember';
 
 type Method = 'cash' | 'etransfer';
 /** How long a waiting photo may hold up a payment at the booth before the exec can go on without it. */
@@ -77,6 +79,50 @@ function Paid({ uid, member, membership, year, exec, busy, change, onNote }: Pro
   );
 }
 
+/** Asks the server each time the member is loaded. Until it answers for this load, the status is "checking". */
+function useEmailStatus(uid: string, member: Props['member']): EmailStatus {
+  const [answer, setAnswer] = useState<{ uid: string; member: Props['member']; status: EmailStatus } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const answered = (status: EmailStatus) => live && setAnswer({ uid, member, status });
+    withTimeout(isEmailConfirmed(uid), LOAD_TIMEOUT_MS, () => new Error('Checking the email took too long')).then(
+      (confirmed) => answered(confirmed ? 'confirmed' : 'unconfirmed'),
+      (e) => {
+        if (!live) return;
+        reportFailure('emailStatus', e);
+        answered('failed');
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [uid, member]);
+  return answer?.uid === uid && answer.member === member ? answer.status : 'checking';
+}
+
+/** The notice for someone whose own email is on the paid list. Only a confirmed email shows the entry is theirs. */
+function listedText(status: EmailStatus, email: string, year: string, undone: boolean): string {
+  const on = `${email} is on the ${formatYear(year)} paid list`;
+  // After an undo the server leaves the next payment to an exec, so confirming the email does nothing.
+  if (status === 'confirmed') {
+    return `${on}, so they have already paid. Don't take payment again. ${
+      undone ? 'Use Match to paid list.' : 'Their card turns on when they next open it, or use Match to paid list now.'
+    }`;
+  }
+  const lead = status === 'unconfirmed' ? 'Email not confirmed.' : "Couldn't check yet whether their email is confirmed.";
+  const next = undone
+    ? "If it is, don't take payment: check their ID and use Match to paid list."
+    : "If it is, don't take payment: their card turns on once they confirm it, or check their ID and use Match to paid list.";
+  return `${lead} ${on}, but it may not be theirs. ${next}`;
+}
+
+/** The same, short, ahead of the question about taking money. */
+function listedQuestion(status: EmailStatus, email: string): string {
+  if (status === 'confirmed') return `${email} is on the paid list, so they may have paid already. `;
+  const lead = status === 'unconfirmed' ? 'Email not confirmed' : "Couldn't check yet whether their email is confirmed";
+  return `${lead}: ${email} is on the paid list but may not be theirs. Check their ID before you take money. `;
+}
+
 function Unpaid(props: Props) {
   const { uid, member, membership, year, exec, busy, change, onNote, waiting } = props;
   const [method, setMethod] = useState<Method>('cash');
@@ -102,6 +148,8 @@ function Unpaid(props: Props) {
   const undoneOn = dayOf(membership?.voidedAt);
 
   // Someone on the paid list who signed up with that email, but hasn't confirmed it, shows up here as not paid.
+  // Anyone can sign up with someone else's email, so ask whether this one is confirmed.
+  const emailStatus = useEmailStatus(uid, member);
   const [listed, setListed] = useState<string | null>(null);
   // Not after their list payment itself was undone: that frees the entry, and whoever undid it had a reason.
   const undone = membership?.method === 'imported';
@@ -157,14 +205,7 @@ function Unpaid(props: Props) {
   return (
     <>
       {membership ? <Text style={styles.detail}>An earlier payment was undone{undoneOn ? ` on ${undoneOn}` : ''}.</Text> : null}
-      {onList ? (
-        <Notice tone="warn">
-          {`${member.email} is on the ${formatYear(year)} paid list, so they have already paid. Don't take payment again. ${
-            // After an undo the server leaves the next payment to an exec, so confirming the email does nothing.
-            membership ? 'Use Match to paid list.' : 'Their card turns on once they confirm their email, or use Match to paid list now.'
-          }`}
-        </Notice>
-      ) : null}
+      {onList ? <Notice tone="warn">{listedText(emailStatus, member.email, year, membership !== null)}</Notice> : null}
       {own ? (
         <Notice>Another exec has to mark you paid while your new photo is waiting.</Notice>
       ) : photoFailed ? (
@@ -176,11 +217,11 @@ function Unpaid(props: Props) {
         <Button label="Mark paid: cash" disabled={blocked} onPress={() => ask('cash')} />
         <Button label={`Mark paid: ${E_TRANSFER}`} disabled={blocked} onPress={() => ask('etransfer')} />
       </View>
-      <MatchToPaidList {...props} />
+      <MatchToPaidList {...props} emailStatus={emailStatus} />
       <ConfirmSheet
         visible={asking}
         title={`Mark ${member.name} paid: ${METHOD[method]}?`}
-        body={`${onList ? `${member.email} is on the paid list, so they may have paid already. ` : ''}This records a ${METHOD[method]} payment for ${formatYear(year)} under your name. ${effect}`}
+        body={`${onList ? listedQuestion(emailStatus, member.email) : ''}This records a ${METHOD[method]} payment for ${formatYear(year)} under your name. ${effect}`}
         confirmLabel={skipPhoto ? 'Mark paid without approving the photo' : 'Mark paid'}
         busy={busy === 'pay'}
         error={error}

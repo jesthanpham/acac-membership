@@ -250,6 +250,71 @@ describe('claimImportedMembership and who gets the entry', () => {
   });
 });
 
+describe('isEmailConfirmed', () => {
+  type Fns = ReturnType<typeof getFunctions>;
+  const ask = async (fns: Fns, data: unknown) => (await httpsCallable<unknown, unknown>(fns, 'isEmailConfirmed')(data)).data;
+  async function person(email: string, verified: boolean, role = 'member') {
+    const p = await signUp(email, verified);
+    await writeDoc(`users/${p.uid}`, { name: 'N', email: email.toLowerCase(), role });
+    return p;
+  }
+  /** As the Auth server would after they changed their sign-in email and confirmed the new one. */
+  async function changeAuthEmail(uid: string, email: string) {
+    const r = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-key', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+      body: JSON.stringify({ localId: uid, email, emailVerified: true }),
+    });
+    expect(r.ok).toBe(true);
+  }
+
+  it('refuses a signed-out caller', async () => {
+    const app = initializeApp({ apiKey: 'demo-key', projectId: PROJECT_ID }, `t${n++}`);
+    apps.push(app);
+    const fns = getFunctions(app, 'northamerica-northeast2');
+    connectFunctionsEmulator(fns, '127.0.0.1', 5001);
+    await expect(ask(fns, { uid: 'x' })).rejects.toMatchObject({ code: 'functions/unauthenticated' });
+  });
+
+  it('refuses a member, about themselves or others, and someone with no profile', async () => {
+    const me = await person('m@example.com', true);
+    const other = await person('o@example.com', true);
+    const bare = await signUp('bare@example.com', true);
+    for (const [fns, uid] of [[me.fns, me.uid], [me.fns, other.uid], [bare.fns, other.uid]] as const) {
+      await expect(ask(fns, { uid })).rejects.toMatchObject({ code: 'functions/permission-denied' });
+    }
+  });
+
+  it.each(['exec', 'owner'])('tells an %s only whether the email is confirmed', async (role) => {
+    const boss = await person('boss@example.com', false, role);
+    const yes = await person('Ann@Example.com', true);
+    const no = await person('bo@example.com', false);
+    expect(await ask(boss.fns, { uid: yes.uid })).toStrictEqual({ confirmed: true });
+    expect(await ask(boss.fns, { uid: no.uid })).toStrictEqual({ confirmed: false });
+  });
+
+  it('says no when the confirmed address is not the one on their profile, which is the one the app looks up', async () => {
+    const boss = await person('boss@example.com', true, 'exec');
+    const p = await person('ann@example.com', false);
+    await changeAuthEmail(p.uid, 'mallory@example.com');
+    expect(await ask(boss.fns, { uid: p.uid })).toStrictEqual({ confirmed: false });
+  });
+
+  it('says no for an account with no profile', async () => {
+    const boss = await person('boss@example.com', true, 'exec');
+    const p = await signUp('a@example.com', true);
+    expect(await ask(boss.fns, { uid: p.uid })).toStrictEqual({ confirmed: false });
+  });
+
+  it('refuses a bad uid and says when there is no such account', async () => {
+    const boss = await person('boss@example.com', true, 'exec');
+    for (const data of [null, {}, { uid: '' }, { uid: 7 }, { uid: ['a'] }, { uid: 'x'.repeat(129) }]) {
+      await expect(ask(boss.fns, data)).rejects.toMatchObject({ code: 'functions/invalid-argument' });
+    }
+    for (const uid of ['nobody', 'a/b']) await expect(ask(boss.fns, { uid })).rejects.toMatchObject({ code: 'functions/not-found' });
+  });
+});
+
 describe('membershipYear parity', () => {
   it.each([
     ['2026-09-01T04:00:00Z', '2026-27'],

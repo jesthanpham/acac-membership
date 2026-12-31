@@ -30,6 +30,9 @@ export const NOT_A_CARD: DoorMessage = { look: 'not-card', words: 'Not an ACAC c
 export const NO_ANSWER: DoorMessage = { look: 'no-answer', words: "Couldn't check. Look at their card instead." };
 export const NO_EVENT: DoorMessage = { look: 'no-event', words: "This event doesn't exist" };
 
+/** A member whose photo can't be compared: still checked in, but amber, and the exec looks at ID. */
+export const photoMissing = (m: DoorMessage): DoorMessage => ({ ...m, look: 'no-photo', words: "Photo didn't load. Check ID." });
+
 const CHECK_ID = 'Paid, no approved photo. Check ID.';
 
 const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit', hour12: true });

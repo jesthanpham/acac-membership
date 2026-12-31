@@ -37,6 +37,12 @@ export async function claimImport(): Promise<ClaimResult> {
   return res.data;
 }
 
+/** Exec only: whether this account has confirmed the email on its profile, which is the one the paid list is matched by. */
+export async function isEmailConfirmed(uid: string): Promise<boolean> {
+  const res = await httpsCallable<{ uid: string }, { confirmed: boolean }>(functions, 'isEmailConfirmed')({ uid });
+  return res.data.confirmed === true;
+}
+
 export type LiveStatus = 'loading' | 'ready' | 'error';
 
 /**
@@ -139,6 +145,8 @@ function undonePayments(m: MembershipDoc): UndonePayment[] {
       paidAt: m.paidAt,
       voidedAt: m.voidedAt ?? null,
       voidedBy: m.voidedBy ?? null,
+      idChecked: m.idChecked ?? null,
+      carriedOver: m.carriedOver ?? null,
     },
   ];
 }
@@ -149,7 +157,16 @@ function undonePayments(m: MembershipDoc): UndonePayment[] {
  */
 export function setPayment(
   tx: Transaction,
-  p: { uid: string; year: string; method: PaymentMethod; markedBy: string; markedByName?: string | null },
+  p: {
+    uid: string;
+    year: string;
+    method: PaymentMethod;
+    markedBy: string;
+    markedByName?: string | null;
+    /** For method "imported" only, which needs one of the two. */
+    idChecked?: true;
+    carriedOver?: true;
+  },
   undone: MembershipDoc | null,
 ): void {
   tx.set(doc(db, 'memberships', `${p.year}_${p.uid}`), {
@@ -161,6 +178,8 @@ export function setPayment(
     paidAt: serverTimestamp(),
     voidedAt: null,
     voidedBy: null,
+    ...(p.idChecked ? { idChecked: true } : {}),
+    ...(p.carriedOver ? { carriedOver: true } : {}),
     ...(undone ? { previous: undonePayments(undone) } : {}),
   });
 }
