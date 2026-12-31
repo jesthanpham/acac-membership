@@ -195,11 +195,22 @@ service cloud.firestore {
         return [name, name.trim()];
       }
 
+      // An imported payment takes no money now, so it must say why: an exec checked their ID against the name on the
+      // list, or an import carried last year's match over. Phones on the old app send neither and are refused.
+      function proofOk() {
+        return request.resource.data.method == 'imported'
+          ? request.resource.data.keys().hasAny(['idChecked', 'carriedOver'])
+            && request.resource.data.get('idChecked', true) == true
+            && request.resource.data.get('carriedOver', true) == true
+          : !request.resource.data.keys().hasAny(['idChecked', 'carriedOver']);
+      }
+
       // A payment as an exec records it. The ID is {year}_{uid}; year matches membershipYear() in the app.
       // `extra` is what may be there besides the usual fields.
       function paymentOk(extra) {
         return request.resource.data.keys().hasOnly(
-            ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'].concat(extra))
+            ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy', 'idChecked', 'carriedOver']
+              .concat(extra))
           && request.resource.data.keys().hasAll(
             ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'])
           && request.resource.data.uid is string
@@ -210,7 +221,8 @@ service cloud.firestore {
           && (request.resource.data.markedByName == null || request.resource.data.markedByName in ownNames())
           && request.resource.data.paidAt == request.time
           && request.resource.data.voidedAt == null
-          && request.resource.data.voidedBy == null;
+          && request.resource.data.voidedBy == null
+          && proofOk();
       }
 
       function voidOk() {
@@ -227,7 +239,9 @@ service cloud.firestore {
           'markedByName': resource.data.get('markedByName', null),
           'paidAt': resource.data.paidAt,
           'voidedAt': resource.data.voidedAt,
-          'voidedBy': resource.data.get('voidedBy', null)
+          'voidedBy': resource.data.get('voidedBy', null),
+          'idChecked': resource.data.get('idChecked', null),
+          'carriedOver': resource.data.get('carriedOver', null)
         }]);
       }
 

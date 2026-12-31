@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { findListEntry, linkImport, searchImports } from '@/data/imports';
-import { approvePhoto, getMembership, getUser, markPaid, setRole, voidMembership } from '@/data/memberships';
+import { approvePhoto, getMembership, getUser, isEmailConfirmed, markPaid, setRole, voidMembership } from '@/data/memberships';
 import { photoObjectUrl, rejectPhoto } from '@/data/photos';
 import { SaveTimeoutError } from '@/data/saving';
 import { formatYear, membershipYear } from '@/domain/membershipYear';
@@ -31,6 +31,7 @@ jest.mock('@/data/memberships', () => ({
   voidMembership: jest.fn(),
   approvePhoto: jest.fn(),
   setRole: jest.fn(),
+  isEmailConfirmed: jest.fn(),
 }));
 
 // A photo that leaves the screen is kept for a while on a real timer; the last test's would outlive the file.
@@ -70,6 +71,7 @@ beforeEach(() => {
   user.mockResolvedValue(ann);
   membership.mockResolvedValue(null);
   (findListEntry as jest.Mock).mockResolvedValue(null);
+  (isEmailConfirmed as jest.Mock).mockResolvedValue(true);
 });
 
 describe('the page', () => {
@@ -245,6 +247,75 @@ describe('payments', () => {
     await press('Mark paid: cash');
     expect(screen.getByText(/^ann@x.com is on the paid list, so they may have paid already\. This records a cash payment/)).toBeTruthy();
   });
+  describe('what the paid-list warning says about their email', () => {
+    const listed = { name: 'Ann Lee', email: 'ann@x.com', year, claimedBy: null };
+    const PAID_ALREADY = /they have already paid\. Don't take payment again/;
+    beforeEach(() => (findListEntry as jest.Mock).mockResolvedValue(listed));
+
+    test('confirmed: they have already paid', async () => {
+      await render(<MemberDetail />);
+      expect(isEmailConfirmed).toHaveBeenCalledWith('u1');
+      expect(screen.getByText(PAID_ALREADY)).toBeTruthy();
+      expect(screen.queryByText(/may not be theirs/)).toBeNull();
+    });
+    test('not confirmed: the email is listed but may not be theirs', async () => {
+      (isEmailConfirmed as jest.Mock).mockResolvedValue(false);
+      await render(<MemberDetail />);
+      expect(screen.getByText(new RegExp(`^Email not confirmed\\. ann@x.com is on the ${label} paid list, but it may not be theirs\\.`))).toBeTruthy();
+      expect(screen.queryByText(PAID_ALREADY)).toBeNull();
+      await press('Mark paid: cash');
+      expect(screen.getByText(/^Email not confirmed: ann@x.com is on the paid list but may not be theirs\. Check their ID before you take money\. This records/)).toBeTruthy();
+      expect(screen.queryByText(/may have paid already/)).toBeNull();
+    });
+    test.each([
+      ['still loading', () => new Promise(() => {})],
+      ['failed', () => Promise.reject(new Error('offline'))],
+    ])('%s: it could not be checked, and is not treated as confirmed', async (_n, answer) => {
+      (isEmailConfirmed as jest.Mock).mockImplementation(answer);
+      await render(<MemberDetail />);
+      expect(screen.getByText(/^Couldn't check yet whether their email is confirmed\. ann@x.com is on .*may not be theirs\./)).toBeTruthy();
+      expect(screen.queryByText(PAID_ALREADY)).toBeNull();
+      await press('Mark paid: cash');
+      expect(screen.getByText(/^Couldn't check yet whether their email is confirmed: .*Check their ID before you take money\./)).toBeTruthy();
+    });
+    test('a check that hangs ends as not checked, and a late answer is not used', async () => {
+      jest.useFakeTimers();
+      try {
+        let answer!: (v: boolean) => void;
+        (isEmailConfirmed as jest.Mock).mockReturnValue(new Promise<boolean>((r) => (answer = r)));
+        await render(<MemberDetail />);
+        await act(async () => jest.advanceTimersByTimeAsync(15_000));
+        await act(async () => answer(true));
+        expect(screen.getByText(/^Couldn't check yet/)).toBeTruthy();
+        expect(screen.queryByText(PAID_ALREADY)).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+    test('an answer about the previous member is not shown for the next one', async () => {
+      let first!: (v: boolean) => void;
+      (isEmailConfirmed as jest.Mock).mockReturnValueOnce(new Promise<boolean>((r) => (first = r))).mockReturnValue(new Promise(() => {}));
+      const view = await render(<MemberDetail />);
+      mockParams = { uid: 'u2' };
+      await view.rerender(<MemberDetail />);
+      await act(async () => first(true));
+      expect(isEmailConfirmed).toHaveBeenLastCalledWith('u2');
+      expect(screen.getByText(/^Couldn't check yet/)).toBeTruthy();
+      expect(screen.queryByText(PAID_ALREADY)).toBeNull();
+    });
+    test('is asked again when the member is reloaded, and the old answer is not kept meanwhile', async () => {
+      (markPaid as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+      await render(<MemberDetail />);
+      expect(screen.getByText(PAID_ALREADY)).toBeTruthy();
+      user.mockResolvedValue({ ...ann });
+      (isEmailConfirmed as jest.Mock).mockReturnValue(new Promise(() => {}));
+      await press('Mark paid: cash');
+      await confirm('Mark paid');
+      expect(isEmailConfirmed).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/^Couldn't check yet whether their email is confirmed\. ann@x.com/)).toBeTruthy();
+      expect(screen.queryByText(PAID_ALREADY)).toBeNull();
+    });
+  });
   test('after an undo there is no paid-list warning, though undoing frees their entry', async () => {
     membership.mockResolvedValue({ ...payment, method: 'imported', voidedAt: at('2026-10-06T18:30:00Z'), voidedBy: 'exec1' });
     (findListEntry as jest.Mock).mockResolvedValue({ name: 'Ann Lee', email: 'ann@x.com', year, claimedBy: null });
@@ -405,6 +476,7 @@ describe('matching to the paid list', () => {
     await type(q);
   };
   const entry = { name: 'Annie Lee', email: 'ann@old.ca', year, claimedBy: null };
+  const tick = (name: string) => fireEvent.press(screen.getByRole('checkbox', { name: `I checked their ID and it says ${name}` }));
 
   test('searches, asks, then shows them as paid', async () => {
     (searchImports as jest.Mock).mockResolvedValue([entry]);
@@ -414,8 +486,9 @@ describe('matching to the paid list', () => {
     expect(screen.getByText('Match Ann Lee to Annie Lee?')).toBeTruthy();
     expect(linkImport).not.toHaveBeenCalled();
     membership.mockResolvedValue({ ...payment, method: 'imported' });
+    await tick('Annie Lee');
     await press('Match');
-    expect(linkImport).toHaveBeenCalledWith('ann@old.ca', 'u1', 'exec1', 'Exec One');
+    expect(linkImport).toHaveBeenCalledWith('ann@old.ca', 'u1', 'exec1', 'Exec One', { idCheckedName: 'Annie Lee' });
     expect(screen.getByText('Paid: imported list')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Match to paid list' })).toBeNull();
   });
@@ -431,8 +504,74 @@ describe('matching to the paid list', () => {
     (linkImport as jest.Mock).mockRejectedValueOnce(new Error('Already linked'));
     await find('annie');
     await fireEvent.press(screen.getByText('ann@old.ca'));
+    await tick('Annie Lee');
     await press('Match');
     expect(screen.getByText('That entry is already matched to someone else.')).toBeTruthy();
+  });
+
+  const idBox = (name: string) => screen.getByRole('checkbox', { name: `I checked their ID and it says ${name}` });
+  const pickFirst = async (row = entry) => {
+    (searchImports as jest.Mock).mockResolvedValue([row]);
+    await find('lee');
+    await fireEvent.press(screen.getAllByText(row.email).at(-1)!); // the header can show the same one
+  };
+  test('cannot match until the ID check is ticked, with the name on the list', async () => {
+    await pickFirst();
+    expect(idBox('Annie Lee')).not.toBeChecked();
+    expect(button('Match')).toBeDisabled();
+    await press('Match');
+    expect(linkImport).not.toHaveBeenCalled();
+    await tick('Annie Lee');
+    expect(idBox('Annie Lee')).toBeChecked();
+    expect(button('Match')).toBeEnabled();
+    await tick('Annie Lee');
+    expect(button('Match')).toBeDisabled();
+  });
+  test('the tick is cleared for each new pick', async () => {
+    await pickFirst();
+    await tick('Annie Lee');
+    await press('Cancel');
+    await fireEvent.press(screen.getByText('ann@old.ca'));
+    expect(idBox('Annie Lee')).not.toBeChecked();
+    expect(button('Match')).toBeDisabled();
+  });
+  test('points out names that differ, showing both, and still allows it', async () => {
+    await pickFirst();
+    expect(screen.getByText('Names differ. Account: Ann Lee. Paid list: Annie Lee.')).toBeTruthy();
+    await tick('Annie Lee');
+    expect(button('Match')).toBeEnabled();
+  });
+  test('says nothing about names that only differ in case or spacing', async () => {
+    await pickFirst({ ...entry, name: ' ann  LEE ' });
+    expect(screen.queryByText(/^Names differ/)).toBeNull();
+  });
+  test('an entry with no name cannot be matched', async () => {
+    await pickFirst({ ...entry, name: '  ' });
+    expect(screen.queryByRole('checkbox', { name: /checked their ID/ })).toBeNull();
+    expect(screen.getByText(/^This entry has no name/)).toBeTruthy();
+    expect(button('Match')).toBeDisabled();
+  });
+  test('says to check again when the name on the entry changed', async () => {
+    (linkImport as jest.Mock).mockRejectedValueOnce(new Error('List entry changed, check again'));
+    await pickFirst();
+    await tick('Annie Lee');
+    await press('Match');
+    expect(screen.getByText(/^Nothing was saved: that list entry just changed/)).toBeTruthy();
+    expect(screen.queryByText('Match Ann Lee to Annie Lee?')).toBeNull();
+  });
+  test.each([
+    ['confirmed, same email', true, 'ann@x.com', 'Email confirmed.'],
+    ['confirmed, different email', true, 'ann@old.ca', "Their account email is confirmed, but that doesn't show this entry is theirs."],
+    ['unconfirmed', false, 'ann@old.ca', 'Email not confirmed.'],
+    ['failed', new Error('offline'), 'ann@old.ca', "Couldn't check yet whether their email is confirmed."],
+  ])('the question shows the email status: %s', async (_n, answer, email, line) => {
+    (isEmailConfirmed as jest.Mock).mockImplementation(async () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    await pickFirst({ ...entry, email });
+    expect(screen.getByText(line)).toBeTruthy();
+    expect(button('Match')).toBeDisabled(); // every match needs the ID check
   });
 });
 

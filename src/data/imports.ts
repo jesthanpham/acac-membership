@@ -140,7 +140,7 @@ async function importChunk(chunk: MemberToImport[], year: string, execUid: strin
         // One that was undone this year stays undone.
         if (link !== null && !payments[k]?.exists() && !activated.has(link)) {
           activated.add(link);
-          setPayment(tx, { uid: link, year, method: 'imported', markedBy: execUid, markedByName: execName }, null);
+          setPayment(tx, { uid: link, year, method: 'imported', markedBy: execUid, markedByName: execName, carriedOver: true }, null);
           count.linked++;
           if ((user?.memberNo ?? null) === null) count.unnumbered.push(link);
         }
@@ -253,8 +253,20 @@ export async function findListEntry(email: string, year: string): Promise<Import
   return entry && entry.year === year && (entry.claimedBy ?? null) === null ? entry : null;
 }
 
-/** Manually link an imported entry to a signed-up member: records the membership, claims the entry, and gives them a member number if it is their first. */
-export async function linkImport(email: string, uid: string, execUid: string, execName?: string | null): Promise<void> {
+/**
+ * Manually link an imported entry to a signed-up member: records the membership, claims the entry, and gives them a
+ * member number if it is their first. `idCheckedName` is the name on the entry that the exec compared with the person's
+ * ID. Without it nothing is written, and nor if the entry carries another name by now.
+ */
+export async function linkImport(
+  email: string,
+  uid: string,
+  execUid: string,
+  execName: string | null | undefined,
+  check: { idCheckedName: string },
+): Promise<void> {
+  const idCheckedName = check?.idCheckedName;
+  if (!idCheckedName?.trim()) throw new Error('Check their ID against the name on the list first');
   await requireServerTime();
   const id = normalizeEmail(email);
   const year = membershipYear(serverDate());
@@ -266,12 +278,14 @@ export async function linkImport(email: string, uid: string, execUid: string, ex
     // Their own link is fine: that is a payment that was undone and is being put back.
     if ((data.claimedBy ?? null) !== null && data.claimedBy !== uid) throw new Error('Already linked');
     if (data.year !== year) throw new Error('That list entry is for a different year');
+    // An owner can delete an entry and import it again between the pick and the save.
+    if (data.name !== idCheckedName) throw new Error('List entry changed, check again');
     const [user, snap] = await Promise.all([tx.get(doc(db, 'users', uid)), tx.get(doc(db, 'memberships', `${year}_${uid}`))]);
     if (!user.exists()) throw new Error(UNKNOWN_MEMBER);
     const current = snap.exists() ? (snap.data() as MembershipDoc) : null;
     if (isPaid(current)) throw new Error(ALREADY_PAID);
     const memberNo = await nextMemberNo(tx, user.data() as UserDoc);
-    setPayment(tx, { uid, year, method: 'imported', markedBy: execUid, markedByName: execName }, current);
+    setPayment(tx, { uid, year, method: 'imported', markedBy: execUid, markedByName: execName, idChecked: true }, current);
     updateMember(tx, uid, memberNo);
     tx.update(importRef, { claimedBy: uid, importedBy: execUid });
   });

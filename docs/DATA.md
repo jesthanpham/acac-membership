@@ -16,7 +16,7 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 | Firestore `users/{uid}` | Name, `searchName` (the name in lowercase), email, role, paths of the approved and waiting photo, created time, and a member number (`memberNo`) given at the first payment and never reused | The member, and execs | By hand. The rules let nobody delete it. |
 | Cloud Storage `photos/{uid}/{number}.jpg` | The selfie, a 480 x 480 JPEG. One new file per photo sent. | The member, and execs | Execs. Rejecting a photo deletes it. Members can't, not even their own. |
 | Firestore `photoUploads/{uid}` | How many photos the member has sent, and when the last one was. It limits uploads. | The member | By hand. The rules let nobody delete it. |
-| Firestore `memberships/{year}_{uid}` | uid, year, payment method, time, uid and name of the exec who recorded it, and if it was undone, when and by whom (uid) | The member for their own, and execs | By hand. The rules let nobody delete it. |
+| Firestore `memberships/{year}_{uid}` | uid, year, payment method, time, uid and name of the exec who recorded it, whether their ID was checked (`idChecked`) or the match was carried over from last year (`carriedOver`), and if it was undone, when and by whom (uid) | The member for their own, and execs | By hand. The rules let nobody delete it. |
 | Firestore `importedMembers/{email}` | Name and email of everyone on the paid list, including people who never sign up. The uid that claimed it, the exec who imported or matched it (`importedBy`), and earlier years' name and claimant (`previousYears`). | Execs | Owner only |
 | Firestore `counters/members` | The next member number and the uid of the last person numbered | Execs | Nobody |
 | Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name, scan time, uid of the exec who scanned. This is an attendance record. | Execs | Owner only. Deleting an event in the app deletes its check-ins. |
@@ -43,8 +43,13 @@ The rules check the shape of every write, not only who sends it.
   their own role or make an owner.
 - `memberships`: execs only, under their own uid and name (or no name) and the server's time, for a year that starts this calendar year or
   last. A payment can't be edited, only undone (`voidedAt`, `voidedBy`). An undone one can be replaced by a new payment
-  on the same record, which keeps the undone one in a `previous` list so the export still shows it. The `claimImportedMembership` function also writes here, for
-  people on the paid list.
+  on the same record, which keeps the undone one in a `previous` list so the export still shows it. An `imported` payment
+  an exec records also needs `idChecked` (Match to paid list: the exec ticked that the person's ID shows the name on the
+  list entry) or `carriedOver` (an import repeating last year's match). The rules only see the field, so an exec writing
+  to the database directly could set it without looking. The `claimImportedMembership` function also writes here, for
+  people on the paid list who confirmed their email, with neither field.
+- Whether an account has confirmed its email is not stored in Firestore. Execs ask the `isEmailConfirmed` function, which
+  reads Firebase Authentication and answers yes only if the confirmed address is the one on their `users` record.
 - `importedMembers`: execs, and every write records who made it in `importedBy`. An entry can't go straight from one
   member to another.
 - `events`: execs. Check-ins are written once by the exec who scanned and never edited.

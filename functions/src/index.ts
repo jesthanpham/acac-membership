@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth, type UserRecord } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { write } from 'firebase-functions/logger';
@@ -27,6 +28,30 @@ type ClaimResult = {
 
 /** Server clock for the card's anti-screenshot clock. */
 export const getServerTime = onCall(OPTIONS, () => ({ now: Date.now() }));
+
+/**
+ * For execs: whether this account has confirmed the email on its profile, the one the app looks up on the paid list.
+ * Read from Firebase Auth each time and stored nowhere. A confirmed address that isn't the profile's doesn't count:
+ * someone can sign up with another person's email, then change their sign-in email to their own and confirm that.
+ */
+export const isEmailConfirmed = onCall(OPTIONS, async (req): Promise<{ confirmed: boolean }> => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const db = getFirestore();
+  const role = (await db.doc(`users/${req.auth.uid}`).get()).data()?.role;
+  if (role !== 'exec' && role !== 'owner') throw new HttpsError('permission-denied', 'Only execs can check this.');
+  const uid: unknown = req.data?.uid;
+  if (typeof uid !== 'string' || !uid || uid.length > 128) throw new HttpsError('invalid-argument', 'Not a member id.');
+  let account: UserRecord;
+  try {
+    account = await getAuth().getUser(uid);
+  } catch (e) {
+    if ((e as { code?: string }).code === 'auth/user-not-found') throw new HttpsError('not-found', 'No such account.');
+    throw e;
+  }
+  const profile = (await db.doc(`users/${uid}`).get()).data();
+  const email = account.email?.trim().toLowerCase();
+  return { confirmed: account.emailVerified && !!email && email === String(profile?.email ?? '').trim().toLowerCase() };
+});
 
 const mayReport = limiter(30, 60_000);
 

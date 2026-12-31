@@ -29,6 +29,8 @@ export interface UndonePayment {
   paidAt: Timestamp;
   voidedAt: Timestamp | null;
   voidedBy: string | null;
+  idChecked?: true | null;            // always written now, null if the payment had none; missing on old entries
+  carriedOver?: true | null;          // the same
 }
 export interface MembershipDoc {      // memberships/{year}_{uid}
   uid: string;
@@ -39,6 +41,10 @@ export interface MembershipDoc {      // memberships/{year}_{uid}
   paidAt: Timestamp;                  // for imported: when it was claimed, not when they paid
   voidedAt?: Timestamp | null;        // set when an exec undid the payment; missing on old docs
   voidedBy?: string | null;
+  // An imported payment an exec records has one of these two, or the rules refuse it. Cash and e-transfer have neither,
+  // and nor do imported ones the server claimed or that were saved before these existed.
+  idChecked?: true | null;            // matched by hand after checking their ID against the name on the list
+  carriedOver?: true | null;          // carried over by an import from last year's match
   previous?: UndonePayment[];         // undone payments this one replaced, oldest first; missing if none
 }
 export interface ImportedMemberDoc {  // importedMembers/{email}

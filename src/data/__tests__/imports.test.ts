@@ -10,6 +10,8 @@ const YEAR = '2026-27';
 const opts = { execUid: 'exec1', execName: 'Exec One' };
 const entry = (over: object = {}) => ({ name: 'Old', email: 'a@x.ca', year: YEAR, claimedBy: null, ...over });
 const al = { name: 'Al', email: 'a@x.ca' };
+/** The exec ticked that the ID says this; entry() calls people "Old". */
+const seen = { idCheckedName: 'Old' };
 const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `n${i}`, email: `e${i}@x.ca` }));
 
 beforeEach(() => {
@@ -67,7 +69,7 @@ describe('importMemberList', () => {
       jest.setSystemTime(new Date('2027-03-01T16:00:00Z'));
       expect(await importMemberList([al], next)).toMatchObject({ renewed: 1, linked: 1, kept: [] });
       expect(store.get('importedMembers/a@x.ca')).toMatchObject({ year: '2027-28', claimedBy: 'u1' });
-      expect(store.get('memberships/2027-28_u1')).toMatchObject({ method: 'imported' });
+      expect(store.get('memberships/2027-28_u1')).toMatchObject({ method: 'imported', carriedOver: true });
     });
   });
   it('refuses to import without knowing who is importing', async () => {
@@ -84,7 +86,8 @@ describe('importMemberList', () => {
       resetFake(lastYear());
       expect(await importMemberList([al], opts)).toMatchObject({ renewed: 1, linked: 1 });
       expect(store.get('importedMembers/a@x.ca')).toMatchObject({ claimedBy: 'u1', previousYears: { '2025-26': { claimedBy: 'u1' } } });
-      expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ uid: 'u1', method: 'imported', markedBy: 'exec1', markedByName: 'Exec One' });
+      expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ uid: 'u1', method: 'imported', markedBy: 'exec1', markedByName: 'Exec One', carriedOver: true });
+      expect(store.get(`memberships/${YEAR}_u1`)).not.toHaveProperty('idChecked'); // nobody looked at an ID
       expect(store.get('users/u1')).toMatchObject({ memberNo: 1 });
     });
     it('keeps the member number they have', async () => {
@@ -140,8 +143,9 @@ describe('importMemberList', () => {
 describe('linkImport', () => {
   it('records the payment and claims the entry', async () => {
     resetFake({ 'importedMembers/a@x.ca': entry(), 'users/u1': { name: 'Al' }, 'counters/members': { next: 7, lastUid: 'u0' } });
-    await linkImport('A@x.ca ', 'u1', 'exec1', 'Exec One');
-    expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ uid: 'u1', method: 'imported', markedBy: 'exec1', markedByName: 'Exec One', voidedAt: null });
+    await linkImport('A@x.ca ', 'u1', 'exec1', 'Exec One', seen);
+    expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ uid: 'u1', method: 'imported', markedBy: 'exec1', markedByName: 'Exec One', voidedAt: null, idChecked: true });
+    expect(store.get(`memberships/${YEAR}_u1`)).not.toHaveProperty('carriedOver');
     expect(store.get('importedMembers/a@x.ca')).toMatchObject({ claimedBy: 'u1', importedBy: 'exec1' });
     expect(store.get('users/u1')).toEqual({ name: 'Al', memberNo: 7 });
     expect(store.get('counters/members')).toEqual({ next: 8, lastUid: 'u1' });
@@ -155,7 +159,24 @@ describe('linkImport', () => {
   ])('changes nothing when the entry %s', async (_n, docs, message) => {
     resetFake(docs);
     const before = [...store];
-    await expect(linkImport('a@x.ca', 'u1', 'exec1')).rejects.toThrow(message);
+    await expect(linkImport('a@x.ca', 'u1', 'exec1', null, seen)).rejects.toThrow(message);
+    expect([...store]).toEqual(before);
+  });
+  it.each([
+    ['nothing', undefined],
+    ['an empty name', { idCheckedName: '' }],
+    ['a blank name', { idCheckedName: '  ' }],
+  ])('writes nothing without the ID check: %s', async (_n, check) => {
+    resetFake({ 'importedMembers/a@x.ca': entry(), 'users/u1': { name: 'Al' } });
+    const before = [...store];
+    await expect(linkImport('a@x.ca', 'u1', 'exec1', 'Exec One', check as never)).rejects.toThrow('Check their ID');
+    expect([...store]).toEqual(before);
+    expect(transactions.writes).toEqual([]);
+  });
+  it('writes nothing if the name on the entry is no longer the one the exec checked', async () => {
+    resetFake({ 'importedMembers/a@x.ca': entry({ name: 'Someone Else' }), 'users/u1': { name: 'Al' } });
+    const before = [...store];
+    await expect(linkImport('a@x.ca', 'u1', 'exec1', 'Exec One', seen)).rejects.toThrow('List entry changed, check again');
     expect([...store]).toEqual(before);
   });
   it('puts back an undone payment for the member who holds the entry', async () => {
@@ -164,8 +185,10 @@ describe('linkImport', () => {
       'users/u1': { name: 'Al', memberNo: 3 },
       [`memberships/${YEAR}_u1`]: { uid: 'u1', year: YEAR, method: 'imported', paidAt: timestamp(NOW), voidedAt: timestamp(NOW), voidedBy: 'e' },
     });
-    await linkImport('a@x.ca', 'u1', 'exec1');
-    expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({ voidedAt: null, voidedBy: null, previous: [{ method: 'imported', voidedBy: 'e' }] });
+    await linkImport('a@x.ca', 'u1', 'exec1', null, seen);
+    expect(store.get(`memberships/${YEAR}_u1`)).toMatchObject({
+      voidedAt: null, voidedBy: null, idChecked: true, previous: [{ method: 'imported', voidedBy: 'e', idChecked: null, carriedOver: null }],
+    });
     expect(store.get('users/u1')!.memberNo).toBe(3);
   });
 });

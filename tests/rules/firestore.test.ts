@@ -406,14 +406,39 @@ describe('memberships', () => {
     await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${YEAR}_dave`), m('dave', { method: 'etransfer' })));
   });
   it('exec can create imported when markedBy is their own uid', async () => {
-    await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported' })));
+    await assertSucceeds(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', idChecked: true })));
   });
   it('exec cannot create imported with null or another exec as markedBy', async () => {
-    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', markedBy: null })));
-    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', markedBy: 'exec2' })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', idChecked: true, markedBy: null })));
+    await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', idChecked: true, markedBy: 'exec2' })));
   });
   it('member cannot create an imported membership', async () => {
-    await assertFails(setDoc(doc(as('carol'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', markedBy: 'carol' })));
+    await assertFails(setDoc(doc(as('carol'), `memberships/${YEAR}_carol`), m('carol', { method: 'imported', idChecked: true, markedBy: 'carol' })));
+  });
+  describe('an imported payment says why nobody is paying now', () => {
+    const create = (over: Record<string, unknown>) => setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', over));
+    it('is refused with neither field, as a phone on the old app sends it', async () => {
+      await assertFails(create({ method: 'imported' }));
+    });
+    it.each(['idChecked', 'carriedOver'])('is accepted with %s alone', async (field) => {
+      await assertSucceeds(create({ method: 'imported', [field]: true }));
+    });
+    it.each(['idChecked', 'carriedOver'])('takes only true for %s', async (field) => {
+      for (const value of [false, null, 'true', 1]) {
+        await assertFails(create({ method: 'imported', [field]: value }));
+        const other = field === 'idChecked' ? 'carriedOver' : 'idChecked';
+        await assertFails(create({ method: 'imported', [other]: true, [field]: value }));
+      }
+    });
+    it.each(['cash', 'etransfer'])('%s needs neither field, and may carry neither', async (method) => {
+      for (const field of ['idChecked', 'carriedOver']) {
+        for (const value of [true, false, null]) await assertFails(create({ method, [field]: value }));
+      }
+      await assertSucceeds(create({ method })); // the shape the old app sends
+    });
+    it('the fields cannot be added to a payment already saved', async () => {
+      await assertFails(updateDoc(doc(as('exec1'), `memberships/${YEAR}_alice`), { idChecked: true }));
+    });
   });
   it('exec must set markedBy to own uid', async () => {
     await assertFails(setDoc(doc(as('exec1'), `memberships/${YEAR}_carol`), m('carol', { markedBy: 'exec2' })));
@@ -522,7 +547,7 @@ describe('memberships', () => {
       beforeEach(() => seedDoc(alicePaid, { voidedAt: new Date('2026-10-01'), voidedBy: 'exec1' }));
       const undone = async () => {
         const old = (await getDoc(doc(as('exec1'), alicePaid))).data()!;
-        return { method: 'cash', markedBy: 'exec1', markedByName: null, paidAt: old.paidAt, voidedAt: old.voidedAt, voidedBy: 'exec1' };
+        return { method: 'cash', markedBy: 'exec1', markedByName: null, paidAt: old.paidAt, voidedAt: old.voidedAt, voidedBy: 'exec1', idChecked: null, carriedOver: null };
       };
       it('a new payment can replace it, if the undone one is kept as it was', async () => {
         const previous = [await undone()];
@@ -533,6 +558,20 @@ describe('memberships', () => {
         await assertFails(pay({ previous: [{ ...previous[0], voidedBy: 'exec2' }] }));
         await assertFails(pay({ previous: [...previous, ...previous] }));
         await assertSucceeds(pay({ previous }));
+      });
+      it('a phone on the old app, which keeps the undone one without the new fields, is refused', async () => {
+        const { idChecked: _i, carriedOver: _c, ...oldShape } = await undone();
+        const pay = (method: string) => setDoc(doc(as('exec1'), alicePaid), m('alice', { method, previous: [oldShape] }));
+        await assertFails(pay('cash'));
+        await assertFails(pay('imported'));
+      });
+      it('the kept payment must say what the undone one had', async () => {
+        await seedDoc(alicePaid, { method: 'imported', idChecked: true });
+        const kept = { ...(await undone()), method: 'imported' };
+        const pay = (previous: object[]) => setDoc(doc(as('exec1'), alicePaid), m('alice', { previous }));
+        await assertFails(pay([kept])); // null, but it had an ID check
+        await assertFails(pay([{ ...kept, idChecked: true, carriedOver: true }]));
+        await assertSucceeds(pay([{ ...kept, idChecked: true }]));
       });
       it('the new payment is checked like any other', async () => {
         const previous = [await undone()];

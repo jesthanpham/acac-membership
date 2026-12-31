@@ -14,6 +14,7 @@ const safeBottom = Platform.OS === 'web' ? ({ paddingBottom: 'calc(16px + env(sa
  * - `confirmLabel`: say the action ("Undo payment"), not "OK"
  * - `cancelLabel`: default "Cancel"
  * - `destructive`: red confirm button
+ * - `confirmDisabled`: confirm can't be pressed yet, e.g. a box in `children` isn't ticked
  * - `busy`: spinner on confirm, and the sheet can't be closed
  * - `error`: shown above the buttons
  * - `onConfirm`, `onCancel`: the caller hides the sheet
@@ -26,6 +27,7 @@ export function ConfirmSheet({
   confirmLabel,
   cancelLabel = 'Cancel',
   destructive,
+  confirmDisabled,
   busy = false,
   error,
   onConfirm,
@@ -38,6 +40,7 @@ export function ConfirmSheet({
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
+  confirmDisabled?: boolean;
   busy?: boolean;
   error?: string | null;
   onConfirm: () => void;
@@ -69,7 +72,7 @@ export function ConfirmSheet({
           ) : null}
           <View style={[styles.actions, wide && styles.actionsWide]}>
             <Button label={cancelLabel} variant="secondary" disabled={busy} onPress={cancel} style={wide && styles.half} />
-            <Button label={confirmLabel} variant={destructive ? 'destructive' : 'primary'} busy={busy} onPress={onConfirm} style={wide && styles.half} />
+            <Button label={confirmLabel} variant={destructive ? 'destructive' : 'primary'} busy={busy} disabled={confirmDisabled} onPress={onConfirm} style={wide && styles.half} />
           </View>
         </View>
       </View>
