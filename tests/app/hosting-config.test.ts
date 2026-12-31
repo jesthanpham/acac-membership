@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import config from '../../firebase.json';
@@ -83,9 +83,14 @@ describe('head injection', () => {
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <title>ACAC</title>
   <link rel="icon" href="/favicon.ico" /></head><body><div id="root"></div></body></html>`;
+  const SCRIPTS = '_expo/static/js/web';
+  const HASH = '0123456789abcdef0123456789abcdef';
+  const FIRST_SCREENS = ['_layout', 'welcome', 'join', 'sign-up', 'sign-in'].map((s) => `${s}-${HASH}.js`);
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'inject-head-'));
+    mkdirSync(join(dir, SCRIPTS), { recursive: true });
+    for (const f of [...FIRST_SCREENS, `${FIRST_SCREENS[0]}.map`, `scan-${HASH}.js`]) writeFileSync(join(dir, SCRIPTS, f), '');
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -111,11 +116,25 @@ describe('head injection', () => {
   test('the page says it is loading, with a way to reload, before any script has arrived', () => {
     const page = inject(EXPO_HTML);
     page.run();
-    const root = /<div id="root">(.*?)<\/div><\/body>/s.exec(page.read())?.[1] ?? '';
+    const root = /<div id="root">(.*?)<\/div><link/s.exec(page.read())?.[1] ?? '';
     expect(root).toContain('Loading ACAC');
     expect(root).toMatch(/<a href=""[^>]*>[^<]*reload[^<]*<\/a>/i);
     // The Content-Security-Policy refuses inline scripts, so this must work without one.
     expect(root).not.toMatch(/<script|onclick=/i);
+  });
+
+  test('the first screens are fetched along with the main scripts, and no others', () => {
+    const page = inject(EXPO_HTML);
+    page.run();
+    const preloaded = [...page.read().matchAll(/<link rel="preload" as="script" href="([^"]+)"/g)].map((m) => m[1]);
+    expect(preloaded).toEqual(FIRST_SCREENS.map((f) => `/${SCRIPTS}/${f}`));
+  });
+
+  test('stops the build and leaves the file alone when a first screen has no script', () => {
+    rmSync(join(dir, SCRIPTS, `join-${HASH}.js`));
+    const page = inject(EXPO_HTML);
+    expect(page.run).toThrow(/could not find the script for join/);
+    expect(page.read()).toBe(EXPO_HTML);
   });
 
   test('the browser bar and the splash screen use the same colour', () => {
@@ -131,6 +150,7 @@ describe('head injection', () => {
     ['viewport', 'name="viewport"'],
     ['</head>', '</head>'],
     ['root element', '<div id="root"></div>'],
+    ['</body>', '</body>'],
   ])('stops the build and leaves the file alone when the %s is missing', (name, part) => {
     const html = EXPO_HTML.replace(part, '');
     const page = inject(html);

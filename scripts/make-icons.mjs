@@ -165,7 +165,8 @@ const mark = markSvg();
 const raster = (svg, px) => sharp(Buffer.from(svg), { density: 72 * Math.max(1, px / 340) }).resize(px, px).png({ compressionLevel: 9 });
 
 writeFileSync('assets/brand/seal.svg', `${seal}\n`);
-await raster(seal, 1024).png({ palette: true, colours: 64 }).toFile('assets/brand/seal.png');
+// Shown at 240 px at most, so this is sharp on a 2x screen. It is part of a first visit, so keep it small.
+await raster(seal, 480).png({ palette: true, colours: 64 }).toFile('assets/brand/seal.png');
 await raster(mark, 256).png({ palette: true, colours: 64 }).toFile('assets/brand/seal-mark.png');
 
 async function icon(size, fraction, out, svg = seal, bg = FOREST) {
