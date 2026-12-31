@@ -8,7 +8,8 @@ Names used below: the Firebase project is `acacapp-47347` and the site is `https
 
 Do this once on any computer that will build or deploy the app.
 
-1. Install **Node 22** (`node --version` should print `v22.x`).
+1. Install **Node 22 or 24** (`node --version` should print `v22.x` or `v24.x`). On 24, installing the functions warns
+   that they want Node 22. That is fine: 22 is what they run on at Google.
 2. In the repo folder:
    ```
    npm install

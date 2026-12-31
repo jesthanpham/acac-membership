@@ -65,7 +65,7 @@ node scripts/delete-member.mjs someone@example.com --project <project id>
 node scripts/delete-member.mjs someone@example.com --project <project id> --delete
 ```
 
-- Needs Node 22, `npm --prefix functions ci`, and `gcloud auth application-default login` for the real project.
+- Needs Node 22 or 24, `npm --prefix functions ci`, and `gcloud auth application-default login` for the real project.
 - Takes an email or a uid. An email that matches two accounts is refused. `--delete` asks you to type the uid.
 - An exec or owner is refused unless you add `--allow-exec`.
 - If it stops half way, run the same command again. At the end it checks that everything is gone.

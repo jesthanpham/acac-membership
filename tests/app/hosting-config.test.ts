@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import config from '../../firebase.json';
 import manifest from '../../public/manifest.json';
 
+const { dontCacheBustURLsMatching: hashed } = require('../../workbox-config');
+
 const { rewrites, headers } = config.hosting;
 
 // A tab left open during a deploy asks for a chunk that is gone. It must get a 404, not index.html.
@@ -19,6 +21,20 @@ test('only the icons get a lifetime; everything else, build files included, is r
     ['**', 'no-cache'],
     ['/icons/**', 'public, max-age=86400'],
   ]);
+});
+
+// The worker reuses the page's copy of these, so a match without a hash in its name could leave phones on an old file.
+test.each([
+  ['_expo/static/js/web/entry-15b2f9a6a5f073a92b954bdf6d08670b.js', true],
+  ['_expo/static/js/web/[uid]-d5abc7403557bc17d9a3fe6044f751d5.js', true],
+  ['assets/assets/brand/seal.35abe240c890887e4467f8fbf40c9194.png', true],
+  ['assets/elements/clear-icon.c94f6478e7ae0cdd9f15de1fcb9e5e55@4x.png', true],
+  ['index.html', false],
+  ['favicon.ico', false],
+  ['manifest.json', false],
+  ['icons/icon-192.png', false],
+])('%s: only names with a content hash skip the fresh download (%s)', (url, expected) => {
+  expect(hashed.test(url)).toBe(expected);
 });
 
 describe('security headers on every page', () => {

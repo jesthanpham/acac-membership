@@ -110,7 +110,7 @@ The app hides exec screens from members, but only for convenience: anyone can ca
 
 ## Run it locally
 
-You need Node 22 and Java 21 or newer (for the Firebase emulators). No Firebase project is needed.
+You need Node 22 or 24 and Java 21 or newer (for the Firebase emulators). No Firebase project is needed.
 
 ```bash
 npm install && npm --prefix functions install
