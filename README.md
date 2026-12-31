@@ -39,6 +39,7 @@ What actually enforces membership:
 
 - The door scanner reads the member's record and photo from the database, whatever their screen says. The QR code only holds the member's ID, so a copied code still brings up the real owner's face.
 - Only execs can record a payment. The database rules check this, not just the app.
+- The rules only save a check-in for a member who has paid for this year.
 - A new photo waits until an exec approves it, next to the current one. The card keeps the old photo until then.
 - A second scan of the same card at one event shows when it was first scanned.
 
@@ -64,7 +65,7 @@ An exec opens an event's scanner on their phone:
 - "Already checked in at 7:42 pm" for a repeat scan.
 - "Not paid: regular price". Nobody is turned away.
 
-Execs can also check someone in by name, and count non-members with +1 and −1 (no names). Several execs can scan the same event at once.
+Execs can also check someone in by name, undo a mistaken check-in on the event page (the undo is logged), and count non-members with +1 and −1 (no names). Several execs can scan the same event at once.
 
 Campus doors often have bad signal, so the app is a PWA (a website that can be added to the home screen and open offline). It keeps the last checked card and photo on the phone. The scanner itself needs a connection. When a new version is out, an "Update ready" bar offers a reload.
 
@@ -147,7 +148,7 @@ npm run typecheck
 npm run lint
 ```
 
-The browser tests need Chromium once: `npx playwright install chromium`. They cover sign-up, marking paid and undoing it, the offline card, roles, door check-in by name and the list import. `npm run screenshots` retakes the images above.
+The browser tests need Chromium once: `npx playwright install chromium`. They cover sign-up, marking paid and undoing it, the offline card, roles, door check-in by name, the non-member count and the list import. `npm run screenshots` retakes the images above.
 
 CI runs all five on every pull request and every push to `main`, and checks that the web app builds with its offline files. It has no secrets and doesn't deploy.
 

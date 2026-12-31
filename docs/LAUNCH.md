@@ -108,7 +108,10 @@ npx firebase deploy --project prod --only firestore:rules,storage,functions,host
   are fully closed and opened again. After that, new versions show an "Update ready" bar.
 - **Pick a time with no booth or event.** Until a phone is closed and reopened, the old app can't match anyone to the
   paid list, import the list if it repeats last year's matches, or record any payment (cash too) over an undone one: it
-  says they aren't allowed to. Have every exec fully close and reopen the app right after the deploy.
+  says they aren't allowed to. Its **+1** and **−1** show an error too, and it doesn't show the new non-member count.
+  Have every exec fully close and reopen the app right after the deploy.
+- **Delete events only from the new app.** An event deleted from an old copy leaves its non-member count and its log of
+  undone check-ins behind.
 - `build:web` stops and names the setting if one of the six `EXPO_PUBLIC_FIREBASE_*` values is missing from `.env`.
 - Don't skip `build:web`. It also makes the offline service worker (`dist/sw.js`). The functions are compiled by the
   deploy itself.
@@ -211,12 +214,14 @@ Door:
 - [ ] Paid member on a very slow connection: after 4 seconds the screen turns amber, **Photo didn't load. Check ID.**, and
       stays until you tap.
 - [ ] The same card again after 10 seconds: **Already checked in at …**
+- [ ] On the event page, tap **Undo** next to that person and confirm. They leave the list. Scan them again: green, not
+      **Already checked in**.
 - [ ] Not paid: **Not paid: regular price**. A random QR code: **Not an ACAC card**.
 - [ ] **Check in by name**, **+1 non-member** and **−1** each work once per tap.
 - [ ] Leave the scanner. The camera light turns off.
 - [ ] While scanning, take a phone call or open the camera app, then come back. The scanner shows a live picture again,
       or an error with Retry. A frozen picture is a bug: note the phone and browser.
-- [ ] Tap **+1 non-member** five times quickly. The count goes up by five.
+- [ ] Tap **+1 non-member** five times quickly. The count goes up by five, on the event page too.
 
 Offline and updates:
 
