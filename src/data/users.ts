@@ -19,6 +19,8 @@ export const SAVE_PROFILE_TIMEOUT_MS = 30_000;
 /** Then how long to spend finding out whether it was saved after all. */
 export const CHECK_PROFILE_TIMEOUT_MS = 10_000;
 
+export const SIGN_UP_LIMIT_CODE = 'app/sign-up-limit';
+
 type Attempt = { gaveUp: boolean; write: Promise<void> | null };
 
 /**
@@ -78,10 +80,20 @@ export async function sendVerification(user: User): Promise<void> {
   }
 }
 
+/**
+ * Firebase lets one internet address make 100 accounts an hour, and everyone on the campus Wi-Fi may share one
+ * (docs/LAUNCH.md, Booth rehearsal). Waiting a minute, as the usual message says, would not help them.
+ */
+function explainSignUpLimit(e: unknown): never {
+  const code = (e as { code?: string } | null)?.code;
+  if (code !== 'auth/too-many-requests' && code !== 'auth/quota-exceeded') throw e;
+  throw Object.assign(new Error('Too many accounts made from one address'), { code: SIGN_UP_LIMIT_CODE });
+}
+
 export function createAccount({ name, email, password, photo }: CreateAccountInput): Promise<void> {
   return whileSigningUp(async () => {
     const cleanEmail = normalizeEmail(email);
-    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password).catch(explainSignUpLimit);
     try {
       await saveProfile({ uid: cred.user.uid, name, email: cleanEmail, photo });
     } catch (e) {

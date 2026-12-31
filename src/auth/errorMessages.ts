@@ -9,6 +9,7 @@ const MESSAGES: Record<string, string> = {
   'auth/user-not-found': 'Wrong email or password.',
   'auth/user-disabled': 'This account is turned off. Ask an exec.',
   'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
+  'app/sign-up-limit': 'Too many people have joined from this Wi-Fi. Turn Wi-Fi off, use mobile data, and try again.',
   'storage/retry-limit-exceeded': "Your photo didn't upload. Check your connection and try again.",
   'app/photo-limit': "You've sent a lot of photos. Try again tomorrow, or ask an exec.",
   'app/save-timeout': 'Saving took too long. Check your connection and try again.',

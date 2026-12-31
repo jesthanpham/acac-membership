@@ -388,6 +388,16 @@ describe('asking about the imported paid list', () => {
     await push([]);
     expect(claimImport).toHaveBeenCalledTimes(2);
   });
+
+  test('someone who confirmed their email and reopened the page is not told to pay for another minute', async () => {
+    (claimImport as jest.Mock).mockResolvedValueOnce({ claimed: false, reason: 'not-verified' }).mockResolvedValueOnce({ claimed: true });
+    (refreshEmailVerified as jest.Mock).mockResolvedValue(true);
+    await render(<MemberHome />);
+    await push([]);
+    expect(claimImport).toHaveBeenCalledTimes(2); // straight away, no timers advanced
+    await push([]);
+    expect(claimImport).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('Sign out', () => {
