@@ -66,6 +66,11 @@ export interface CheckinDoc {         // events/{eventId}/checkins/{uid}
   scannedAt: Timestamp;
   scannedBy: string;
 }
+/** A check-in an exec took back. */
+export interface UndoneCheckinDoc extends CheckinDoc {  // events/{eventId}/undoneCheckins/{uid}_{scannedAt in ms}
+  undoneBy: string;
+  undoneAt: Timestamp;
+}
 export interface PartnerDoc {         // partners/{partnerId}
   name: string;
   discount: string;

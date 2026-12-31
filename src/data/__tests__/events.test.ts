@@ -1,7 +1,10 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { resetServerOffset } from '../../domain/serverClock';
 import { active, NOW, resetFake, store, timestamp, transactions } from './fakeFirestore';
-import { addNonMember, checkInAtDoor, createEvent, deleteEvent, updateEvent, useAttendance, useEvent, useEvents } from '../events';
+import {
+  addNonMember, CHECKIN_CHANGED, checkInAtDoor, createEvent, deleteEvent, undoCheckIn, updateEvent, useAttendance,
+  useEvent, useEvents,
+} from '../events';
 import { CACHE_GRACE_MS, NO_ANSWER_MS } from '../useLive';
 
 jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
@@ -61,6 +64,73 @@ describe('addNonMember', () => {
   });
   it('fails for an event that is gone', async () => {
     await expect(addNonMember('gone')).rejects.toThrow('This event no longer exists');
+  });
+});
+
+describe('undoCheckIn', () => {
+  const at = (nanoseconds: number) => ({ seconds: 1_792_000_000, nanoseconds, toDate: () => NOW }) as any;
+  const checkin = { uid: 'u1', name: 'Ann', scannedAt: at(123_999_000), scannedBy: 'exec1' };
+  const LOG = 'events/e1/undoneCheckins/u1_1792000000123';
+  const denied = () => Object.assign(new Error('denied'), { code: 'permission-denied' });
+  const entries = () => [...store.keys()].filter((k) => k.includes('/undoneCheckins/'));
+  beforeEach(() => void store.set(CHECKIN, checkin));
+
+  it('swaps the check-in for an entry saying who scanned and who undid it', async () => {
+    await undoCheckIn('e1', checkin, 'exec2');
+    expect(store.has(CHECKIN)).toBe(false);
+    expect(store.get(LOG)).toMatchObject({ ...checkin, undoneBy: 'exec2' });
+    expect(store.get(LOG)!.undoneAt.toDate()).toEqual(NOW);
+    expect(transactions.writes).toEqual([2]);
+  });
+  it('does nothing when it is already undone', async () => {
+    store.delete(CHECKIN);
+    await undoCheckIn('e1', checkin, 'exec2');
+    expect(entries()).toEqual([]);
+  });
+  it.each([at(123_998_000), { ...at(123_999_000), seconds: 1_792_000_100 }])('leaves a different scan alone', async (scannedAt) => {
+    await expect(undoCheckIn('e1', { uid: 'u1', scannedAt }, 'exec2')).rejects.toThrow(CHECKIN_CHANGED);
+    expect(store.get(CHECKIN)).toBe(checkin);
+    expect(entries()).toEqual([]);
+  });
+  it('tries once more when refused, and only once', async () => {
+    transactions.failSave = [denied()];
+    await undoCheckIn('e1', checkin, 'exec2');
+    expect(store.has(LOG)).toBe(true);
+    store.set(CHECKIN, checkin);
+    transactions.failSave = [denied(), denied()];
+    await expect(undoCheckIn('e1', checkin, 'exec2')).rejects.toThrow('denied');
+    expect(store.has(CHECKIN)).toBe(true);
+  });
+  it('does not retry other failures, and needs a signed-in exec', async () => {
+    transactions.failSave = [new Error('boom')];
+    await expect(undoCheckIn('e1', checkin, 'exec2')).rejects.toThrow('boom');
+    await expect(undoCheckIn('e1', checkin, '')).rejects.toThrow('Sign in again');
+    expect(store.has(CHECKIN)).toBe(true);
+  });
+});
+
+describe('deleting an event with undone check-ins', () => {
+  const fill = (name: string, n: number) => {
+    for (let i = 0; i < n; i++) store.set(`events/e1/${name}/p${i}`, {});
+  };
+  const left = () => [...store.keys()].filter((k) => k.startsWith('events/'));
+
+  it('takes the entries with the event, never before it', async () => {
+    fill('checkins', 450);
+    fill('undoneCheckins', 450);
+    await deleteEvent('e1');
+    expect(left()).toEqual([]);
+    expect(transactions.writes).toEqual([400, 401, 100]);
+  });
+  it('a failure before the event is gone can be finished by deleting again', async () => {
+    fill('checkins', 450);
+    fill('undoneCheckins', 10);
+    transactions.fail = [null, new Error('offline')];
+    await expect(deleteEvent('e1')).rejects.toThrow('offline');
+    expect(store.has('events/e1')).toBe(true);
+    expect(left().filter((k) => k.includes('undoneCheckins'))).toHaveLength(10);
+    await deleteEvent('e1');
+    expect(left()).toEqual([]);
   });
 });
 

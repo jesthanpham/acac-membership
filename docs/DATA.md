@@ -19,7 +19,8 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 | Firestore `memberships/{year}_{uid}` | uid, year, payment method, time, uid and name of the exec who recorded it, whether their ID was checked (`idChecked`) or the match was carried over from last year (`carriedOver`), and if it was undone, when and by whom (uid) | The member for their own, and execs | By hand. The rules let nobody delete it. |
 | Firestore `importedMembers/{email}` | Name and email of everyone on the paid list, including people who never sign up. The uid that claimed it, the exec who imported or matched it (`importedBy`), and earlier years' name and claimant (`previousYears`). | Execs | Owner only |
 | Firestore `counters/members` | The next member number and the uid of the last person numbered | Execs | Nobody |
-| Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name, scan time, uid of the exec who scanned. This is an attendance record. | Execs | Owner only. Deleting an event in the app deletes its check-ins. |
+| Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name, scan time, uid of the exec who scanned. This is an attendance record. | Execs | Execs, one at a time, by undoing it on the event page, which keeps a log entry (next row). Owners without one. Deleting an event in the app deletes its check-ins. |
+| Firestore `events/{id}/undoneCheckins/{uid}_{scan time in ms}` | An undone check-in: uid, a copy of the member's name, scan time, uid of the exec who scanned, uid of the exec who undid it, and when. No screen shows it. | Execs | Owner only, and only as part of deleting the event. Deleting an event in the app deletes them. |
 | Firestore `events/{id}` | Event name, date, uid of the exec who made it, number of non-members (no names) | Execs | Owner only |
 | Firestore `partners/{id}` | None (business names and discounts) | Members for visible ones, execs for all | Execs. The app only hides them. |
 
@@ -52,7 +53,11 @@ The rules check the shape of every write, not only who sends it.
   reads Firebase Authentication and answers yes only if the confirmed address is the one on their `users` record.
 - `importedMembers`: execs, and every write records who made it in `importedBy`. An entry can't go straight from one
   member to another.
-- `events`: execs. Check-ins are written once by the exec who scanned and never edited.
+- `events`: execs. Check-ins are written once by the exec who scanned and never edited. An exec can undo one: the rules
+  only take the delete together with a new log entry that copies it, under their own uid and the server's time, and only
+  take such an entry together with that delete. Nobody can edit an entry. Owners can delete a check-in with no entry,
+  which deleting an event needs.
+- A phone still running the old app can't undo. If an owner deletes an event from one, its log entries stay behind.
 - `partners`: execs. Links must be web addresses.
 - Photos: members add JPEGs under 2 MB to their own folder. Nobody can overwrite a file. Each account can send 20, then
   one a day. The app counts each photo in `photoUploads` first, and the photo rules only take the one just counted.
@@ -80,6 +85,7 @@ It deletes:
 - The sign-in account and `users/{uid}`.
 - Every file under `photos/{uid}/`, old ones included, and their `photoUploads/{uid}` count.
 - Their check-ins, so those events list one fewer name.
+- Log entries of their undone check-ins, which hold their name.
 - The paid-list entry with their email, unless another account claimed it, or this account never confirmed that email
   and never claimed the entry. Anyone can sign up with someone else's email, so that entry is kept and listed for you to
   check.
@@ -89,7 +95,7 @@ It keeps, and lists where it can:
 - Payments in `memberships`, unless you add `--delete-memberships`. They hold the member's uid, not their name. The export
   shows them as `(no user record)`.
 - Paid-list entries under a different email that were matched to them, now or in an earlier year.
-- Their uid on things they did as an exec (`markedBy`, `voidedBy`, `importedBy`). The script clears their **name**
+- Their uid on things they did as an exec (`markedBy`, `voidedBy`, `importedBy`, `scannedBy`, `undoneBy`). The script clears their **name**
   from payments they recorded (`markedByName`) and prints how many it cleared.
 
 It can't reach backups, Google's logs, or copies on phones. A sign-in token already on a phone can keep working for up to

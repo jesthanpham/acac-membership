@@ -326,7 +326,8 @@ service cloud.firestore {
 
       allow delete: if isOwner();
 
-      // The attendance record: written once by the exec who scanned, never edited.
+      // The attendance record: written once by the exec who scanned, never edited. An exec can take one away only by
+      // undoing it, which writes a log entry in the same write (undoneCheckins below).
       match /checkins/{uid} {
         allow read: if isExec();
         allow create: if isExec()
@@ -337,7 +338,46 @@ service cloud.firestore {
           && request.resource.data.scannedBy == request.auth.uid
           && request.resource.data.scannedAt == request.time
           && exists(/databases/$(database)/documents/events/$(eventId));
-        allow delete: if isOwner();
+
+        // The entry that goes with deleting this check-in: new in this write, and made by this exec now. What else
+        // it has to say is checked where it is created. Keep its ID the same as undoneId() in src/data/events.ts.
+        function undoLogged() {
+          let log = /databases/$(database)/documents/events/$(eventId)/undoneCheckins/$(uid + '_' + string(resource.data.scannedAt.toMillis()));
+          return !exists(log)
+            && existsAfter(log)
+            && getAfter(log).data.undoneBy == request.auth.uid
+            && getAfter(log).data.undoneAt == request.time;
+        }
+
+        // Owners delete check-ins without an entry, as part of deleting the event.
+        allow delete: if isOwner() || (isExec() && undoLogged());
+      }
+
+      // One entry for each undone check-in: what it said, who undid it and when. Never edited.
+      match /undoneCheckins/{logId} {
+        allow read: if isExec();
+
+        // Only together with the undo itself: the check-in is there before this write and gone after it, and the
+        // entry is a true copy of it.
+        function copyOfUndone() {
+          let entry = request.resource.data;
+          let checkin = /databases/$(database)/documents/events/$(eventId)/checkins/$(entry.uid);
+          return entry.keys().hasOnly(['uid', 'name', 'scannedAt', 'scannedBy', 'undoneBy', 'undoneAt'])
+            && entry.keys().hasAll(['uid', 'name', 'scannedAt', 'scannedBy', 'undoneBy', 'undoneAt'])
+            && logId == entry.uid + '_' + string(entry.scannedAt.toMillis())
+            && exists(checkin)
+            && !existsAfter(checkin)
+            && entry.uid == get(checkin).data.uid
+            && entry.name == get(checkin).data.name
+            && entry.scannedAt == get(checkin).data.scannedAt
+            && entry.scannedBy == get(checkin).data.scannedBy
+            && entry.undoneBy == request.auth.uid
+            && entry.undoneAt == request.time;
+        }
+
+        allow create: if isExec() && copyOfUndone();
+        // Only as part of deleting the event: with it, or after it.
+        allow delete: if isOwner() && !existsAfter(/databases/$(database)/documents/events/$(eventId));
       }
     }
 

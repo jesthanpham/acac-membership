@@ -7,7 +7,7 @@ import { checkinOutcome, type DoorOutcome } from '../domain/checkin';
 import { membershipYear } from '../domain/membershipYear';
 import { serverDate } from '../domain/serverClock';
 import { db } from '../firebase';
-import type { CheckinDoc, EventDoc, MembershipDoc, UserDoc } from '../types';
+import type { CheckinDoc, EventDoc, MembershipDoc, UndoneCheckinDoc, UserDoc } from '../types';
 import { UNKNOWN_MEMBER } from './memberships';
 import { saveNow } from './saving';
 import { useLive, type Listen } from './useLive';
@@ -27,6 +27,7 @@ export const BAD_EVENT_NAME = 'Give the event a name.';
 export const BAD_EVENT_DATE = 'Enter a real date, like 2026-09-10.';
 export const LONG_EVENT_NAME = 'Use a shorter name, 120 characters at most.';
 export const OWNER_ONLY_DELETE = 'Only an owner can delete an event.';
+export const CHECKIN_CHANGED = 'They were checked in again after you opened this. Close it and check the new time.';
 
 function eventFields(input: { name: string; date: string }): { name: string; date: string } {
   const name = input.name.trim();
@@ -53,23 +54,58 @@ export async function updateEvent(id: string, input: { name: string; date: strin
 /** Firestore takes at most 500 writes at once. */
 const DELETE_CHUNK = 400;
 
-/** Delete an event and its check-ins, which would otherwise stay behind unseen. For owners; throws OWNER_ONLY_DELETE. */
+/**
+ * Delete an event, its check-ins and its undone check-ins, which would otherwise stay behind unseen. For owners;
+ * throws OWNER_ONLY_DELETE.
+ *
+ * The rules only let an undone entry go with its event or after it. So the check-ins go first in groups, then the
+ * event with as many entries as fit, then any entries left. A failure before the event is gone leaves it there to
+ * delete again. One after that, possible only with a few hundred entries, leaves entries with no event, which the
+ * app no longer offers to delete; delete-member.mjs still finds them.
+ */
 export async function deleteEvent(id: string): Promise<void> {
   const eventRef = doc(db, 'events', id);
-  const checkins = (await getDocsFromServer(collection(db, 'events', id, 'checkins'))).docs.map((d) => d.ref);
+  const all = async (name: string) => (await getDocsFromServer(collection(db, 'events', id, name))).docs.map((d) => d.ref);
+  const [checkins, undone] = await Promise.all([all('checkins'), all('undoneCheckins')]);
+  const remove = (refs: (typeof eventRef)[]) => saveNow((tx) => refs.forEach((ref) => tx.delete(ref)));
   try {
-    // The event goes with the last group, so a failure part way leaves it there to delete again.
-    do {
-      const group = checkins.splice(0, DELETE_CHUNK);
-      const last = checkins.length === 0;
-      await saveNow((tx) => {
-        group.forEach((ref) => tx.delete(ref));
-        if (last) tx.delete(eventRef);
-      });
-    } while (checkins.length > 0);
+    while (checkins.length > DELETE_CHUNK) await remove(checkins.splice(0, DELETE_CHUNK));
+    await remove([...checkins, ...undone.splice(0, DELETE_CHUNK - checkins.length), eventRef]);
+    while (undone.length > 0) await remove(undone.splice(0, DELETE_CHUNK));
   } catch (e) {
     if ((e as { code?: string } | null)?.code === 'permission-denied') throw new Error(OWNER_ONLY_DELETE);
     throw e;
+  }
+}
+
+/** The ID of the entry for an undone check-in. The rules work it out the same way, in whole milliseconds. */
+const undoneId = (uid: string, { seconds, nanoseconds }: Timestamp) => `${uid}_${seconds * 1000 + Math.floor(nanoseconds / 1e6)}`;
+
+/**
+ * Take back one check-in, so the member can be scanned again, and keep a record of it in the same transaction.
+ * `checkin` is what the exec was looking at. Does nothing if it is already undone; throws CHECKIN_CHANGED if the
+ * member has been undone and scanned again since.
+ */
+export async function undoCheckIn(eventId: string, checkin: Pick<CheckinDoc, 'uid' | 'scannedAt'>, execUid: string): Promise<void> {
+  if (!execUid) throw new Error(NOT_SIGNED_IN);
+  const { uid, scannedAt: seen } = checkin;
+  const undo = () =>
+    saveNow(async (tx) => {
+      const ref = doc(db, 'events', eventId, 'checkins', uid);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return;
+      const { name, scannedAt, scannedBy } = snap.data() as CheckinDoc;
+      if (scannedAt.seconds !== seen.seconds || scannedAt.nanoseconds !== seen.nanoseconds) throw new Error(CHECKIN_CHANGED);
+      const entry = { uid, name, scannedAt, scannedBy, undoneBy: execUid, undoneAt: serverTimestamp() };
+      tx.set(doc(db, 'events', eventId, 'undoneCheckins', undoneId(uid, scannedAt)), entry satisfies Record<keyof UndoneCheckinDoc, unknown>);
+      tx.delete(ref);
+    });
+  try {
+    await undo();
+  } catch (e) {
+    // Two execs undoing at once: the slower write is refused, and trying again finds the check-in gone.
+    if ((e as { code?: string } | null)?.code !== 'permission-denied') throw e;
+    await undo();
   }
 }
 

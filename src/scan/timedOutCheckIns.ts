@@ -39,6 +39,13 @@ export function markSeen(eventId: string, uid: string): void {
   unconfirmed.delete(k);
 }
 
+/** Their check-in was undone, so what this phone remembers about the old one no longer holds. */
+export function forgetCheckIn(eventId: string, uid: string): void {
+  const k = key(eventId, uid);
+  seen.delete(k);
+  unconfirmed.delete(k);
+}
+
 /** True if a check-in first saved at `firstScannedAt` is probably our own unconfirmed attempt. */
 export function isOwnUnconfirmed(eventId: string, uid: string, firstScannedAt?: Date): boolean {
   const startedAt = startOf(key(eventId, uid), serverDate().getTime());

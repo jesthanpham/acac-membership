@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
-import { deleteEvent, updateEvent, useAttendance } from '@/data/events';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { deleteEvent, undoCheckIn, updateEvent, useAttendance } from '@/data/events';
+import { isOwnUnconfirmed, rememberUnconfirmed, resetTimedOutCheckIns } from '@/scan/timedOutCheckIns';
 import EventDetail from '../../../../app/(exec)/events/[id]';
 
 const mockCalls: string[] = [];
@@ -11,6 +12,8 @@ jest.mock('@/scan/feedback', () => ({ unlockSound: () => void mockCalls.push('so
 jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'x', user: { role: mockRole } }) }));
 jest.mock('@/data/events', () => ({
   OWNER_ONLY_DELETE: 'Only an owner can delete an event.',
+  CHECKIN_CHANGED: 'They were checked in again.',
+  undoCheckIn: jest.fn(async () => {}),
   useAttendance: jest.fn(),
   updateEvent: jest.fn(async () => {}),
   deleteEvent: jest.fn(async () => {}),
@@ -140,4 +143,80 @@ test('a failed delete stays on the page and says so', async () => {
   await confirmDelete();
   expect(screen.getByText("Couldn't delete the event. Try again.")).toBeTruthy();
   expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+});
+
+const undoAlice = () => press('Undo check-in for Alice');
+const confirmUndo = () => press('Undo check-in');
+const sheetOpen = () => screen.queryByText("Undo Alice's check-in?") !== null;
+
+test('undoes one check-in after naming the person and the time', async () => {
+  await render(<EventDetail />);
+  await undoAlice();
+  expect(screen.getByText("Undo Alice's check-in?")).toBeTruthy();
+  expect(screen.getByText('Alice was checked in at 8:30 pm. Once undone they can be scanned again. It is recorded under your account.')).toBeTruthy();
+  expect(undoCheckIn).not.toHaveBeenCalled();
+  await confirmUndo();
+  expect(undoCheckIn).toHaveBeenCalledWith('ev1', ready.members[0], 'x');
+  expect(sheetOpen()).toBe(false);
+});
+
+test('keeping it changes nothing', async () => {
+  await render(<EventDetail />);
+  await undoAlice();
+  await press('Keep it');
+  expect(sheetOpen()).toBe(false);
+  expect(undoCheckIn).not.toHaveBeenCalled();
+});
+
+test.each([
+  [new Error('x'), "Couldn't undo the check-in. Try again."],
+  [new Error('They were checked in again.'), 'They were checked in again.'],
+])('a failed undo keeps the sheet open and says why (%p)', async (error, text) => {
+  (undoCheckIn as jest.Mock).mockRejectedValueOnce(error);
+  await render(<EventDetail />);
+  await undoAlice();
+  await confirmUndo();
+  expect(screen.getByText(text)).toBeTruthy();
+  expect(sheetOpen()).toBe(true);
+  // the next one starts clean
+  await press('Keep it');
+  await press('Undo check-in for Bob');
+  expect(screen.queryByText(text)).toBeNull();
+});
+
+test('a check-in with no time from the server yet cannot be undone', async () => {
+  set({ ...ready, members: [{ uid: 'a', name: 'Alice', scannedAt: null, scannedBy: 'x' }] });
+  await render(<EventDetail />);
+  expect(screen.getByRole('button', { name: 'Undo check-in for Alice' })).toBeDisabled();
+});
+
+test('no other undo can start while one is saving', async () => {
+  let finish = () => {};
+  (undoCheckIn as jest.Mock).mockReturnValueOnce(new Promise<void>((done) => (finish = done)));
+  await render(<EventDetail />);
+  await undoAlice();
+  await confirmUndo();
+  expect(screen.getByRole('button', { name: 'Undo check-in for Bob', includeHiddenElements: true })).toBeDisabled();
+  await act(async () => finish());
+  expect(screen.getByRole('button', { name: 'Undo check-in for Bob' })).toBeEnabled();
+});
+
+test('if the row goes while the sheet is open, confirming just closes it', async () => {
+  const view = await render(<EventDetail />);
+  await undoAlice();
+  set({ ...ready, members: [ready.members[1]] });
+  await view.rerender(<EventDetail />);
+  expect(sheetOpen()).toBe(true);
+  await confirmUndo();
+  expect(undoCheckIn).toHaveBeenCalledWith('ev1', ready.members[0], 'x');
+  expect(sheetOpen()).toBe(false);
+});
+
+test('after an undo here, this phone no longer remembers its earlier scan of them', async () => {
+  resetTimedOutCheckIns();
+  rememberUnconfirmed('ev1', 'a', Date.now());
+  await render(<EventDetail />);
+  await undoAlice();
+  await confirmUndo();
+  expect(isOwnUnconfirmed('ev1', 'a')).toBe(false);
 });

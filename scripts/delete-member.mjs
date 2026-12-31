@@ -15,7 +15,7 @@
  * A live project needs Application Default Credentials: `gcloud auth application-default login` with an Owner account.
  *
  * Order (safe to run again after a crash; every step skips what is already gone):
- *   1 sign-in disabled and sessions revoked   2 photo files   3 check-in name copies   4 imported-list entry
+ *   1 sign-in disabled and sessions revoked   2 photo files   3 check-in and undone check-in name copies   4 imported-list entry
  *   5 the member's name on payments they recorded as an exec   6 users/{uid} and photoUploads/{uid}
  *   7 memberships (only with --delete-memberships)   8 the Auth user, last.
  * The Auth user goes last so a half-finished run can still find the member by email or uid and be run again.
@@ -104,6 +104,16 @@ async function buildPlan(ctx, uid) {
     else if (d.scannedBy === uid) scannedOthers++;
   }
 
+  // Undone check-ins keep the name too. By the uid field, since a uid can hold the _ that the ID is joined with.
+  const undone = [];
+  let undoneOthers = 0;
+  for (const u of (await db.collectionGroup('undoneCheckins').get()).docs) {
+    const d = u.data();
+    const eventId = u.ref.parent.parent?.id ?? '';
+    if (d.uid === uid) undone.push({ path: u.ref.path, event: events.get(eventId)?.name ?? eventId, name: d.name });
+    else if (d.scannedBy === uid || d.undoneBy === uid) undoneOthers++;
+  }
+
   // importedMembers is small (the paid list), so read it all and match in memory.
   const imports = [];
   const reviewImports = [];
@@ -142,7 +152,7 @@ async function buildPlan(ctx, uid) {
 
   const lastNumbered = (await db.doc('counters/members').get()).data()?.lastUid === uid;
   const execs = isExecRole(user?.role) ? (await db.collection('users').where('role', 'in', EXEC_ROLES).get()).size : 0;
-  return { uid, authUser, user, emails, photos, photoCount, strayPhotos, checkins, imports, reviewImports, imported, memberships, named, markedOthers, voidedOthers, scannedOthers, eventsCreated, lastNumbered, execs };
+  return { uid, authUser, user, emails, photos, photoCount, strayPhotos, checkins, undone, undoneOthers, imports, reviewImports, imported, memberships, named, markedOthers, voidedOthers, scannedOthers, eventsCreated, lastNumbered, execs };
 }
 
 function printPlan(plan, { deleting, deleteMemberships, project, live }) {
@@ -163,6 +173,7 @@ function printPlan(plan, { deleting, deleteMemberships, project, live }) {
   if (plan.photoCount) out.push(`  photoUploads/${plan.uid}  (how many photos they sent, and when the last one was)`);
   for (const c of plan.checkins) out.push(`  ${c.path}  (name copy "${c.name}", event "${c.event}")`);
   if (!plan.checkins.length) none.push('check-in name copies');
+  for (const u of plan.undone) out.push(`  ${u.path}  (undone check-in, name copy "${u.name}", event "${u.event}")`);
   for (const i of plan.imports) out.push(`  importedMembers/${i.id}  (${i.why})`);
   if (!plan.imports.length) none.push('imported-list entry');
   if (deleteMemberships) for (const m of plan.memberships) out.push(`  memberships/${m.id}  (${m.method}, ${m.year}; --delete-memberships)`);
@@ -182,6 +193,7 @@ function printPlan(plan, { deleting, deleteMemberships, project, live }) {
   if (plan.lastNumbered) out.push('  counters/members records this uid as lastUid (an id only), until the next member number is given');
   if (plan.eventsCreated) out.push(`  ${plan.eventsCreated} events record this uid as createdBy (an id only)`);
   if (plan.scannedOthers) out.push(`  ${plan.scannedOthers} check-ins of other members record this uid as scannedBy (an id only)`);
+  if (plan.undoneOthers) out.push(`  ${plan.undoneOthers} undone check-ins of other members record this uid as scannedBy or undoneBy (an id only)`);
   out.push('  Not reachable from here: backups, Google log retention, and copies on the member\'s own devices (see docs/DATA.md).');
   console.log(out.join('\n'));
 }
@@ -203,7 +215,7 @@ async function main() {
   const show = { deleting: values.delete, deleteMemberships: values['delete-memberships'], project: ctx.project, live: ctx.live };
   printPlan(plan, show);
 
-  const nothing = !plan.authUser && !plan.user && !plan.photos.length && !plan.photoCount && !plan.checkins.length && !plan.imports.length
+  const nothing = !plan.authUser && !plan.user && !plan.photos.length && !plan.photoCount && !plan.checkins.length && !plan.undone.length && !plan.imports.length
     && !plan.named.length && !(show.deleteMemberships && plan.memberships.length);
   if (nothing) {
     console.log('\nNothing left to delete for this member (already deleted?).');
@@ -239,6 +251,8 @@ async function main() {
   step(`${plan.photos.length} photo files`);
   for (const c of plan.checkins) await db.doc(c.path).delete();
   step(`${plan.checkins.length} check-in name copies`);
+  for (const u of plan.undone) await db.doc(u.path).delete();
+  step(`${plan.undone.length} undone check-in entries`);
   for (const i of plan.imports) await db.doc(`importedMembers/${i.id}`).delete();
   step(`${plan.imports.length} imported-list entries`);
   for (const id of plan.named) {
@@ -277,6 +291,7 @@ async function main() {
     ...after.photos.map((p) => p.name),
     after.photoCount && `photoUploads/${uid}`,
     ...after.checkins.map((c) => c.path),
+    ...after.undone.map((u) => u.path),
     ...after.imports.map((i) => `importedMembers/${i.id}`),
     ...after.named.map((id) => `their name on memberships/${id}`),
     ...(show.deleteMemberships ? after.memberships.map((m) => `memberships/${m.id}`) : []),

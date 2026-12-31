@@ -271,6 +271,37 @@ describe('delete-member.mjs', () => {
     expect(await docExists(`events/e2/checkins/${A.uid}`)).toBe(false);
   });
 
+  test('their undone check-ins are listed and deleted, and ids on other people\'s are kept', async () => {
+    await seedAll();
+    const entry = (uid: string, name: string, scannedBy: string, undoneBy: string) =>
+      db.doc(`events/e1/undoneCheckins/${uid}_1`).set({ uid, name, scannedAt: Timestamp.now(), scannedBy, undoneBy, undoneAt: Timestamp.now() });
+    await entry(A.uid, A.name, EXEC.uid, EXEC.uid);
+    await entry(B.uid, B.name, A.uid, 'execY');
+    await entry('memberD', 'Dee', 'execY', A.uid);
+    // and one left behind by a deleted event
+    await db.doc(`events/gone/undoneCheckins/${A.uid}_2`).set({ uid: A.uid, name: A.name, undoneBy: EXEC.uid });
+
+    const dry = run('delete-member', base(A.uid));
+    expect(dry.out).toContain(`events/e1/undoneCheckins/${A.uid}_1  (undone check-in, name copy "${A.name}", event "Event e1")`);
+    expect(dry.out).toContain(`events/gone/undoneCheckins/${A.uid}_2`);
+    expect(dry.out).toContain('2 undone check-ins of other members record this uid as scannedBy or undoneBy (an id only)');
+    expect(await docExists(`events/e1/undoneCheckins/${A.uid}_1`)).toBe(true);
+
+    const r = run('delete-member', base(A.uid, '--delete'), `${A.uid}\n`);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('2 undone check-in entries');
+    expect(await docExists(`events/e1/undoneCheckins/${A.uid}_1`)).toBe(false);
+    expect(await docExists(`events/gone/undoneCheckins/${A.uid}_2`)).toBe(false);
+    expect(await docExists(`events/e1/undoneCheckins/${B.uid}_1`)).toBe(true);
+    expect(await docExists('events/e1/undoneCheckins/memberD_1')).toBe(true);
+  });
+
+  test('an undone check-in alone is still something to delete', async () => {
+    await db.doc('events/e1/undoneCheckins/memberZ_1').set({ uid: 'memberZ', name: 'Zed' });
+    expect(run('delete-member', base('memberZ', '--delete'), 'memberZ\n').code).toBe(0);
+    expect(await docExists('events/e1/undoneCheckins/memberZ_1')).toBe(false);
+  });
+
   test('an owner needs --allow-exec too', async () => {
     await seedMember({ uid: 'ownerX', name: 'Ola Owner', email: 'ola@example.com', role: 'owner' });
     expect(run('delete-member', base('ownerX', '--delete'), 'ownerX\n').code).toBe(2);

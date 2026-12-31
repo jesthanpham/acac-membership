@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
-import { deleteEvent, OWNER_ONLY_DELETE, updateEvent, useAttendance } from '@/data/events';
+import { CHECKIN_CHANGED, deleteEvent, OWNER_ONLY_DELETE, undoCheckIn, updateEvent, useAttendance } from '@/data/events';
 import { EventForm } from '@/exec/EventForm';
 import { formatDay } from '@/exec/formatDay';
 import { saveErrorText } from '@/exec/saveError';
@@ -10,6 +10,8 @@ import { useSaving } from '@/exec/useSaving';
 import { reportFailure } from '@/report/reportFailure';
 import { doorTime } from '@/scan/doorResult';
 import { unlockSound } from '@/scan/feedback';
+import { forgetCheckIn } from '@/scan/timedOutCheckIns';
+import type { CheckinDoc } from '@/types';
 import { Button } from '@/ui/form';
 import { ConfirmSheet, EmptyNote, EmptyState, ListRow, OfflineBanner, OfflineState, ScreenHeader, ScrollPage, SectionTitle, Skeleton, SkeletonGroup, SkeletonRows, Stat, TwoColumn, useWide } from '@/ui/kit';
 import { color, radius, space, type, width } from '@/ui/theme';
@@ -18,11 +20,14 @@ export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const wide = useWide();
-  const { user } = useSession();
+  const { uid: execUid, user } = useSession();
   const { event, members, nonMemberCount, loading, error, offline, missing } = useAttendance(id);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // The check-in as it was when Undo was tapped: the live list can change under the sheet.
+  const [undoing, setUndoing] = useState<CheckinDoc | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
   const { busy, run } = useSaving();
 
   const toEvents = () => router.dismissTo('/events');
@@ -83,6 +88,20 @@ export default function EventDetail() {
       }
     });
 
+  const undo = (checkin: CheckinDoc) =>
+    run('undo', async () => {
+      setUndoError(null);
+      try {
+        await undoCheckIn(id, checkin, execUid ?? '');
+        forgetCheckIn(id, checkin.uid);
+        setUndoing(null);
+      } catch (e) {
+        const changed = e instanceof Error && e.message === CHECKIN_CHANGED;
+        if (!changed) reportFailure('checkInUndo', e);
+        setUndoError(changed ? CHECKIN_CHANGED : saveErrorText(e, "Couldn't undo the check-in.", true));
+      }
+    });
+
   /** An empty list may just not have arrived. */
   const unknown = loading || (offline && members.length === 0);
   const count = (n: number) => (unknown ? '–' : n);
@@ -125,7 +144,21 @@ export default function EventDetail() {
         <EmptyNote>{error ? "Couldn't load the check-ins." : offline ? "No connection. Check-ins show up when you're back online." : 'No members checked in yet.'}</EmptyNote>
       ) : (
         members.map((m) => (
-          <ListRow key={m.uid} title={m.name} status={<Text style={styles.time}>{m.scannedAt ? doorTime(m.scannedAt.toDate()) : ''}</Text>} />
+          <ListRow
+            key={m.uid}
+            title={m.name}
+            status={<Text style={styles.time}>{m.scannedAt ? doorTime(m.scannedAt.toDate()) : ''}</Text>}
+            trailing={
+              <Button
+                label="Undo"
+                accessibilityLabel={`Undo check-in for ${m.name}`}
+                variant="quiet"
+                compact
+                disabled={!m.scannedAt || busy !== null}
+                onPress={() => { setUndoError(null); setUndoing(m); }}
+              />
+            }
+          />
         ))
       )}
     </View>
@@ -136,6 +169,18 @@ export default function EventDetail() {
       <ScreenHeader title={event.name} sub={formatDay(event.date)} back={back} />
       {error || offline ? <OfflineBanner /> : null}
       <TwoColumn side={side} main={main} sideWidth={360} />
+      <ConfirmSheet
+        visible={undoing !== null}
+        title={`Undo ${undoing?.name}'s check-in?`}
+        body={`${undoing?.name} was checked in at ${undoing?.scannedAt ? doorTime(undoing.scannedAt.toDate()) : ''}. Once undone they can be scanned again. It is recorded under your account.`}
+        confirmLabel="Undo check-in"
+        cancelLabel="Keep it"
+        destructive
+        busy={busy !== null}
+        error={undoError}
+        onConfirm={() => { if (undoing) void undo(undoing); }}
+        onCancel={() => setUndoing(null)}
+      />
       <ConfirmSheet
         visible={deleting}
         title={`Delete ${event.name}?`}
