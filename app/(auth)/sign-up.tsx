@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { EmailField, emailProblem, NameField, nameProblem, newPasswordProblem, PasswordField } from '@/auth/fields';
+import { RecaptchaNote } from '@/auth/RecaptchaNote';
 import { SelfieField } from '@/auth/SelfieField';
 import { useSubmit } from '@/auth/useSubmit';
 import { preparePhoto } from '@/data/photos';
@@ -45,6 +46,7 @@ export default function SignUp() {
       </Text>
       <Button label="Join ACAC" busy={busy} onPress={send} />
       <TextLink href="/sign-in">Already have an account? Sign in</TextLink>
+      <RecaptchaNote />
     </FormScreen>
   );
 }

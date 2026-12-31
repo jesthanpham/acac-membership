@@ -85,7 +85,7 @@ export function cleanScreen(pathname: string): string {
 export function describeFailure(where: string, e: unknown, pathname: string, now: Date): FailureReport {
   const { code, name, message, stack } = like(e);
   const base = { where, screen: cleanScreen(pathname), at: now.toISOString() };
-  if (/^[a-z][a-z/-]{1,60}$/.test(text(code))) return { ...base, kind: text(code), message: '', stack: '' };
+  if (/^[a-z][A-Za-z/-]{1,60}$/.test(text(code))) return { ...base, kind: text(code), message: '', stack: '' };
   const kind = /^[A-Za-z]{1,40}$/.test(text(name)) ? text(name) : 'Error';
   return {
     ...base,

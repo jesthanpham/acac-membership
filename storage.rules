@@ -8,12 +8,19 @@ service firebase.storage {
 
       allow read: if request.auth != null && (request.auth.uid == uid || isExec());
 
+      // Rules can't count files, so the app first counts the upload in Firestore, where firestore.rules limits it.
+      // Only the photo with that number is taken: 3.jpg after the third count.
+      function isCounted() {
+        return file == string(firestore.get(/databases/(default)/documents/photoUploads/$(uid)).data.count) + '.jpg';
+      }
+
       // Create only: nobody can overwrite a photo, so an approved one can't be swapped for another.
       allow create: if request.auth != null
         && resource == null
         && request.auth.uid == uid
         && request.resource.size < 2 * 1024 * 1024
-        && request.resource.contentType == 'image/jpeg';
+        && request.resource.contentType == 'image/jpeg'
+        && isCounted();
 
       // Execs remove rejected and old photos. Members can't delete, not even their own.
       allow delete: if request.auth != null && isExec();

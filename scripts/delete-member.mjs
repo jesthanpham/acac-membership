@@ -16,7 +16,7 @@
  *
  * Order (safe to run again after a crash; every step skips what is already gone):
  *   1 sign-in disabled and sessions revoked   2 photo files   3 check-in name copies   4 imported-list entry
- *   5 the member's name on payments they recorded as an exec   6 users/{uid}
+ *   5 the member's name on payments they recorded as an exec   6 users/{uid} and photoUploads/{uid}
  *   7 memberships (only with --delete-memberships)   8 the Auth user, last.
  * The Auth user goes last so a half-finished run can still find the member by email or uid and be run again.
  */
@@ -88,6 +88,7 @@ async function buildPlan(ctx, uid) {
     size: Number(f.metadata.size ?? 0),
     use: f.name === user?.photoPath ? 'approved photo' : f.name === user?.pendingPhotoPath ? 'pending photo' : 'not referenced (old or orphaned)',
   }));
+  const photoCount = (await db.doc(`photoUploads/${uid}`).get()).exists;
   const strayPhotos = [...current].filter((p) => !p.startsWith(`photos/${uid}/`));
 
   // Every check-in at once: the name copy (doc id = uid) and the ones this person scanned as an exec. Filtering here
@@ -141,7 +142,7 @@ async function buildPlan(ctx, uid) {
 
   const lastNumbered = (await db.doc('counters/members').get()).data()?.lastUid === uid;
   const execs = isExecRole(user?.role) ? (await db.collection('users').where('role', 'in', EXEC_ROLES).get()).size : 0;
-  return { uid, authUser, user, emails, photos, strayPhotos, checkins, imports, reviewImports, imported, memberships, named, markedOthers, voidedOthers, scannedOthers, eventsCreated, lastNumbered, execs };
+  return { uid, authUser, user, emails, photos, photoCount, strayPhotos, checkins, imports, reviewImports, imported, memberships, named, markedOthers, voidedOthers, scannedOthers, eventsCreated, lastNumbered, execs };
 }
 
 function printPlan(plan, { deleting, deleteMemberships, project, live }) {
@@ -159,6 +160,7 @@ function printPlan(plan, { deleting, deleteMemberships, project, live }) {
   else none.push('users/ record');
   for (const p of plan.photos) out.push(`  ${p.name}  (${p.size} bytes; ${p.use})`);
   if (!plan.photos.length) none.push('photo files');
+  if (plan.photoCount) out.push(`  photoUploads/${plan.uid}  (how many photos they sent, and when the last one was)`);
   for (const c of plan.checkins) out.push(`  ${c.path}  (name copy "${c.name}", event "${c.event}")`);
   if (!plan.checkins.length) none.push('check-in name copies');
   for (const i of plan.imports) out.push(`  importedMembers/${i.id}  (${i.why})`);
@@ -201,7 +203,7 @@ async function main() {
   const show = { deleting: values.delete, deleteMemberships: values['delete-memberships'], project: ctx.project, live: ctx.live };
   printPlan(plan, show);
 
-  const nothing = !plan.authUser && !plan.user && !plan.photos.length && !plan.checkins.length && !plan.imports.length
+  const nothing = !plan.authUser && !plan.user && !plan.photos.length && !plan.photoCount && !plan.checkins.length && !plan.imports.length
     && !plan.named.length && !(show.deleteMemberships && plan.memberships.length);
   if (nothing) {
     console.log('\nNothing left to delete for this member (already deleted?).');
@@ -250,6 +252,10 @@ async function main() {
   step(`name cleared on ${plan.named.length} payments they recorded`);
   await db.doc(`users/${uid}`).delete();
   step('users record');
+  if (plan.photoCount) {
+    await db.doc(`photoUploads/${uid}`).delete();
+    step('photo count');
+  }
   if (show.deleteMemberships) {
     for (const m of plan.memberships) await db.doc(`memberships/${m.id}`).delete();
     step(`${plan.memberships.length} membership records`);
@@ -269,6 +275,7 @@ async function main() {
     after.authUser && 'Auth user',
     after.user && 'users record',
     ...after.photos.map((p) => p.name),
+    after.photoCount && `photoUploads/${uid}`,
     ...after.checkins.map((c) => c.path),
     ...after.imports.map((i) => `importedMembers/${i.id}`),
     ...after.named.map((id) => `their name on memberships/${id}`),

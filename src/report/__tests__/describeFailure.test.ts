@@ -72,6 +72,7 @@ describe('the server', () => {
 
   test.each([
     ['a code', coded('storage/retry-limit-exceeded')],
+    ['an App Check code', coded('appCheck/recaptcha-error')],
     ['a crash', crash],
     ['a string', 'Camera not found.'],
     ['undefined', undefined],

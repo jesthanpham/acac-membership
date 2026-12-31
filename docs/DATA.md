@@ -14,7 +14,8 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 |---|---|---|---|
 | Firebase Authentication | Email, password (stored as a hash by Google), user id (uid), sign-in times | Me, in the Firebase console | By hand, in the console or with the script below. A failed sign-up removes its own new account. |
 | Firestore `users/{uid}` | Name, `searchName` (the name in lowercase), email, role, paths of the approved and waiting photo, created time, and a member number (`memberNo`) given at the first payment and never reused | The member, and execs | By hand. The rules let nobody delete it. |
-| Cloud Storage `photos/{uid}/{time}.jpg` | The selfie, a 480 x 480 JPEG. One new file per photo sent. | The member, and execs | Execs. Rejecting a photo deletes it. Members can't, not even their own. |
+| Cloud Storage `photos/{uid}/{number}.jpg` | The selfie, a 480 x 480 JPEG. One new file per photo sent. | The member, and execs | Execs. Rejecting a photo deletes it. Members can't, not even their own. |
+| Firestore `photoUploads/{uid}` | How many photos the member has sent, and when the last one was. It limits uploads. | The member | By hand. The rules let nobody delete it. |
 | Firestore `memberships/{year}_{uid}` | uid, year, payment method, time, uid and name of the exec who recorded it, and if it was undone, when and by whom (uid) | The member for their own, and execs | By hand. The rules let nobody delete it. |
 | Firestore `importedMembers/{email}` | Name and email of everyone on the paid list, including people who never sign up. The uid that claimed it, the exec who imported or matched it (`importedBy`), and earlier years' name and claimant (`previousYears`). | Execs | Owner only |
 | Firestore `counters/members` | The next member number and the uid of the last person numbered | Execs | Nobody |
@@ -22,8 +23,10 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 | Firestore `events/{id}` | Event name, date, uid of the exec who made it, number of non-members (no names) | Execs | Owner only |
 | Firestore `partners/{id}` | None (business names and discounts) | Members for visible ones, execs for all | Execs. The app only hides them. |
 
-Two more places hold data I don't control. Google keeps request logs for the project, with the IP address and browser of
-each call. The Cloud Functions add only the failure reports below. Firebase sends the verification and password emails, and the app keeps no copy.
+Some data goes to places I don't control. If App Check is on, Google's reCAPTCHA runs in the app and gets technical
+details about the phone and browser, and the sign-up and sign-in screens say so. Google keeps request logs for the
+project, with the IP address and browser of each call. The Cloud Functions add only the failure reports below. Firebase
+sends the verification and password emails, and the app keeps no copy.
 
 The member's QR code is the text `acac:m:` plus their uid.
 
@@ -38,7 +41,7 @@ The rules check the shape of every write, not only who sends it.
   name until a photo is approved or a payment is recorded. Execs can approve, reject or clear someone else's photo, fix a name, and make a member
   an exec. They can't pick a photo themselves. Only an owner can turn an exec back into a member. Nobody can change
   their own role or make an owner.
-- `memberships`: execs only, under their own uid and the server's time, for a year that starts this calendar year or
+- `memberships`: execs only, under their own uid and name (or no name) and the server's time, for a year that starts this calendar year or
   last. A payment can't be edited, only undone (`voidedAt`, `voidedBy`). An undone one can be replaced by a new payment
   on the same record, which keeps the undone one in a `previous` list so the export still shows it. The `claimImportedMembership` function also writes here, for
   people on the paid list.
@@ -46,7 +49,9 @@ The rules check the shape of every write, not only who sends it.
   member to another.
 - `events`: execs. Check-ins are written once by the exec who scanned and never edited.
 - `partners`: execs. Links must be web addresses.
-- Photos: members add JPEGs under 2 MB to their own folder. Nobody can overwrite a file.
+- Photos: members add JPEGs under 2 MB to their own folder. Nobody can overwrite a file. Each account can send 20, then
+  one a day. The app counts each photo in `photoUploads` first, and the photo rules only take the one just counted.
+  Someone can still get around this by making more accounts.
 
 ## Deleting a member
 
@@ -68,7 +73,7 @@ node scripts/delete-member.mjs someone@example.com --project <project id> --dele
 It deletes:
 
 - The sign-in account and `users/{uid}`.
-- Every file under `photos/{uid}/`, old ones included.
+- Every file under `photos/{uid}/`, old ones included, and their `photoUploads/{uid}` count.
 - Their check-ins, so those events list one fewer name.
 - The paid-list entry with their email, unless another account claimed it, or this account never confirmed that email
   and never claimed the entry. Anyone can sign up with someone else's email, so that entry is kept and listed for you to
@@ -106,7 +111,8 @@ Code: `src/report/` on the phone, `functions/src/failureReport.ts` on the server
 ## Leftover photos
 
 Rejecting a photo deletes it. These leave a file behind: a sign-up that fails after the upload, sending another photo
-before the first is reviewed, and approving a new photo over an old one.
+before the first is reviewed, and approving a new photo over an old one. A failed sign-up can also leave a
+`photoUploads` count, which holds a uid and a time but no name.
 
 `scripts/orphan-photos.mjs` lists photo files that no `users` record points at:
 

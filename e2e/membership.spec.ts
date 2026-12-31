@@ -24,3 +24,20 @@ test("marking a member paid, and undoing it, changes the card on the member's ph
   await expect(exec.getByText('Payment undone.')).toBeVisible();
   await expect(cardStatus(phone)).toHaveAccessibleName('Membership status: Not paid yet');
 });
+
+test('a member sends two photos, and an exec sees the second one', async ({ phone, newPhone }) => {
+  const member = await joinClub(phone);
+  for (const sent of [1, 2]) {
+    await phone.goto('/photo');
+    const picker = phone.waitForEvent('filechooser');
+    await phone.getByRole('button', { name: 'Choose from library' }).click();
+    await (await picker).setFiles('scripts/demo/benz-pham.jpg');
+    await expect(phone.getByRole('img', { name: 'Your new photo' }), `photo ${sent}`).toBeVisible();
+    await phone.getByRole('button', { name: 'Send for approval' }).click();
+    await expect(phone.getByText('Sent. Photo waiting for approval.')).toBeVisible();
+  }
+  const exec = await newPhone();
+  await signIn(exec, DEMO.exec);
+  await openMember(exec, member.last, member.name);
+  await expect(exec.getByRole('img', { name: `New photo of ${member.name}` })).toBeVisible();
+});

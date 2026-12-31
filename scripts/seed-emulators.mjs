@@ -77,7 +77,7 @@ async function portrait(file) {
 
 /** `photo` is a file name in scripts/demo, or [initials, colour] for a drawn placeholder. */
 async function uploadPhoto(uid, photo) {
-  const path = `photos/${uid}/${Date.now()}.jpg`;
+  const path = `photos/${uid}/${Date.now()}.jpg`; // never clashes with the app's 1.jpg, 2.jpg
   await bucket.file(path).save(typeof photo === 'string' ? await portrait(photo) : await avatar(photo[0], photo[1]), {
     contentType: 'image/jpeg',
     metadata: { metadata: { firebaseStorageDownloadTokens: randomUUID() } },

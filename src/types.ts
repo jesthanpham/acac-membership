@@ -13,6 +13,10 @@ export interface UserDoc {            // users/{uid}
   createdAt: Timestamp;
   memberNo: number | null;            // given with the first payment, then never changed or reused; missing until then
 }
+export interface PhotoUploadsDoc {    // photoUploads/{uid}
+  count: number;                      // photos sent so far; also the name of the last one, e.g. 3.jpg
+  lastAt: Timestamp;
+}
 export interface MemberCounterDoc {   // counters/members
   next: number;                       // the next member number to give out; no doc yet means 1
   lastUid: string;                    // who got the last one, so the rules can check the two writes together

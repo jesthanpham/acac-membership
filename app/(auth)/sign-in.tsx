@@ -1,6 +1,7 @@
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { useState } from 'react';
 import { EmailField, emailProblem, PasswordField } from '@/auth/fields';
+import { RecaptchaNote } from '@/auth/RecaptchaNote';
 import { useSubmit } from '@/auth/useSubmit';
 import { normalizeEmail } from '@/domain/email';
 import { auth } from '@/firebase';
@@ -31,6 +32,7 @@ export default function SignIn() {
       <Button label="Sign in" busy={busy} onPress={send} />
       <TextLink href="/reset">Forgot password?</TextLink>
       <TextLink href="/sign-up">Join ACAC</TextLink>
+      <RecaptchaNote />
     </FormScreen>
   );
 }
