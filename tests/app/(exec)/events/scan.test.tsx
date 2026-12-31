@@ -4,6 +4,7 @@ import { photoObjectUrl } from '@/data/photos';
 import { Target } from '@/pwa/__tests__/fakeBrowser';
 import { resetTimedOutCheckIns } from '@/scan/timedOutCheckIns';
 import { clearFocused, focused } from '@/ui/__tests__/focused';
+import { color } from '@/ui/theme';
 import { KEEP_MS, resetPhotos } from '@/ui/usePhotoUrl';
 import EventScan from '../../../../app/(exec)/events/[id]/scan';
 
@@ -128,12 +129,13 @@ const deferred = <T,>() => {
 const NO_ANSWER = "Couldn't check. Look at their card instead.";
 const SAVED = 'Already saved. Member price if the photo matches.';
 
+const panelColour = () => {
+  let el = alerts()[0].parent;
+  while (el && !(StyleSheet.flatten(el.props.style) as { backgroundColor?: string } | undefined)?.backgroundColor) el = el.parent;
+  return (StyleSheet.flatten(el?.props.style) as { backgroundColor?: string }).backgroundColor;
+};
+
 describe('each answer', () => {
-  const panelColour = () => {
-    let el = alerts()[0].parent;
-    while (el && !(StyleSheet.flatten(el.props.style) as { backgroundColor?: string } | undefined)?.backgroundColor) el = el.parent;
-    return (StyleSheet.flatten(el?.props.style) as { backgroundColor?: string }).backgroundColor;
-  };
   const cases: [string, () => void, string, string | null][] = [
     ['a paid member', () => mockCheckIn.mockResolvedValue(member), 'Member price', 'Alice Wu'],
     [
@@ -243,27 +245,164 @@ describe('moving on to the next person', () => {
     expect(screen.queryByText('Member price')).toBeNull();
   });
 
-  test('a photo that never comes holds up the line for 4 s at most', async () => {
-    (photoObjectUrl as jest.Mock).mockReturnValue(never());
+  const PHOTO_FAILED = "Photo didn't load. Check ID.";
+  const expectGreen = () => {
+    expect(answer().getByText('Member price')).toBeTruthy();
+    expect(panelColour()).toBe(color.success);
+  };
+  const expectAmber = () => {
+    expect(answer().getByText(PHOTO_FAILED)).toBeTruthy();
+    expect(screen.queryByText('Member price')).toBeNull();
+    expect(panelColour()).toBe(color.warningField);
+    expect(answer().getByText('Alice Wu')).toBeTruthy();
+    expect(answer().getByText(/^Checked in /)).toBeTruthy();
+  };
+  /** One check-in, saved, and the signal played once: changing to amber is not a second answer. */
+  const expectOneScan = () => {
+    expect(mockCheckIn).toHaveBeenCalledTimes(1);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+  };
+  const scanAlice = async () => {
     mockCheckIn.mockResolvedValue(member);
     await render(<EventScan />);
     await scan('acac:m:alice');
+  };
+
+  test('a photo that loads at 3.9 s still shows for the full 1.5 s', async () => {
+    await scanAlice();
     await advance(3900);
-    expect(screen.getByText('Member price')).toBeTruthy();
+    await photoLoads();
+    await advance(1400);
+    expectGreen();
     await advance(200);
-    expect(screen.queryByText('Member price')).toBeNull();
+    expect(alerts()).toHaveLength(0);
+    expectOneScan();
   });
 
-  test('a photo that failed waits for a tap', async () => {
-    (photoObjectUrl as jest.Mock).mockRejectedValue(new Error('offline'));
-    mockCheckIn.mockResolvedValue(member);
+  test('a photo that never comes turns amber at 4 s and waits for a tap', async () => {
+    (photoObjectUrl as jest.Mock).mockReturnValue(never());
+    await scanAlice();
+    await advance(3900);
+    expectGreen();
+    await advance(200);
+    expectAmber();
+    await advance(60_000);
+    expectAmber();
+    expectOneScan();
+    await next();
+    expect(alerts()).toHaveLength(0);
+  });
+
+  test('a photo that loads at 10 s is shown, on amber, and still waits for a tap', async () => {
+    await scanAlice();
+    const image = screen.getByLabelText('Photo of Alice Wu');
+    await advance(10_000);
+    expectAmber();
+    await photoLoads();
+    // The same picture, not downloaded again, and no longer hidden.
+    expect(screen.getByLabelText('Photo of Alice Wu')).toBe(image);
+    expect(StyleSheet.flatten(image.props.style)).not.toMatchObject({ opacity: 0 });
+    expect(photoObjectUrl).toHaveBeenCalledTimes(1);
+    await advance(60_000);
+    expectAmber();
+    expectOneScan();
+    await next();
+    expect(alerts()).toHaveLength(0);
+  });
+
+  test('a photo still downloading at 4 s appears on the amber screen when it arrives', async () => {
+    const photo = deferred<string>();
+    (photoObjectUrl as jest.Mock).mockReturnValue(photo.promise);
+    await scanAlice();
+    await advance(10_000);
+    await act(async () => photo.resolve('blob:alice'));
+    await photoLoads();
+    await advance(60_000);
+    expectAmber();
+    expectOneScan();
+  });
+
+  test.each([
+    ['could not be downloaded', async () => {}],
+    ['could not be drawn', async () => fireEvent(screen.getByLabelText('Photo of Alice Wu'), 'error')],
+  ])('a photo that %s turns amber at once and waits for a tap', async (how, fail) => {
+    if (how === 'could not be downloaded') (photoObjectUrl as jest.Mock).mockRejectedValue(new Error('offline'));
+    await scanAlice();
+    await fail();
+    expectAmber();
+    expect(screen.getByText("Photo didn't load")).toBeTruthy();
+    await advance(60_000);
+    expectAmber();
+    expectOneScan();
+    await next();
+    expect(alerts()).toHaveLength(0);
+  });
+
+  test('a member with no photo to compare is not cleared by itself', async () => {
+    mockCheckIn.mockResolvedValue({ outcome: 'member', member: { ...alice, photoPath: null } });
     await render(<EventScan />);
     await scan('acac:m:alice');
     await advance(60_000);
-    expect(screen.getByText('Member price')).toBeTruthy();
-    expect(screen.getByText("Photo didn't load")).toBeTruthy();
+    expectGreen();
+  });
+
+  test.each([
+    ['before the photo', async () => {}],
+    ['while the photo is held', photoLoads],
+    ['on amber', async () => advance(5000)],
+  ])('a tap %s moves on at once', async (_, arrange) => {
+    await scanAlice();
+    await arrange();
     await next();
     expect(alerts()).toHaveLength(0);
+  });
+
+  describe("the person before doesn't touch the next one", () => {
+    const carol = { uid: 'carol', name: 'Carol Li', photoPath: 'photos/carol/1.jpg' };
+    const scanCarol = async () => {
+      mockCheckIn.mockResolvedValue({ outcome: 'member', member: carol });
+      await scan('acac:m:carol');
+    };
+    const expectCarolGreen = () => {
+      expectGreen();
+      expect(answer().getByText('Carol Li')).toBeTruthy();
+    };
+
+    test('their 1.5 s hold', async () => {
+      await scanAlice();
+      await photoLoads();
+      await advance(500);
+      await next();
+      await scanCarol();
+      await advance(1100);
+      expectCarolGreen();
+    });
+
+    test('their 4 s wait', async () => {
+      (photoObjectUrl as jest.Mock).mockReturnValue(never());
+      await scanAlice();
+      await advance(3000);
+      await next();
+      await scanCarol();
+      await advance(1100);
+      expectCarolGreen();
+      await advance(2800);
+      expectCarolGreen();
+      await advance(200);
+      expect(answer().getByText(PHOTO_FAILED)).toBeTruthy();
+    });
+
+    test('their photo arriving late', async () => {
+      const photo = deferred<string>();
+      (photoObjectUrl as jest.Mock).mockReturnValueOnce(photo.promise).mockReturnValue(never());
+      await scanAlice();
+      await next();
+      await scanCarol();
+      await act(async () => photo.resolve('blob:alice'));
+      expect(screen.queryByLabelText('Photo of Alice Wu')).toBeNull();
+      await advance(2000);
+      expectCarolGreen();
+    });
   });
 
   test('the answer takes focus, so Enter moves on, and what is behind it is out of reach', async () => {

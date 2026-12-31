@@ -10,7 +10,7 @@ import { withTimeout } from '@/domain/timeout';
 import { useWakeLock } from '@/pwa/useWakeLock';
 import { reportFailure } from '@/report/reportFailure';
 import { CameraError, type CameraProblem } from '@/scan/CameraError';
-import { doorMessage, NO_ANSWER, NO_EVENT, NOT_A_CARD, type DoorMessage } from '@/scan/doorResult';
+import { doorMessage, NO_ANSWER, NO_EVENT, NOT_A_CARD, photoMissing, type DoorMessage } from '@/scan/doorResult';
 import { DoorResultPanel } from '@/scan/DoorResultPanel';
 import { isMuted, setMuted, signal, unlockSound, useUnlockSound } from '@/scan/feedback';
 import { NameSheet } from '@/scan/NameSheet';
@@ -26,8 +26,8 @@ import { color, radius, space, touch, type, width } from '@/ui/theme';
 
 /** A plain member result clears itself this long after their photo shows; everything else waits for a tap. */
 const MEMBER_HOLD_MS = 1500;
-/** A slow photo holds up the line for this long at most. */
-const MEMBER_MAX_MS = 4000;
+/** A member's photo that hasn't shown by now turns the screen amber, to be checked against ID. */
+const PHOTO_WAIT_MS = 4000;
 /** The same code is not read again until it has been out of view for this long. */
 const REPEAT_IGNORE_MS = 8000;
 /** A check-in on bad Wi-Fi may never settle; after this long the exec can move on. */
@@ -84,8 +84,8 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
   const mounted = useRef(true);
   /** A check-in is running or its result is showing. A ref, as two reads can arrive before a render. */
   const busy = useRef(false);
+  /** Set only while a green screen waits for its photo, then while it holds it. */
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const shownAt = useRef(0);
   /** What had the keyboard focus before the answer or the name list covered it. */
   const returnFocus = useRef<{ focus: () => void } | null>(null);
   /** The code to ignore once the result on screen is dismissed, then the one dismissed last. */
@@ -129,18 +129,23 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
     setChecking(false);
     setMessage(next);
     if (!muted) signal(next.look);
-    shownAt.current = Date.now();
-    if (next.look === 'member') holdTimer.current = setTimeout(dismiss, next.person?.photoPath ? MEMBER_MAX_MS : MEMBER_HOLD_MS);
+    // With no photo to wait for, nothing was compared, so it stays until tapped.
+    if (next.look === 'member' && next.person?.photoPath) holdTimer.current = setTimeout(giveUpOnPhoto, PHOTO_WAIT_MS);
+  };
+
+  /** Changes what is on screen without show(), so there is no second sound and a late photo can still appear. */
+  const giveUpOnPhoto = () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+    setMessage((m) => m && photoMissing(m));
   };
 
   const onPhotoSettled = (how: SettledPhoto) => {
-    if (message?.look !== 'member') return;
-    if (holdTimer.current) clearTimeout(holdTimer.current);
-    holdTimer.current = null;
-    // Without the photo there is nothing to compare, so the exec decides when to move on.
-    if (how === 'failed') return;
-    const left = MEMBER_MAX_MS - (Date.now() - shownAt.current);
-    holdTimer.current = setTimeout(dismiss, Math.max(0, Math.min(MEMBER_HOLD_MS, left)));
+    // Not waiting: another answer, or already amber, where a late photo changes nothing.
+    if (!holdTimer.current) return;
+    if (how !== 'loaded') return giveUpOnPhoto();
+    clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(dismiss, MEMBER_HOLD_MS);
   };
 
   const checkInMember = async (uid: string) => {
