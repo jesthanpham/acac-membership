@@ -59,14 +59,41 @@ gcloud storage buckets describe gs://acacapp-47347.firebasestorage.app --format=
 
 ## 3. App Check
 
-- [ ] Decide. It is **not on**.
+App Check makes Firebase refuse requests that don't come from the real app, so nobody can use the database or photo
+storage with a script of their own. It uses reCAPTCHA in the background, and members never get a puzzle. The app is
+ready for it, but it stays off until the steps below are done. The order matters: **Enforce** comes last, because it
+locks out everyone whose app doesn't send App Check tokens yet.
 
-App Check makes Firebase refuse calls that don't come from the real app. Turning it on is a Firebase console step,
-but the app has to send App Check tokens first, and it doesn't yet. Enforcing it before that locks everyone out.
+Before deploying:
+
+- [ ] Google Cloud console, project `acacapp-47347` > search for **reCAPTCHA** (Google now calls the page Fraud
+      Defense) > create a key. Type: **Web**. Domains: `acacapp-47347.web.app` and `acacapp-47347.firebaseapp.com`.
+      Leave the checkbox challenge off. Copy the key's ID.
+- [ ] Firebase console > **Security > App Check > Apps**: register the web app with **reCAPTCHA Enterprise** and that
+      key. Don't press Enforce anywhere yet.
+- [ ] Put the key in `.env` as `EXPO_PUBLIC_RECAPTCHA_SITE_KEY`. It isn't a secret. Then build and deploy (step 4).
+
+After deploying:
+
+- [ ] Open the site, sign in and send a photo. Do the same on the test phones at the rehearsal.
+- [ ] App Check > look at the numbers for **Firestore** and **Storage**. Go on only when nearly all requests are
+      verified. Old copies of the app count as unverified until they are closed and opened again.
+- [ ] Press **Enforce** for Firestore, then for Storage. It can take 15 minutes. Then test the app again.
+
+If people get locked out, turn enforcement off again on the same page.
+
+- Leave **Authentication** alone. App Check for it is still a preview, and I haven't checked that the links in the
+  confirmation and password emails keep working. Someone could still make accounts with a script, but those accounts
+  can't reach the database or photos.
+- The two Cloud Functions aren't covered by the console. To enforce it there too, add `enforceAppCheck: true` to
+  `OPTIONS` in `functions/src/index.ts` and deploy, after the steps above.
+- Once it's enforced, a phone or network that blocks Google's reCAPTCHA can't load anything new from the app.
+- The first 10,000 checks a month are free. An open app makes about one an hour.
+- Without the key, App Check is off and the app works as before.
 
 ## 4. Deploy
 
-An older pre-launch build is online. Deploy only when everything above is ticked and `npm test` and
+An older pre-launch build is online. Deploy only when everything above is ticked (in step 3, the part before deploying) and `npm test` and
 `npm run test:rules` pass.
 
 ```
@@ -74,14 +101,14 @@ npm run build:web
 npx firebase deploy --project prod --only firestore:rules,storage,functions,hosting
 ```
 
-- **Deploy all four together.** The new rules refuse payments and imports from older versions of the app. The old rules
+- **Deploy all four together.** The new rules refuse payments, imports and photos from older versions of the app. The old rules
   refuse payments from the new one and don't know what an owner is.
 - **Close the old app once.** Any phone that opened the old build keeps it until every tab and the home-screen app
   are fully closed and opened again. After that, new versions show an "Update ready" bar.
 - Don't skip `build:web`. It also makes the offline service worker (`dist/sw.js`). The functions are compiled by the
   deploy itself.
-- It may ask to give Cloud Storage a role so the photo rules can read Firestore. Answer **yes**, or execs can't see
-  members' photos.
+- It may ask to give Cloud Storage a role so the photo rules can read Firestore. Answer **yes**, or nobody can
+  send a photo and execs can't see members' photos.
 - There are no Firestore indexes to create. If a screen's error has a "create index" link, open it and click Create.
 
 Then check the site (copy a real file name from `dist/_expo/static/js/web/`):

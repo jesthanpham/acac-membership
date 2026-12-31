@@ -1,3 +1,45 @@
+describe('App Check', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+    jest.dontMock('firebase/app-check');
+    jest.dontMock('react-native');
+  });
+
+  /** Loads ../firebase with these settings and says whether App Check started, and with which key. */
+  const load = (env: { emulators: string; key?: string }, os = 'web') => {
+    process.env.EXPO_PUBLIC_USE_EMULATORS = env.emulators;
+    process.env.EXPO_PUBLIC_RECAPTCHA_SITE_KEY = env.key ?? '';
+    process.env.EXPO_PUBLIC_FIREBASE_API_KEY = 'k';
+    process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = 'p';
+    process.env.EXPO_PUBLIC_FIREBASE_APP_ID = 'a';
+    process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET = 'b';
+    const start = jest.fn();
+    jest.doMock('react-native', () => ({ Platform: { OS: os } }));
+    jest.doMock('firebase/app-check', () => ({
+      initializeAppCheck: (_app: unknown, options: unknown) => start(options),
+      ReCaptchaEnterpriseProvider: class {
+        constructor(readonly key: string) {}
+      },
+    }));
+    let usesRecaptcha: boolean | undefined;
+    jest.isolateModules(() => {
+      usesRecaptcha = (require('../firebase') as typeof import('../firebase')).usesRecaptcha;
+    });
+    expect(usesRecaptcha).toBe(start.mock.calls.length === 1);
+    return start.mock.calls.map(([o]) => [o.provider.key, o.isTokenAutoRefreshEnabled]);
+  };
+
+  it('starts on the website once there is a key', () => {
+    expect(load({ emulators: '0', key: 'site-key' })).toEqual([['site-key', true]]);
+  });
+  it('stays off without a key, on the emulators and outside a browser', () => {
+    expect(load({ emulators: '0' })).toEqual([]);
+    expect(load({ emulators: '1', key: 'site-key' })).toEqual([]);
+    expect(load({ emulators: '0', key: 'site-key' }, 'ios')).toEqual([]);
+  });
+});
+
 describe('firebase in emulator mode with no other env vars', () => {
   const saved = { ...process.env };
 

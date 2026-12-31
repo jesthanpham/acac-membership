@@ -22,7 +22,7 @@ const year = membershipYear(new Date());
 setServerOffset(0); // the server runs on this machine
 
 const importList = async (rows: { name: string; email: string }[], forYear = year) => {
-  const { imported, renewed, skipped, failed } = await importMemberList(rows, { execUid: 'exec1', year: forYear });
+  const { imported, renewed, skipped, failed } = await importMemberList(rows, { execUid: 'exec1', execName: 'exec1', year: forYear });
   expect(failed).toEqual([]);
   return { imported, renewed, skipped };
 };
@@ -120,16 +120,16 @@ describe('exec tools against the rules', () => {
     });
   });
   it('a payment can be undone and taken again', async () => {
-    await markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg', 'Xia');
+    await markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg', 'exec1');
     await expect(markPaid('alice', 'cash', 'exec1', null)).rejects.toThrow('Already paid for this year');
     await assertSucceeds(voidMembership('alice', year, 'exec1'));
     const undone = (await getMembership('alice', year))!;
     expect(isPaid(undone)).toBe(false);
-    expect(undone).toMatchObject({ method: 'cash', markedByName: 'Xia', voidedBy: 'exec1' });
-    await assertSucceeds(markPaid('alice', 'etransfer', 'exec1', null, 'Xia'));
+    expect(undone).toMatchObject({ method: 'cash', markedByName: 'exec1', voidedBy: 'exec1' });
+    await assertSucceeds(markPaid('alice', 'etransfer', 'exec1', null, 'exec1'));
     expect(await getMembership('alice', year)).toMatchObject({ method: 'etransfer', voidedAt: null, voidedBy: null });
     await assertSucceeds(voidMembership('alice', year, 'exec1'));
-    await assertSucceeds(markPaid('alice', 'cash', 'exec1', null, 'Xia'));
+    await assertSucceeds(markPaid('alice', 'cash', 'exec1', null, 'exec1'));
     // Everything that was undone is still in the export.
     expect((await listPayments(year)).rows.map((r) => [r.method, !!r.voided]).sort()).toEqual([['cash', false], ['cash', true], ['etransfer', true]]);
   });
@@ -170,7 +170,7 @@ describe('exec tools against the rules', () => {
     await assertFails(setRole('exec1', 'member'));
   });
   it('a payment can leave the waiting photo waiting', async () => {
-    await assertSucceeds(markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg', 'Xia', { approvePhoto: false }));
+    await assertSucceeds(markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg', 'exec1', { approvePhoto: false }));
     expect(isPaid(await getMembership('alice', year))).toBe(true);
     expect(await stored('users/alice')).toMatchObject({ photoPath: null, pendingPhotoPath: 'photos/alice/1.jpg' });
     await assertSucceeds(approvePhoto('alice', 'photos/alice/1.jpg', 'Alice Wu'));

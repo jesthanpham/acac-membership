@@ -1,4 +1,5 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { browserLocalPersistence, connectAuthEmulator, getAuth, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
@@ -29,6 +30,14 @@ const config = useEmulators
 
 const isNew = getApps().length === 0;
 const app = isNew ? initializeApp(config) : getApp();
+
+// Sends proof with every request that it comes from this app (App Check, docs/LAUNCH.md step 3). It has to start before
+// anything else uses Firebase. Without a key nothing is loaded or sent, and the emulators don't check.
+const recaptchaKey = process.env.EXPO_PUBLIC_RECAPTCHA_SITE_KEY;
+export const usesRecaptcha = !useEmulators && Platform.OS === 'web' && !!recaptchaKey;
+if (usesRecaptcha && isNew) {
+  initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(recaptchaKey!), isTokenAutoRefreshEnabled: true });
+}
 
 // getAuth would also set up popup sign-in, which loads a Google script that our Content-Security-Policy blocks.
 // Sign-in is by email and password only, so that part is left out. A native build has no browser storage.
