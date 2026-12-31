@@ -145,6 +145,7 @@ owner can take it back. Set a second owner the same way as the first, so one los
    name,email
    Ann Lee,ann@example.com
    ```
+   Take out anyone who hasn't paid first. The app doesn't read a "Paid" column: everyone on the list counts as paid.
 2. More > **Import list**. Pick **This year**, choose the file or paste the list, check the preview and the skipped
    lines, then Import. If a line says **Unclosed quote**, everything after it was not read: fix the file and load it
    again. Importing twice is safe.
@@ -168,6 +169,9 @@ Do this once before the real booth day, at the booth spot, on campus Wi-Fi, with
    members at 1: Firestore > `counters` > `members`, set `next` to one more than the highest number a real account
    still holds. Delete the document only if no account has a `memberNo` at all, or two people get the same number.
 
+- [ ] A few days before the booth day: Firebase console > Authentication > Settings, find the **sign-up quota**, and
+      schedule a temporary increase for that day. Firebase allows **100 new accounts an hour from one internet address**, and everyone on the campus Wi-Fi
+      may share one. If people still hit the limit, the app tells them to switch to mobile data.
 - [ ] Send each partner shop the [note for partner shops](PARTNERS.md), with a contact email filled in.
 
 ## 8. Real-phone test

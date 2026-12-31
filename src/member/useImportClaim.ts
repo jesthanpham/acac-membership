@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { refreshEmailVerified } from '@/auth/emailVerification';
 import { claimedFor, claiming, useClaimRetry } from '@/card/claimState';
-import { claimImport } from '@/data/memberships';
+import { claimImport, type ClaimResult } from '@/data/memberships';
 import { reportFailure } from '@/report/reportFailure';
 import type { MembershipDoc } from '@/types';
 
@@ -19,9 +19,11 @@ export function useImportClaim({ uid, active, confirmed, verified }: { uid: stri
     claiming.add(uid);
     claimImport()
       .then(async (res) => {
-        // The sign-in token can still say "not confirmed" for up to an hour. Get a new one for the next try.
-        if (!res.claimed && res.reason === 'not-verified') await refreshEmailVerified();
-        else claimedFor.add(uid);
+        // The sign-in token can still say "not confirmed" for up to an hour, also after the page was reloaded. Get a new
+        // one and ask again now: until the claim goes through, the card of someone who has paid says to pay.
+        const stale = (r: ClaimResult) => !r.claimed && r.reason === 'not-verified';
+        if (stale(res) && (!(await refreshEmailVerified()) || stale(await claimImport()))) return;
+        claimedFor.add(uid);
       })
       .catch((e) => reportFailure('claimImport', e))
       .finally(() => claiming.delete(uid));

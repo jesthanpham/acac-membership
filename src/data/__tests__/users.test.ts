@@ -104,3 +104,16 @@ it('without a photo, a save the server never got still removes the account', asy
   expect(await done).toMatchObject({ code: 'app/save-timeout', mayHaveSaved: false });
   expect(deleteUser).toHaveBeenCalled();
 });
+
+it('says to leave the Wi-Fi when it has made too many accounts, and leaves other failures as they are', async () => {
+  const { createUserWithEmailAndPassword } = jest.requireMock('firebase/auth');
+  for (const [code, shown] of [
+    ['auth/too-many-requests', 'app/sign-up-limit'],
+    ['auth/quota-exceeded', 'app/sign-up-limit'],
+    ['auth/email-already-in-use', 'auth/email-already-in-use'],
+  ]) {
+    createUserWithEmailAndPassword.mockRejectedValueOnce({ code });
+    expect(await outcome(0)).toMatchObject({ code: shown });
+  }
+  expect(setDoc).not.toHaveBeenCalled();
+});
