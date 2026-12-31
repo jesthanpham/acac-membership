@@ -106,6 +106,10 @@ npx firebase deploy --project prod --only firestore:rules,storage,functions,host
   refuse payments from the new one and don't know what an owner is.
 - **Close the old app once.** Any phone that opened the old build keeps it until every tab and the home-screen app
   are fully closed and opened again. After that, new versions show an "Update ready" bar.
+- **Pick a time with no booth or event.** Until a phone is closed and reopened, the old app can't match anyone to the
+  paid list, import the list if it repeats last year's matches, or record any payment (cash too) over an undone one: it
+  says they aren't allowed to. Have every exec fully close and reopen the app right after the deploy.
+- `build:web` stops and names the setting if one of the six `EXPO_PUBLIC_FIREBASE_*` values is missing from `.env`.
 - Don't skip `build:web`. It also makes the offline service worker (`dist/sw.js`). The functions are compiled by the
   deploy itself.
 - It may ask to give Cloud Storage a role so the photo rules can read Firestore. Answer **yes**, or nobody can
@@ -151,7 +155,9 @@ owner can take it back. Set a second owner the same way as the first, so one los
    again. Importing twice is safe.
 3. People on the list turn active once they join with that same email **and confirm it** from the email they get. Their
    card says Paid until an exec approves their photo.
-4. If someone joined with a different email, open them in Members and tap **Match to paid list**.
+4. If someone joined with a different email, open them in Members and tap **Match to paid list**. Check their ID against
+   the name on the list, not the name on their account, and tick the box. If the app says **Email not confirmed**, that
+   account may be using someone else's email.
 
 ## 7. Booth rehearsal
 
@@ -202,6 +208,8 @@ Door:
 - [ ] Events > New event > **Start scanning**. The camera starts and reads a card at arm's length, in the door's light.
 - [ ] Paid member: green **Member price** with their photo, and a beep. iPhones stay silent when the ring switch is off.
 - [ ] Paid, no approved photo: amber, **Check ID**.
+- [ ] Paid member on a very slow connection: after 4 seconds the screen turns amber, **Photo didn't load. Check ID.**, and
+      stays until you tap.
 - [ ] The same card again after 10 seconds: **Already checked in at …**
 - [ ] Not paid: **Not paid: regular price**. A random QR code: **Not an ACAC card**.
 - [ ] **Check in by name**, **+1 non-member** and **−1** each work once per tap.
