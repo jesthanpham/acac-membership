@@ -1,7 +1,7 @@
 import { manipulateAsync } from 'expo-image-manipulator';
-import { deleteObject, getBlob } from 'firebase/storage';
-import { resetFake, store } from './fakeFirestore';
-import { checkPhotoFile, MAX_PHOTO_BYTES, PhotoFileError, photoDataUrl, preparePhoto, rejectPhoto } from '../photos';
+import { deleteObject, getBlob, uploadBytes } from 'firebase/storage';
+import { resetFake, store, transactions } from './fakeFirestore';
+import { checkPhotoFile, MAX_PHOTO_BYTES, PhotoFileError, photoDataUrl, PHOTO_LIMIT, preparePhoto, rejectPhoto, uploadPhoto } from '../photos';
 
 jest.mock('expo-image-manipulator', () => ({ manipulateAsync: jest.fn(), SaveFormat: { JPEG: 'jpeg' } }));
 jest.mock('firebase/functions', () => ({ httpsCallable: jest.fn() }));
@@ -49,6 +49,37 @@ test('checkPhotoFile allows images under 15 MB and files it knows nothing about'
   expect(() => checkPhotoFile({ type: '', size: undefined })).not.toThrow();
   expect(() => checkPhotoFile({ type: 'image/png', size: MAX_PHOTO_BYTES })).toThrow('over 15 MB');
   expect(() => checkPhotoFile({ type: 'video/mp4', size: 1 })).toThrow('not a photo');
+});
+
+describe('uploadPhoto', () => {
+  const photo = new Blob(['x'], { type: 'image/jpeg' });
+  const denied = () => Object.assign(new Error('no'), { code: 'permission-denied' });
+
+  it('counts the photo and uploads it under that number', async () => {
+    resetFake();
+    expect(await uploadPhoto('u1', photo)).toBe('photos/u1/1.jpg');
+    expect(await uploadPhoto('u1', photo)).toBe('photos/u1/2.jpg');
+    expect(store.get('photoUploads/u1')).toMatchObject({ count: 2 });
+  });
+  it.each([
+    ['says so when the limit is reached', PHOTO_LIMIT, 'app/photo-limit'],
+    ['passes on any other refusal', 3, 'permission-denied'],
+  ])('%s', async (_n, count, code) => {
+    resetFake({ 'photoUploads/u1': { count } });
+    transactions.failSave = [denied()];
+    await expect(uploadPhoto('u1', photo)).rejects.toMatchObject({ code });
+    expect(uploadBytes).not.toHaveBeenCalled();
+  });
+  it('gives up when the count hangs', async () => {
+    jest.useFakeTimers();
+    resetFake();
+    transactions.fail = ['hang'];
+    const failed = expect(uploadPhoto('u1', photo)).rejects.toMatchObject({ code: 'app/save-timeout', mayHaveSaved: false });
+    await jest.advanceTimersByTimeAsync(15_000);
+    await failed;
+    jest.useRealTimers();
+    expect(uploadBytes).not.toHaveBeenCalled();
+  });
 });
 
 test('photoDataUrl rejects when the photo cannot be read', async () => {

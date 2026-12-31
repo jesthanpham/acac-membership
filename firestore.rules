@@ -150,6 +150,24 @@ service cloud.firestore {
       );
     }
 
+    // How many photos this person has sent. storage.rules only takes the photo whose number was just counted here,
+    // so this is the limit on uploads: 20 at any speed, then one a day. It never goes down. Keep 20 the same as
+    // PHOTO_LIMIT in src/data/photos.ts.
+    match /photoUploads/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+
+      function countOk(count) {
+        return request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['count', 'lastAt'])
+          && request.resource.data.count == count
+          && request.resource.data.lastAt == request.time;
+      }
+
+      allow create: if signedIn() && countOk(1);
+      allow update: if signedIn() && countOk(resource.data.count + 1)
+        && (resource.data.count < 20 || request.time > resource.data.lastAt + duration.value(1, 'd'));
+    }
+
     match /counters/members {
       allow read: if isExec();
 
@@ -171,6 +189,12 @@ service cloud.firestore {
     match /memberships/{membershipId} {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isExec());
 
+      // The signed-in exec's own name, as it is on their profile or without spaces around it, as the app sends it.
+      function ownNames() {
+        let name = get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name;
+        return [name, name.trim()];
+      }
+
       // A payment as an exec records it. The ID is {year}_{uid}; year matches membershipYear() in the app.
       // `extra` is what may be there besides the usual fields.
       function paymentOk(extra) {
@@ -183,7 +207,7 @@ service cloud.firestore {
           && membershipId == request.resource.data.year + '_' + request.resource.data.uid
           && request.resource.data.method in ['cash', 'etransfer', 'imported']
           && request.resource.data.markedBy == request.auth.uid
-          && (request.resource.data.markedByName == null || text(request.resource.data.markedByName, 100))
+          && (request.resource.data.markedByName == null || request.resource.data.markedByName in ownNames())
           && request.resource.data.paidAt == request.time
           && request.resource.data.voidedAt == null
           && request.resource.data.voidedBy == null;

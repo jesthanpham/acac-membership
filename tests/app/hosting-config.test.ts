@@ -31,13 +31,18 @@ describe('security headers on every page', () => {
       .find(([n]) => n === name)
       ?.slice(1);
 
-  test('no other site can put the app in a frame, and only our own scripts run', () => {
+  test('no other site can put the app in a frame, and only our own scripts and reCAPTCHA run', () => {
     expect(directive('frame-ancestors')).toEqual(["'none'"]);
-    expect(directive('script-src')).toEqual(["'self'"]);
+    expect(directive('script-src')).toEqual(["'self'", 'https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/']);
+    expect(directive('frame-src')).toEqual(['https://www.google.com/recaptcha/', 'https://recaptcha.google.com/recaptcha/']);
   });
 
   test('member photos can be shown from memory', () => {
     expect(directive('img-src')).toContain('blob:');
+  });
+
+  test('App Check can get its tokens', () => {
+    expect(directive('connect-src')).toEqual(expect.arrayContaining(['https://content-firebaseappcheck.googleapis.com', 'https://www.google.com/recaptcha/']));
   });
 
   test('the app can reach our functions, and the scanner can start its worker', () => {

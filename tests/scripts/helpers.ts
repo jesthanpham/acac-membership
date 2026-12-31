@@ -59,6 +59,7 @@ export async function seedMember({ uid, name, email, role = 'member' }: Seed) {
   await photo(approved);
   await photo(pending);
   await photo(`photos/${uid}/0500.jpg`); // an earlier photo, no longer referenced
+  await db.doc(`photoUploads/${uid}`).set({ count: 3, lastAt: Timestamp.now() });
   await db.doc(`users/${uid}`).set({
     name, searchName: name.toLowerCase(), email, role, photoPath: approved, pendingPhotoPath: pending, createdAt: Timestamp.now(),
   });
