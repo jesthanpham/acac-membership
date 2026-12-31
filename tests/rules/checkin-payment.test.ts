@@ -1,5 +1,5 @@
 import { assertFails, assertSucceeds, initializeTestEnvironment, RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, Timestamp, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, writeBatch } from 'firebase/firestore';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { membershipYear, shiftYear } from '../../src/domain/membershipYear';
@@ -27,7 +27,7 @@ jest.mock('firebase/firestore', () => {
       }),
   };
 });
-import { checkInAtDoor, undoCheckIn } from '../../src/data/events';
+import { checkInAtDoor, deleteEvent, undoCheckIn } from '../../src/data/events';
 
 let env: RulesTestEnvironment;
 const year = membershipYear(new Date());
@@ -171,6 +171,31 @@ describe('the app against the rule', () => {
  * changed: the check-in's membershipYearAt(request.time) gets a chosen moment instead. The rules engine runs the
  * same year function; only where "now" comes from differs.
  */
+describe('deleting an event that another exec is still using', () => {
+  it('leaves behind neither a check-in nor an undone one saved during the delete', async () => {
+    const scannedAt = Timestamp.fromMillis(1_792_000_000_123);
+    await seed(
+      [`memberships/${year}_bob`, payment('bob', year)],
+      ['events/e1/checkins/alice', { uid: 'alice', name: 'Alice Wu', scannedAt, scannedBy: 'exec1' }],
+    );
+    const [boss, exec] = [as('boss'), as('exec1')];
+    (global as any).__execDb = boss;
+    mockBeforeCommit = async () => {
+      (global as any).__execDb = exec;
+      await undoCheckIn('e1', { uid: 'alice', scannedAt }, 'exec1');
+      expect((await checkInAtDoor('e1', 'bob', 'exec1')).outcome).toBe('member-no-photo');
+      (global as any).__execDb = boss;
+    };
+    await deleteEvent('e1');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      expect((await getDoc(doc(ctx.firestore(), 'events/e1'))).exists()).toBe(false);
+      for (const name of ['checkins', 'undoneCheckins']) {
+        expect((await getDocs(collection(ctx.firestore(), 'events/e1', name))).docs.map((d) => d.id)).toEqual([]);
+      }
+    });
+  });
+});
+
 describe('the membership year in the rules, at chosen moments', () => {
   const CALL = 'membershipYearAt(request.time)';
   const real = readFileSync(resolve(__dirname, '../../firestore.rules'), 'utf8');

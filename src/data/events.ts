@@ -61,9 +61,9 @@ const DELETE_CHUNK = 400;
  * unseen. For owners; throws OWNER_ONLY_DELETE.
  *
  * The rules only let an undone entry go with its event or after it. So the check-ins go first in groups, then the
- * event with as many entries as fit, then any entries left. A failure before the event is gone leaves it there to
- * delete again. One after that, possible only with a few hundred entries, leaves entries with no event, which the
- * app no longer offers to delete; delete-member.mjs still finds them.
+ * event with as many entries as fit, then whatever is left. A failure before the event is gone leaves it there to
+ * delete again. One after that can leave check-ins or entries with no event, which the app no longer offers to delete;
+ * delete-member.mjs still finds them.
  */
 export async function deleteEvent(id: string): Promise<void> {
   const eventRef = doc(db, 'events', id);
@@ -73,7 +73,9 @@ export async function deleteEvent(id: string): Promise<void> {
   try {
     while (checkins.length > DELETE_CHUNK) await remove(checkins.splice(0, DELETE_CHUNK));
     await remove([...checkins, ...undone.splice(0, DELETE_CHUNK - checkins.length), eventRef, nonMemberRef(id)]);
-    while (undone.length > 0) await remove(undone.splice(0, DELETE_CHUNK));
+    // The entries that didn't fit, and anything another exec saved meanwhile. The rules take no more without the event.
+    const left = (await Promise.all([all('checkins'), all('undoneCheckins')])).flat();
+    while (left.length > 0) await remove(left.splice(0, DELETE_CHUNK));
   } catch (e) {
     if ((e as { code?: string } | null)?.code === 'permission-denied') throw new Error(OWNER_ONLY_DELETE);
     throw e;
