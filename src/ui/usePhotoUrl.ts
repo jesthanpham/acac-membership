@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { photoObjectUrl } from '@/data/photos';
+import { reportFailure } from '@/report/reportFailure';
 
 /** `none`: there is no photo. `loading`: it is on its way. `failed`: there is a photo but it can't be read. */
 export type PhotoUrl = { phase: 'none' | 'loading' | 'ready' | 'failed'; url: string | null };
@@ -30,7 +31,10 @@ function hold(path: string): Entry {
     const fresh: Entry = { url: null, loading: photoObjectUrl(path), refs: 0 };
     fresh.loading.then(
       (url) => (fresh.url = url),
-      () => kept.get(path) === fresh && kept.delete(path), // so the next reader tries again
+      (e) => {
+        reportFailure('memberPhoto', e);
+        if (kept.get(path) === fresh) kept.delete(path); // so the next reader tries again
+      },
     );
     entry = fresh;
   }

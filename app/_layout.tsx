@@ -11,12 +11,15 @@ import { NavBar } from '@/nav/NavBar';
 import { installChunkRecovery } from '@/pwa/chunkRecovery';
 import { startCapturingInstallPrompt } from '@/pwa/installPrompt';
 import { registerServiceWorker } from '@/pwa/registerServiceWorker';
+import { sendReport } from '@/report/sendReport';
+import { startReporting } from '@/report/startReporting';
 import { useBrandFonts } from '@/ui/fonts';
 import { useWide } from '@/ui/kit';
 import { color } from '@/ui/theme';
 import { installWebGlobals } from '@/ui/webGlobals';
 
 // Catch the browser's install prompt even if it fires before the card screen mounts.
+startReporting(sendReport);
 startCapturingInstallPrompt();
 installWebGlobals();
 installChunkRecovery();

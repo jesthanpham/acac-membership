@@ -6,6 +6,7 @@ import { membershipYear } from '@/domain/membershipYear';
 import { serverDate } from '@/domain/serverClock';
 import { withTimeout } from '@/domain/timeout';
 import { memberList, MemberRow } from '@/exec/MemberRow';
+import { reportFailure } from '@/report/reportFailure';
 import { Button, Field } from '@/ui/form';
 import { EmptyNote, Notice, SkeletonRows } from '@/ui/kit';
 import { color, space, type, width } from '@/ui/theme';
@@ -47,7 +48,7 @@ export function NameSheet({ visible, onPick, onClose }: { visible: boolean; onPi
       const next = await withTimeout(listMembers(membershipYear(serverDate())), LOAD_TIMEOUT_MS, () => new Error('timed out'));
       if (mounted.current) setRows(next);
     } catch (e) {
-      console.warn('member list failed', e);
+      reportFailure('doorMemberList', e);
       if (mounted.current) setFailed(true);
     }
   }, []);

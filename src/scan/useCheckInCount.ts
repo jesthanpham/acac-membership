@@ -1,6 +1,7 @@
 import { collection, getCountFromServer } from 'firebase/firestore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { db } from '@/firebase';
+import { reportFailure } from '@/report/reportFailure';
 
 /** How often to pick up check-ins made at other doors. */
 export const COUNT_EVERY_MS = 30_000;
@@ -19,7 +20,7 @@ export function useCheckInCount(eventId: string): { count: number | null; refres
       (snap) => {
         if (mine === latest.current) setState({ eventId, count: snap.data().count });
       },
-      (e) => console.warn('check-in count failed', e),
+      (e) => reportFailure('checkInCount', e),
     );
   }, [eventId]);
   useEffect(() => {

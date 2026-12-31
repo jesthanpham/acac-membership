@@ -1,10 +1,13 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { fetchServerTime } from '@/data/memberships';
 import { askServerTime, onServerOffset, serverOffset } from '@/domain/serverClock';
+import { reportFailure } from '@/report/reportFailure';
 import { useOnResume } from '@/ui/useOnResume';
 
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_MS = 5 * 60_000;
+/** One missed answer is just a slow connection. This many in a row (about 15 seconds) may be the function itself. */
+const REPORT_AFTER = 4;
 
 // Shared by every screen that uses the clock, so the server is asked once and not once per screen.
 let users = 0;
@@ -22,12 +25,13 @@ function ask(): void {
     () => {
       failures = 0;
     },
-    () => {
+    (e) => {
       // Offline or server down: keep the last offset and try again.
       if (users === 0) return;
       clearTimeout(timer);
       timer = setTimeout(ask, Math.min(RETRY_BASE_MS * 2 ** failures, RETRY_MAX_MS));
       failures++;
+      if (failures === REPORT_AFTER) reportFailure('serverClock', e);
     },
   );
 }

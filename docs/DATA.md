@@ -22,8 +22,8 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 | Firestore `events/{id}` | Event name, date, uid of the exec who made it, number of non-members (no names) | Execs | Owner only |
 | Firestore `partners/{id}` | None (business names and discounts) | Members for visible ones, execs for all | Execs. The app only hides them. |
 
-Two more places hold data I don't control. Google keeps request logs for the project (the two Cloud Functions write none
-of their own). Firebase sends the verification and password emails, and the app keeps no copy.
+Two more places hold data I don't control. Google keeps request logs for the project, with the IP address and browser of
+each call. The Cloud Functions add only the failure reports below. Firebase sends the verification and password emails, and the app keeps no copy.
 
 The member's QR code is the text `acac:m:` plus their uid.
 
@@ -87,6 +87,22 @@ an hour, so run the script again by uid an hour later to catch anything written 
 
 Someone from the paid list who is deleted and joins again isn't activated until an exec imports them again.
 
+## Failure reports
+
+When something fails on a phone, the app sends a short report to the `reportFailure` Cloud Function, which writes it to
+the project's Google Cloud log. Google's Error Reporting reads that log and emails me about new problems. No other
+company gets it.
+
+- **In a report:** a fixed label for the place in the code (`doorCheckIn`), the kind of error, the error text with
+  anything quoted, any email, address, id and long number removed, which lines of code were running, the screen with ids
+  removed (`/members/[id]`), the time, and the browser's name and version.
+- **Not in it:** names, emails, member ids, photos, QR codes, or anything typed. The function doesn't log who called it.
+  Google's own request log can still tie a report to an IP address, as with every other call.
+- **Not reported:** a wrong password and other slips the screen explains, and anything while the phone is offline.
+- **How long:** as long as the project keeps its logs. Google's default is 30 days.
+
+Code: `src/report/` on the phone, `functions/src/failureReport.ts` on the server.
+
 ## Leftover photos
 
 Rejecting a photo deletes it. These leave a file behind: a sign-up that fails after the upload, sending another photo
@@ -110,6 +126,8 @@ It skips files newer than 24 hours (`--min-age-hours`), so a sign-up in progress
 - **App files**: the service worker saves the app's own files, no member data.
 - **Small settings**: when the install hint was dismissed, whether the scanner is muted, and the time of the last
   automatic reload.
+- **Failure reports not sent yet** (`localStorage`, key `acac.failures.v1`): at most 10, removed once sent. Same contents as
+  above.
 - **Exec phones and laptops**: the payments CSV they export (names, emails, methods) and the list they import.
 
 ## Open decisions

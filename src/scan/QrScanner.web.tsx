@@ -1,6 +1,7 @@
 import QrScannerLib from 'qr-scanner';
 import { useEffect, useRef } from 'react';
 import { recoverFromChunkError } from '@/pwa/chunkRecovery';
+import { reportFailure } from '@/report/reportFailure';
 import type { CameraProblem } from './CameraError';
 
 export type QrScannerProps = { onScan: (text: string) => void; onError: (problem: CameraProblem) => void };
@@ -62,8 +63,9 @@ export function QrScanner({ onScan, onError }: QrScannerProps) {
       } catch (e) {
         // AbortError: play() was cut short by a stop, which is not a camera problem.
         if (gone || recoverFromChunkError(e) || (e as { name?: string } | null)?.name === 'AbortError') return;
-        console.warn('camera failed', e);
         const problem = await findProblem();
+        // qr-scanner's error doesn't say that the person refused the camera, which is no fault of the app.
+        if (problem !== 'permission') reportFailure('camera', e);
         if (!gone) latest.current.onError(problem);
       }
     };

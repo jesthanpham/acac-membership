@@ -8,6 +8,7 @@ import { torontoDate } from '@/domain/torontoTime';
 import { EventForm } from '@/exec/EventForm';
 import { formatDay } from '@/exec/formatDay';
 import { saveErrorText } from '@/exec/saveError';
+import { reportFailure } from '@/report/reportFailure';
 import { Button } from '@/ui/form';
 import { EmptyState, ListRow, OfflineBanner, OfflineState, ScreenHeader, ScrollPage, SectionTitle, SkeletonRows, TwoColumn, useWide } from '@/ui/kit';
 import { width } from '@/ui/theme';
@@ -31,6 +32,7 @@ export default function Events() {
       router.push(`/events/${id}`);
       return null;
     } catch (e) {
+      reportFailure('eventCreate', e);
       if (e instanceof SaveTimeoutError && e.mayHaveSaved) return "No connection, so we can't tell if that was saved. Look for it in the list before you try again.";
       return saveErrorText(e, "Couldn't create the event.", true);
     }

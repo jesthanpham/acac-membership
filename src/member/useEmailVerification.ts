@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isEmailVerified, refreshEmailVerified, resendVerificationEmail } from '@/auth/emailVerification';
 import { authErrorMessage } from '@/auth/errorMessages';
+import { reportFailure } from '@/report/reportFailure';
 import { useOnResume } from '@/ui/useOnResume';
 
 export const RESEND_WAIT_MS = 60_000;
@@ -20,7 +21,7 @@ export function useEmailVerification(uid: string | null) {
     if (!uid || verified) return;
     refreshEmailVerified()
       .then((ok) => ok && setConfirmed(true))
-      .catch((e) => console.warn('could not refresh the email status', e));
+      .catch((e) => reportFailure('emailStatus', e));
   }, [uid, verified]);
   useEffect(recheck, [recheck]);
   useOnResume(recheck);
@@ -44,6 +45,7 @@ export function useEmailVerification(uid: string | null) {
       setState({ sent: true, error: null, waiting: true });
       timer.current = setTimeout(() => setState((s) => ({ ...s, waiting: false })), RESEND_WAIT_MS);
     } catch (e) {
+      reportFailure('resendEmail', e);
       setState({ sent: false, error: authErrorMessage(e, "Couldn't send the email. Try again."), waiting: false });
     }
   };

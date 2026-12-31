@@ -10,6 +10,7 @@ import { NO_SERVER_TIME, serverDate } from '@/domain/serverClock';
 import { ImportPreview } from '@/exec/ImportPreview';
 import { ImportOutcome, ImportSummary, mergeReports } from '@/exec/ImportSummary';
 import { useSaving } from '@/exec/useSaving';
+import { reportFailure } from '@/report/reportFailure';
 import { Button, Field } from '@/ui/form';
 import { ConfirmSheet, LiveRegion, Notice, ScreenHeader, ScrollPage, TextTab, TextTabs } from '@/ui/kit';
 import { color, space, type } from '@/ui/theme';
@@ -70,6 +71,7 @@ export default function ImportScreen() {
         setReport(before ? mergeReports(before, result) : result);
       } catch (e) {
         const noTime = e instanceof Error && e.message === NO_SERVER_TIME;
+        if (!noTime) reportFailure('importStart', e);
         setError(noTime ? NO_SERVER_TIME : "Couldn't start the import, so nothing was saved. Check your connection and try again.");
       }
     });

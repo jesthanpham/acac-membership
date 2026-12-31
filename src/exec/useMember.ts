@@ -4,6 +4,7 @@ import { getMembership, getUser } from '@/data/memberships';
 import { membershipYear } from '@/domain/membershipYear';
 import { withTimeout } from '@/domain/timeout';
 import { serverDate } from '@/domain/serverClock';
+import { reportFailure } from '@/report/reportFailure';
 import type { MembershipDoc, UserDoc } from '@/types';
 import { saveErrorText } from './saveError';
 import { useSaving } from './useSaving';
@@ -45,7 +46,7 @@ export function useMember(uid: string) {
       if (mine === latest.current) setState({ uid, data: { member, membership }, failed: false });
       return { member, membership };
     } catch (e) {
-      console.warn('member load failed', e);
+      reportFailure('memberLoad', e);
       if (mine === latest.current) setState((s) => ({ uid, data: s.uid === uid ? s.data : null, failed: true }));
       return null;
     }
@@ -69,6 +70,7 @@ export function useMember(uid: string) {
         const text = known?.[e instanceof Error ? e.message : ''];
         if (text) return { ok: false, text, outdated: true };
         if (now && done(now)) return { ok: true };
+        reportFailure('memberSave', e);
         return { ok: false, text: saveErrorText(e, failed, now !== null), outdated: false };
       }
     });

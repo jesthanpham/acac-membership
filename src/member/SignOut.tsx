@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { signOutNow } from '@/auth/useSession';
+import { reportFailure } from '@/report/reportFailure';
 import { ConfirmSheet, TextButton } from '@/ui/kit';
 
 export function SignOut() {
@@ -13,7 +14,8 @@ export function SignOut() {
     try {
       await signOutNow();
       setAsking(false);
-    } catch {
+    } catch (e) {
+      reportFailure('signOut', e);
       setError("Couldn't sign out. Try again.");
     } finally {
       setBusy(false);

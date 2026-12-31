@@ -185,6 +185,27 @@ Offline and updates:
 - [ ] As an exec, Members > **Export payments** from the home-screen app. The CSV saves or opens.
 - [ ] iPhone: Share > Add to Home Screen. Android: **Install** under the card. It opens full screen from the icon.
 
+### Get an email when the app fails
+
+Do this once, after the first deploy that has the `reportFailure` function. Without it, reports are saved but nobody is
+told.
+
+1. Google Cloud console > Monitoring > Alerting > **Edit notification channels** > Email > **Add new**: your address.
+2. Google Cloud console > **Error Reporting** (pick project `acacapp-47347`) > **Configure notifications**: tick that
+   address and save.
+
+- [ ] Send a test report. This should show up in Error Reporting within a few minutes, and as an email:
+      ```
+      curl -X POST https://northamerica-northeast2-acacapp-47347.cloudfunctions.net/reportFailure \
+        -H 'Content-Type: application/json' \
+        -d '{"data":{"where":"testReport","kind":"Error","message":"","stack":"","screen":"/","at":"2027-01-01T00:00:00.000Z"}}'
+      ```
+
+You get one email the first time a problem appears, not one per person. Mark it **Resolved** in Error Reporting once it's
+fixed, and you hear again if it comes back. The first word of a report without code lines (`doorCheckIn`) is a label:
+search the repo for it. For a crash, paste its lines into `npm run read-stack` on the computer that deployed, and it shows
+the real file and line. What a report holds is in [`DATA.md`](DATA.md).
+
 ## 9. Fixing a payment mistake
 
 An exec opens the person in Members and taps **Undo payment**, then marks the right person paid, or picks the right

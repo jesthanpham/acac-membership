@@ -5,6 +5,7 @@ import { groupByCategory, setPartnerHidden, usePartnersState, type PartnerRow } 
 import { PartnerForm } from '@/exec/PartnerForm';
 import { saveErrorText } from '@/exec/saveError';
 import { useSaving } from '@/exec/useSaving';
+import { reportFailure } from '@/report/reportFailure';
 import { Button } from '@/ui/form';
 import { EmptyState, Flag, ListRow, LiveRegion, Notice, OfflineBanner, OfflineState, ScreenHeader, ScrollPage, SectionTitle, SkeletonRows, TwoColumn, useWide } from '@/ui/kit';
 import { color, hairline, radius, space, type, width } from '@/ui/theme';
@@ -120,6 +121,7 @@ function Row({ partner: p, onEdit }: { partner: PartnerRow; onEdit: () => void }
       try {
         await setPartnerHidden(p.id, !p.hidden);
       } catch (e) {
+        reportFailure('partnerHide', e);
         setError(saveErrorText(e, `Couldn't ${verb.toLowerCase()} it.`, true));
       }
     });

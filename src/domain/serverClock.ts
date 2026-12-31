@@ -1,3 +1,4 @@
+import { reportFailure } from '../report/reportFailure';
 import { clockOffset, serverNow } from './clock';
 import { withTimeout } from './timeout';
 
@@ -67,7 +68,7 @@ export async function needServerTime(fetchServerMs: () => Promise<number>): Prom
   try {
     await withTimeout(askServerTime(fetchServerMs), SERVER_TIME_WAIT_MS, () => new Error('slow answer'));
   } catch (e) {
-    console.warn('could not get the server time', e);
+    reportFailure('serverTime', e);
     throw new Error(NO_SERVER_TIME);
   }
 }

@@ -8,6 +8,7 @@ import { decodeMemberQr } from '@/domain/qr';
 import { serverDate } from '@/domain/serverClock';
 import { withTimeout } from '@/domain/timeout';
 import { useWakeLock } from '@/pwa/useWakeLock';
+import { reportFailure } from '@/report/reportFailure';
 import { CameraError, type CameraProblem } from '@/scan/CameraError';
 import { doorMessage, NO_ANSWER, NO_EVENT, NOT_A_CARD, type DoorMessage } from '@/scan/doorResult';
 import { DoorResultPanel } from '@/scan/DoorResultPanel';
@@ -165,7 +166,7 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
       const known = reason === UNKNOWN_MEMBER ? NOT_A_CARD : reason === EVENT_MISSING ? NO_EVENT : null;
       // Any other failure may have been saved before the connection dropped.
       if (!known) {
-        console.warn('check-in failed', e);
+        reportFailure('doorCheckIn', e);
         rememberUnconfirmed(id, uid, startedAt);
       }
       if (mounted.current) show(known ?? NO_ANSWER, known ? uid : null);
@@ -213,7 +214,7 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
           // Only now: a tap for the next person must not wipe the news that the last ones were lost.
           if (mounted.current) setCountError(null);
         } catch (e) {
-          console.warn('non-member count failed', e);
+          reportFailure('nonMemberCount', e);
           // Whatever was tapped after it is dropped too: the exec is told to look at the count, and may count again.
           const lost = queue.current.length;
           queue.current = [];

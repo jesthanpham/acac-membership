@@ -21,7 +21,7 @@ export default function FinishSetup() {
 
   const { field, focusInvalid } = useInvalidFocus<'name'>();
 
-  const { busy, error, submit } = useSubmit(async () => {
+  const { busy, error, submit } = useSubmit('finishSetup', async () => {
     setTried(true);
     if (focusInvalid({ name: problem })) return;
     const user = auth.currentUser;
