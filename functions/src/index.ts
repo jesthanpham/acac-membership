@@ -34,8 +34,9 @@ const mayReport = limiter(30, 60_000);
  * Writes a failure on someone's phone to the log, in the form Google's Error Reporting picks up and emails about.
  * No sign-in needed, because joining and signing in can fail too. Anyone can call it, so it takes one fixed shape and
  * runs as a single instance that logs at most 30 reports a minute. It never logs who called.
+ * App Check stays off here even if OPTIONS turns it on, or a problem with App Check itself could never be reported.
  */
-export const reportFailure = onCall({ ...OPTIONS, maxInstances: 1 }, (req) => {
+export const reportFailure = onCall({ ...OPTIONS, maxInstances: 1, enforceAppCheck: false }, (req) => {
   const report = readReport(req.data);
   if (!report) throw new HttpsError('invalid-argument', 'Not a failure report.');
   if (!mayReport(Date.now())) throw new HttpsError('resource-exhausted', 'Too many reports. Try again later.');
