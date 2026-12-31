@@ -120,8 +120,9 @@ for (const [i, p] of partners.entries()) {
 }
 
 await db.doc('events/demo-winter-social').set({
-  name: 'Winter Social', date: EVENT_DAY, createdBy: 'demoexec', nonMemberCount: 7,
+  name: 'Winter Social', date: EVENT_DAY, createdBy: 'demoexec',
 });
+await db.doc('events/demo-winter-social/counts/nonMembers').set({ count: 7 });
 await db.doc('events/demo-winter-social/checkins/demoowner').set({
   uid: 'demoowner', name: 'Demo Owner', scannedAt: Timestamp.fromDate(new Date(`${EVENT_DAY}T23:42:00Z`)), scannedBy: 'demoexec',
 });

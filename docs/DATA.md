@@ -21,7 +21,8 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 | Firestore `counters/members` | The next member number and the uid of the last person numbered | Execs | Nobody |
 | Firestore `events/{id}/checkins/{uid}` | uid, a copy of the member's name, scan time, uid of the exec who scanned. This is an attendance record. | Execs | Execs, one at a time, by undoing it on the event page, which keeps a log entry (next row). Owners without one. Deleting an event in the app deletes its check-ins. |
 | Firestore `events/{id}/undoneCheckins/{uid}_{scan time in ms}` | An undone check-in: uid, a copy of the member's name, scan time, uid of the exec who scanned, uid of the exec who undid it, and when. No screen shows it. | Execs | Owner only, and only as part of deleting the event. Deleting an event in the app deletes them. |
-| Firestore `events/{id}` | Event name, date, uid of the exec who made it, number of non-members (no names) | Execs | Owner only |
+| Firestore `events/{id}` | Event name, date, uid of the exec who made it. Events made before the non-member count moved also keep the old number, which nothing changes any more. | Execs | Owner only |
+| Firestore `events/{id}/counts/nonMembers` | Number of non-members (no names) | Execs | Owner only, and only as part of deleting the event. Deleting an event in the app deletes it. |
 | Firestore `partners/{id}` | None (business names and discounts) | Members for visible ones, execs for all | Execs. The app only hides them. |
 
 Some data goes to places I don't control. If App Check is on, Google's reCAPTCHA runs in the app and gets technical
@@ -53,12 +54,15 @@ The rules check the shape of every write, not only who sends it.
   reads Firebase Authentication and answers yes only if the confirmed address is the one on their `users` record.
 - `importedMembers`: execs, and every write records who made it in `importedBy`. An entry can't go straight from one
   member to another.
-- `events`: execs. Check-ins are written once by the exec who scanned and never edited. The rules only take one for a
-  member who has a profile under that name and a payment for this membership year that wasn't undone. An exec can undo
-  one: the rules only take the delete together with a new log entry that copies it, under their own uid and the server's
-  time, and only take such an entry together with that delete. Nobody can edit an entry. Owners can delete a check-in
-  with no entry, which deleting an event needs.
-- A phone still running the old app can't undo. If an owner deletes an event from one, its log entries stay behind.
+- `events`: execs. After an event is made only its name and date can change. The non-member count is in its own
+  document, so that counting someone doesn't hold up a check-in; it is a whole number, 0 or more. Check-ins are written
+  once by the exec who scanned and never edited. The rules only take one for a member who has a profile under that name
+  and a payment for this membership year that wasn't undone. An exec can undo one: the rules only take the delete
+  together with a new log entry that copies it, under their own uid and the server's time, and only take such an entry
+  together with that delete. Nobody can edit an entry. Owners can delete a check-in with no entry, which deleting an
+  event needs.
+- A phone still running the old app can't undo, and its +1 and −1 show an error. If an owner deletes an event from one,
+  its log entries and its non-member count stay behind.
 - `partners`: execs. Links must be web addresses.
 - Photos: members add JPEGs under 2 MB to their own folder. Nobody can overwrite a file. Each account can send 20, then
   one a day. The app counts each photo in `photoUploads` first, and the photo rules only take the one just counted.

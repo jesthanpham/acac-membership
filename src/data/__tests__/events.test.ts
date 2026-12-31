@@ -12,6 +12,7 @@ jest.mock('firebase/firestore', () => jest.requireActual('./fakeFirestore').fire
 jest.mock('../../firebase', () => ({ db: {}, functions: {} }));
 
 const CHECKIN = 'events/e1/checkins/u1';
+const COUNT = 'events/e1/counts/nonMembers';
 const event = { name: 'Night', date: '2026-10-15', createdBy: 'exec1', nonMemberCount: 0 };
 const paid = { uid: 'u1', year: '2026-27', method: 'cash', markedBy: 'exec1' };
 const door = (over: Record<string, object> = {}) =>
@@ -60,10 +61,41 @@ describe('addNonMember', () => {
     expect(await addNonMember('e1')).toBe(1);
     expect(await addNonMember('e1', -1)).toBe(0);
     expect(await addNonMember('e1', -1)).toBe(0);
-    expect(store.get('events/e1')).toMatchObject({ nonMemberCount: 0 });
+    expect(store.get(COUNT)).toEqual({ count: 0 });
   });
   it('fails for an event that is gone', async () => {
     await expect(addNonMember('gone')).rejects.toThrow('This event no longer exists');
+    expect([...store.keys()].filter((k) => k.includes('/counts/'))).toEqual([]);
+  });
+  it('starts from the number an old event has, and leaves the event alone', async () => {
+    const old = { ...event, nonMemberCount: 7 };
+    door({ 'events/e1': old });
+    expect(await addNonMember('e1')).toBe(8);
+    expect(store.get(COUNT)).toEqual({ count: 8 });
+    expect(store.get('events/e1')).toEqual(old);
+  });
+  it('goes by the count document once there is one, even at zero', async () => {
+    door({ 'events/e1': { ...event, nonMemberCount: 7 }, [COUNT]: { count: 0 } });
+    expect(await addNonMember('e1', -1)).toBe(0);
+    expect(transactions.writes).toEqual([0]);
+    expect(await addNonMember('e1')).toBe(1);
+  });
+  it('counts from zero for an event with no number at all', async () => {
+    const { nonMemberCount: _n, ...bare } = event;
+    door({ 'events/e1': bare });
+    expect(await addNonMember('e1', -1)).toBe(0);
+    expect(store.has(COUNT)).toBe(false);
+    expect(await addNonMember('e1')).toBe(1);
+  });
+  it('tries once more when refused, and only once', async () => {
+    const denied = () => Object.assign(new Error('denied'), { code: 'permission-denied' });
+    transactions.failSave = [denied()];
+    expect(await addNonMember('e1')).toBe(1);
+    transactions.failSave = [denied(), denied()];
+    await expect(addNonMember('e1')).rejects.toThrow('denied');
+    transactions.failSave = [new Error('boom')];
+    await expect(addNonMember('e1')).rejects.toThrow('boom');
+    expect(store.get(COUNT)).toEqual({ count: 1 });
   });
 });
 
@@ -120,7 +152,7 @@ describe('deleting an event with undone check-ins', () => {
     fill('undoneCheckins', 450);
     await deleteEvent('e1');
     expect(left()).toEqual([]);
-    expect(transactions.writes).toEqual([400, 401, 100]);
+    expect(transactions.writes).toEqual([400, 402, 100]);
   });
   it('a failure before the event is gone can be finished by deleting again', async () => {
     fill('checkins', 450);
@@ -137,7 +169,7 @@ describe('deleting an event with undone check-ins', () => {
 describe('editing events', () => {
   it('creates and updates with a trimmed name', async () => {
     const id = await createEvent(' Gala ', '2026-11-01', 'exec1');
-    expect(store.get(`events/${id}`)).toEqual({ name: 'Gala', date: '2026-11-01', createdBy: 'exec1', nonMemberCount: 0 });
+    expect(store.get(`events/${id}`)).toEqual({ name: 'Gala', date: '2026-11-01', createdBy: 'exec1' });
     await updateEvent('e1', { name: ' Late night ', date: '2026-10-16' });
     expect(store.get('events/e1')).toEqual({ ...event, name: 'Late night', date: '2026-10-16' });
   });
@@ -152,6 +184,11 @@ describe('editing events', () => {
   });
   it('deletes the event with all its check-ins', async () => {
     for (let i = 0; i < 450; i++) store.set(`events/e1/checkins/p${i}`, {});
+    await deleteEvent('e1');
+    expect([...store.keys()].filter((k) => k.startsWith('events/'))).toEqual([]);
+  });
+  it('deletes the non-member count with the event', async () => {
+    store.set(COUNT, { count: 3 });
     await deleteEvent('e1');
     expect([...store.keys()].filter((k) => k.startsWith('events/'))).toEqual([]);
   });
@@ -267,6 +304,7 @@ describe('useAttendance', () => {
   it('is loading until both parts arrive, and flags a refused listener while keeping the list', async () => {
     const { result } = await renderHook(() => useAttendance('e1'));
     await sendEvent(one({ ...event, nonMemberCount: 4 }));
+    await act(async () => active(COUNT)[0].next(one(null)));
     expect(result.current).toMatchObject({ loading: true, nonMemberCount: 4 });
     await sendCheckins(list([{ uid: 'u1' }]));
     expect(result.current).toMatchObject({ loading: false, error: false, offline: false, missing: false, members: [{ uid: 'u1' }] });
@@ -288,5 +326,62 @@ describe('useAttendance', () => {
     const { result } = await renderHook(() => useAttendance('e1'));
     await wait(NO_ANSWER_MS);
     expect(result.current).toMatchObject({ loading: false, error: false, offline: true, missing: false, event: null });
+  });
+});
+
+describe('the non-member count on screen', () => {
+  const sendEvent = (snap: ReturnType<typeof one>) => act(async () => active('events/e1')[0].next(snap));
+  const sendCount = (snap: ReturnType<typeof one>) => act(async () => active(COUNT)[0].next(snap));
+  const old = { ...event, nonMemberCount: 7 };
+
+  type Hook = () => { event: unknown; nonMemberCount: number | undefined; offline: boolean };
+  describe.each<[string, Hook]>([
+    ['useEvent', () => useEvent('e1')],
+    ['useAttendance', () => useAttendance('e1')],
+  ])('from %s', (_name, hook) => {
+    it('is the count document, whatever number the event still has', async () => {
+      const { result } = await renderHook(hook);
+      await sendEvent(one(old));
+      expect(result.current.nonMemberCount).toBeUndefined();
+      await sendCount(one({ count: 9 }));
+      expect(result.current.nonMemberCount).toBe(9);
+      await sendCount(one({ count: 0 }));
+      expect(result.current.nonMemberCount).toBe(0);
+    });
+    it('is the old number, or 0, only once the server says there is no document', async () => {
+      const { result } = await renderHook(hook);
+      await sendEvent(one(old));
+      await sendCount(one(null, true));
+      expect(result.current.nonMemberCount).toBeUndefined();
+      await wait(CACHE_GRACE_MS);
+      expect(result.current.nonMemberCount).toBeUndefined();
+      await sendCount(one(null));
+      expect(result.current.nonMemberCount).toBe(7);
+      const { nonMemberCount: _n, ...bare } = event;
+      await sendEvent(one(bare));
+      expect(result.current.nonMemberCount).toBe(0);
+    });
+    it('stays when the network drops', async () => {
+      const { result } = await renderHook(hook);
+      await sendEvent(one(old));
+      await sendCount(one({ count: 9 }));
+      await sendCount(one({ count: 9 }, true));
+      await sendEvent(one(old, true));
+      await wait(CACHE_GRACE_MS);
+      expect(result.current).toMatchObject({ offline: true, nonMemberCount: 9 });
+    });
+    it('is unknown while its listener is refused, and the event still shows', async () => {
+      const { result } = await renderHook(hook);
+      await sendEvent(one(old));
+      await sendCount(one({ count: 9 }));
+      await act(async () => active(COUNT)[0].error(new Error('permission-denied')));
+      expect(result.current.nonMemberCount).toBeUndefined();
+      expect(result.current.event).toMatchObject({ name: 'Night' });
+      expect(result.current).not.toMatchObject({ status: 'error' });
+      expect(result.current).not.toMatchObject({ error: true });
+      await wait(1000);
+      await sendCount(one({ count: 10 }));
+      expect(result.current.nonMemberCount).toBe(10);
+    });
   });
 });

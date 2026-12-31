@@ -115,8 +115,8 @@ export default function EventDetail() {
     <>
       <View style={styles.stats}>
         <Stat label="Members" value={count(members.length)} />
-        <Stat label="Non-members" value={loading ? '–' : nonMemberCount} />
-        <Stat label="Total" value={count(members.length + nonMemberCount)} />
+        <Stat label="Non-members" value={loading ? '–' : (nonMemberCount ?? '–')} />
+        <Stat label="Total" value={nonMemberCount === undefined ? '–' : count(members.length + nonMemberCount)} />
       </View>
       <Button
         label="Start scanning"

@@ -697,17 +697,17 @@ describe('events', () => {
   });
   it.each([
     { name: '' }, { name: '   ' }, { name: 'x'.repeat(121) }, { name: 5 }, { date: '5 Nov 2026' }, { date: '2026-11-5' }, { date: new Date() },
-    { createdBy: 'exec2' }, { nonMemberCount: -1 }, { nonMemberCount: 1.5 }, { nonMemberCount: '0' }, { extra: true },
+    { createdBy: 'exec2' }, { nonMemberCount: 5 }, { nonMemberCount: null }, { nonMemberCount: -1 }, { nonMemberCount: 1.5 }, { nonMemberCount: '0' }, { extra: true },
   ])('denies creating an event with %p', async (over) => {
     await assertFails(create('exec1', over));
   });
-  it('denies creating an event with a field missing', async () => {
-    const { nonMemberCount: _n, ...rest } = event();
+  it.each(['name', 'date', 'createdBy'] as const)('denies creating an event with no %s', async (field) => {
+    const { [field]: _left, ...rest } = event();
     await assertFails(setDoc(doc(as('exec1'), 'events/new'), rest));
   });
-  it('an exec can change the headcount, name and date, but not below 0 or to junk', async () => {
+  it('an exec can change the name and date, but not to junk, and nothing else', async () => {
     const ref = doc(as('exec2'), 'events/e1');
-    await assertSucceeds(updateDoc(ref, { nonMemberCount: 3 }));
+    await assertFails(updateDoc(ref, { nonMemberCount: 3 }));
     await assertSucceeds(updateDoc(ref, { name: 'Late night', date: '2026-10-02' }));
     await assertFails(updateDoc(ref, { nonMemberCount: -1 }));
     await assertFails(updateDoc(ref, { nonMemberCount: 'many' }));

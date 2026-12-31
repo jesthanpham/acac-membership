@@ -7,7 +7,7 @@ import { checkinOutcome, type DoorOutcome } from '../domain/checkin';
 import { membershipYear } from '../domain/membershipYear';
 import { serverDate } from '../domain/serverClock';
 import { db } from '../firebase';
-import type { CheckinDoc, EventDoc, MembershipDoc, UndoneCheckinDoc, UserDoc } from '../types';
+import type { CheckinDoc, EventDoc, MembershipDoc, NonMemberCountDoc, UndoneCheckinDoc, UserDoc } from '../types';
 import { UNKNOWN_MEMBER } from './memberships';
 import { saveNow } from './saving';
 import { useLive, type Listen } from './useLive';
@@ -42,7 +42,7 @@ export async function createEvent(name: string, date: string, execUid: string): 
   const fields = eventFields({ name, date });
   if (!execUid) throw new Error(NOT_SIGNED_IN);
   const ref = doc(collection(db, 'events'));
-  await saveNow((tx) => void tx.set(ref, { ...fields, createdBy: execUid, nonMemberCount: 0 }));
+  await saveNow((tx) => void tx.set(ref, { ...fields, createdBy: execUid }));
   return ref.id;
 }
 
@@ -51,12 +51,14 @@ export async function updateEvent(id: string, input: { name: string; date: strin
   await saveNow((tx) => void tx.update(doc(db, 'events', id), fields));
 }
 
+const nonMemberRef = (eventId: string) => doc(db, 'events', eventId, 'counts', 'nonMembers');
+
 /** Firestore takes at most 500 writes at once. */
 const DELETE_CHUNK = 400;
 
 /**
- * Delete an event, its check-ins and its undone check-ins, which would otherwise stay behind unseen. For owners;
- * throws OWNER_ONLY_DELETE.
+ * Delete an event, its non-member count, its check-ins and its undone check-ins, which would otherwise stay behind
+ * unseen. For owners; throws OWNER_ONLY_DELETE.
  *
  * The rules only let an undone entry go with its event or after it. So the check-ins go first in groups, then the
  * event with as many entries as fit, then any entries left. A failure before the event is gone leaves it there to
@@ -70,7 +72,7 @@ export async function deleteEvent(id: string): Promise<void> {
   const remove = (refs: (typeof eventRef)[]) => saveNow((tx) => refs.forEach((ref) => tx.delete(ref)));
   try {
     while (checkins.length > DELETE_CHUNK) await remove(checkins.splice(0, DELETE_CHUNK));
-    await remove([...checkins, ...undone.splice(0, DELETE_CHUNK - checkins.length), eventRef]);
+    await remove([...checkins, ...undone.splice(0, DELETE_CHUNK - checkins.length), eventRef, nonMemberRef(id)]);
     while (undone.length > 0) await remove(undone.splice(0, DELETE_CHUNK));
   } catch (e) {
     if ((e as { code?: string } | null)?.code === 'permission-denied') throw new Error(OWNER_ONLY_DELETE);
@@ -141,17 +143,32 @@ export async function checkInAtDoor(eventId: string, uid: string, execUid: strin
   });
 }
 
-/** Add or take back one non-member. Never goes below 0. Returns the new count. */
+/**
+ * Add or take back one non-member. Never goes below 0. Returns the new count. An event from before the count had its
+ * own document starts from the number on the event. The event is only read: a write to it would make every check-in
+ * running at that moment start over.
+ */
 export async function addNonMember(eventId: string, delta: 1 | -1 = 1): Promise<number> {
-  const ref = doc(db, 'events', eventId);
-  return saveNow(async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) throw new Error(EVENT_MISSING);
-    const count = (snap.data() as EventDoc).nonMemberCount ?? 0;
-    const next = Math.max(0, count + delta);
-    if (next !== count) tx.update(ref, { nonMemberCount: next });
-    return next;
-  });
+  const eventRef = doc(db, 'events', eventId);
+  const countRef = nonMemberRef(eventId);
+  const add = () =>
+    saveNow(async (tx) => {
+      const [eventSnap, countSnap] = await Promise.all([tx.get(eventRef), tx.get(countRef)]);
+      if (!eventSnap.exists()) throw new Error(EVENT_MISSING);
+      const count = countSnap.exists()
+        ? (countSnap.data() as NonMemberCountDoc).count
+        : (eventSnap.data() as EventDoc).nonMemberCount ?? 0;
+      const next = Math.max(0, count + delta);
+      if (next !== count) tx.set(countRef, { count: next } satisfies NonMemberCountDoc);
+      return next;
+    });
+  try {
+    return await add();
+  } catch (e) {
+    // Two execs making the first tap at once: if the slower one is refused, trying again counts on from the other.
+    if ((e as { code?: string } | null)?.code !== 'permission-denied') throw e;
+    return add();
+  }
 }
 
 const NO_EVENTS: EventRow[] = [];
@@ -172,6 +189,28 @@ const listenEvent: Listen<EventRow> = (id, next, fail) =>
     (s) => next(s.exists() ? { ...(s.data() as EventDoc), id } : null, s.metadata.fromCache),
     fail,
   );
+
+/** `count` is null once the server says there is no document. Nothing in the cache is not an answer. */
+const listenNonMembers: Listen<{ count: number | null }> = (eventId, next, fail) =>
+  onSnapshot(
+    nonMemberRef(eventId),
+    { includeMetadataChanges: true },
+    (s) => {
+      const count = s.exists() ? (s.data() as NonMemberCountDoc).count : null;
+      next(count === null && s.metadata.fromCache ? null : { count }, s.metadata.fromCache);
+    },
+    fail,
+  );
+
+/**
+ * The live non-member count. With no count document it is the number on the event, or 0. Undefined while that isn't
+ * known, or while the listener is refused.
+ */
+function useNonMemberCount(eventId: string, event: EventRow | null): number | undefined {
+  const { data, failed } = useLive(eventId, listenNonMembers);
+  if (failed || !data) return undefined;
+  return data.count ?? (event ? (event.nonMemberCount ?? 0) : undefined);
+}
 
 const listenCheckins: Listen<CheckinDoc[]> = (eventId, next, fail) =>
   onSnapshot(
@@ -195,21 +234,24 @@ export type EventStatus = 'loading' | 'ready' | 'missing' | 'error';
 /**
  * One live event. 'missing' only once the server says so. 'error' while the listener is refused (it keeps trying and
  * the last event stays), and when offline with no event to show. With an event, offline keeps the status 'ready'.
+ * The non-member count comes from useNonMemberCount and changes none of that.
  */
-export function useEvent(id: string): { event: EventRow | null; status: EventStatus; offline: boolean } {
+export function useEvent(id: string): { event: EventRow | null; nonMemberCount: number | undefined; status: EventStatus; offline: boolean } {
   const { data: event, from, failed, offline } = useLive(id, listenEvent);
+  const nonMemberCount = useNonMemberCount(id, event);
   let status: EventStatus = 'loading';
   if (failed) status = 'error';
   else if (event) status = 'ready';
   else if (from === 'server') status = 'missing';
   else if (offline) status = 'error';
-  return { event, status, offline };
+  return { event, nonMemberCount, status, offline };
 }
 
 export type Attendance = {
   event: EventDoc | null;
   members: CheckinDoc[];
-  nonMemberCount: number;
+  /** Undefined while unknown, which can outlast `loading`. */
+  nonMemberCount: number | undefined;
   /** The event or its check-ins have not arrived yet, so the counts mean nothing. */
   loading: boolean;
   /** A listener is refused, so the counts may be out of date. It keeps trying. */
@@ -224,13 +266,14 @@ export type Attendance = {
 export function useAttendance(eventId: string): Attendance {
   const event = useLive(eventId, listenEvent);
   const checkins = useLive(eventId, listenCheckins);
+  const nonMemberCount = useNonMemberCount(eventId, event.data);
   const missing = event.from === 'server' && event.data === null && !event.failed;
   const error = event.failed || checkins.failed;
   const waiting = (part: { data: unknown; offline: boolean }) => part.data === null && !part.offline;
   return {
     event: event.data,
     members: checkins.data ?? NO_CHECKINS,
-    nonMemberCount: event.data?.nonMemberCount ?? 0,
+    nonMemberCount,
     loading: !error && !missing && (waiting(event) || waiting(checkins)),
     error,
     offline: event.offline || checkins.offline,

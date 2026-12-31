@@ -33,7 +33,7 @@ jest.mock('@/scan/QrScanner', () => ({
 }));
 const mockCheckIn = jest.fn();
 const mockAddNonMember = jest.fn();
-type MockEvent = { event: { id: string; name: string; nonMemberCount: number } | null; status: string; offline: boolean };
+type MockEvent = { event: { id: string; name: string } | null; nonMemberCount?: number; status: string; offline: boolean };
 let mockEvent: MockEvent;
 jest.mock('@/data/events', () => ({
   EVENT_MISSING: 'This event no longer exists',
@@ -71,7 +71,7 @@ beforeEach(() => {
   mockUnmounts = 0;
   mockUid = 'exec1';
   mockStatus = 'signed-in';
-  mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 3 }, status: 'ready', offline: false };
+  mockEvent = { event: { id: 'ev1', name: 'Lunar New Year' }, nonMemberCount: 3, status: 'ready', offline: false };
   resetPhotos();
   (photoObjectUrl as jest.Mock).mockReset().mockImplementation(async (p: string) => `blob:${p}`);
   URL.revokeObjectURL = jest.fn();
@@ -757,7 +757,7 @@ describe('the counts', () => {
   });
 
   test('−1 cannot be queued past zero', async () => {
-    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 1 }, status: 'ready', offline: false };
+    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year' }, nonMemberCount: 1, status: 'ready', offline: false };
     mockAddNonMember.mockReturnValueOnce(new Promise(() => {}));
     await render(<EventScan />);
     await fireEvent.press(screen.getByLabelText('−1 non-member'));
@@ -765,8 +765,18 @@ describe('the counts', () => {
     expect(screen.getByText('Saving 1 change…')).toBeTruthy();
   });
 
+  test('an unknown count shows a dash, not a number, and +1 still works', async () => {
+    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year' }, status: 'ready', offline: false };
+    await render(<EventScan />);
+    expect(screen.getByText('Non-members: –')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('−1 non-member'));
+    expect(mockAddNonMember).not.toHaveBeenCalled();
+    await act(async () => fireEvent.press(screen.getByLabelText('+1 non-member')));
+    expect(mockAddNonMember).toHaveBeenCalledWith('ev1', 1);
+  });
+
   test('−1 is off at zero', async () => {
-    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year', nonMemberCount: 0 }, status: 'ready', offline: false };
+    mockEvent = { event: { id: 'ev1', name: 'Lunar New Year' }, nonMemberCount: 0, status: 'ready', offline: false };
     await render(<EventScan />);
     await fireEvent.press(screen.getByLabelText('−1 non-member'));
     expect(mockAddNonMember).not.toHaveBeenCalled();

@@ -58,7 +58,11 @@ export interface EventDoc {           // events/{eventId}
   name: string;
   date: string;                       // "YYYY-MM-DD"
   createdBy: string;
-  nonMemberCount: number;
+  nonMemberCount?: number;            // only on events made before the count moved to its own doc, or by an old phone
+}
+/** Apart from the event, which every check-in reads, so that counting someone doesn't make a check-in start over. */
+export interface NonMemberCountDoc {  // events/{eventId}/counts/nonMembers
+  count: number;
 }
 export interface CheckinDoc {         // events/{eventId}/checkins/{uid}
   uid: string;

@@ -46,11 +46,11 @@ const checkins = async (eventId: string) => {
 };
 
 describe('events data against the rules', () => {
-  it('createEvent writes the event with a zero non-member count', async () => {
+  it('createEvent writes the event with no non-member count on it', async () => {
     const id = await createEvent('Welcome Night', '2026-09-10', 'exec1');
     await env.withSecurityRulesDisabled(async (ctx) => {
       expect((await getDoc(doc(ctx.firestore(), `events/${id}`))).data()).toEqual({
-        name: 'Welcome Night', date: '2026-09-10', createdBy: 'exec1', nonMemberCount: 0,
+        name: 'Welcome Night', date: '2026-09-10', createdBy: 'exec1',
       });
     });
   });
@@ -128,7 +128,7 @@ describe('events data against the rules', () => {
     await addNonMember(id);
     await addNonMember(id);
     await env.withSecurityRulesDisabled(async (ctx) => {
-      expect((await getDoc(doc(ctx.firestore(), `events/${id}`))).data()!.nonMemberCount).toBe(2);
+      expect((await getDoc(doc(ctx.firestore(), `events/${id}/counts/nonMembers`))).data()).toEqual({ count: 2 });
     });
     expect(await addNonMember(id, -1)).toBe(1);
     expect(await addNonMember(id, -1)).toBe(0);

@@ -50,6 +50,14 @@ test('shows the date, counts and check-in times', async () => {
   expect(screen.getByText('8:30 pm')).toBeTruthy();
 });
 
+test('an unknown non-member count is a dash, and so is the total', async () => {
+  set({ ...ready, nonMemberCount: undefined });
+  await render(<EventDetail />);
+  expect(screen.getByLabelText('Members: 2')).toBeTruthy();
+  expect(screen.getByLabelText('Non-members: –')).toBeTruthy();
+  expect(screen.getByLabelText('Total: –')).toBeTruthy();
+});
+
 test('Start scanning turns the sound on during the tap, then opens the scanner', async () => {
   await render(<EventDetail />);
   await press('Start scanning');

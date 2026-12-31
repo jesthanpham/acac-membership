@@ -47,7 +47,7 @@ export default function EventScan() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { uid: execUid, status: session } = useSession();
-  const { event, status, offline } = useEvent(id);
+  const { event, nonMemberCount, status, offline } = useEvent(id);
 
   // A reloaded page knows who is signed in before their profile arrives, and on a weak signal that can take a while.
   // The scanner doesn't need the profile, so only wait when nobody is known yet, and say so instead of a blank page.
@@ -63,10 +63,14 @@ export default function EventScan() {
       </Page>
     );
   }
-  return <DoorScanner key={id} id={id} execUid={execUid} event={event} offline={offline || status === 'error'} />;
+  return (
+    <DoorScanner key={id} id={id} execUid={execUid} event={event} nonMembers={nonMemberCount} offline={offline || status === 'error'} />
+  );
 }
 
-function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: string; event: EventRow | null; offline: boolean }) {
+type DoorScannerProps = { id: string; execUid: string; event: EventRow | null; nonMembers: number | undefined; offline: boolean };
+
+function DoorScanner({ id, execUid, event, nonMembers, offline }: DoorScannerProps) {
   const router = useRouter();
   const focused = useIsFocused();
   const wide = useWide();
@@ -257,7 +261,6 @@ function DoorScanner({ id, execUid, event, offline }: { id: string; execUid: str
       : message?.look === 'no-answer' || message?.look === 'not-card'
         ? { label: 'Check in by name', onPress: openNames }
         : undefined;
-  const nonMembers = event?.nonMemberCount;
   /** The count once everything tapped so far is saved; −1 stops at zero. */
   const expected = (nonMembers ?? 0) + unsaved.reduce((n: number, d) => n + d, 0);
   const members = `Members: ${memberCount ?? '–'}`;
