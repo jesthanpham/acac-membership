@@ -23,7 +23,8 @@ Nothing is deleted on a schedule. "By hand" below means someone has to do it.
 | Firestore `events/{id}` | Event name, date, uid of the exec who made it, number of non-members (no names) | Execs | Owner only |
 | Firestore `partners/{id}` | None (business names and discounts) | Members for visible ones, execs for all | Execs. The app only hides them. |
 
-Two more places hold data I don't control. Google keeps request logs for the project (the two Cloud Functions write none
+Some data goes to places I don't control. If App Check is on, Google's reCAPTCHA runs in the app and gets technical
+details about the phone and browser, and the sign-up and sign-in screens say so. Google keeps request logs for the project (the two Cloud Functions write none
 of their own). Firebase sends the verification and password emails, and the app keeps no copy.
 
 The member's QR code is the text `acac:m:` plus their uid.
