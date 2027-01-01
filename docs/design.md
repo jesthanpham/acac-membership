@@ -48,8 +48,8 @@ about 150 members. It's a web app built with React Native and Firebase.
 
 - Member: has a card, sees partners.
 - Exec: everything a member can do, plus marking and undoing payments, approving photos, running the door scanner,
-  and editing partners and events. Execs can make other members execs, so control passes on as the team changes.
-- Owner: everything an exec can do, plus removing an exec and deleting events. Nobody can make an owner from the
+  and editing partners and events.
+- Owner: everything an exec can do, plus adding and removing execs and deleting events. Nobody can make an owner from the
   app, and nobody can change their own role. I set the first owner by hand.
 
 ## Threats

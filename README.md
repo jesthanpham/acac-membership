@@ -18,8 +18,8 @@ It's a web app, made with Expo (React Native) and exported as a website, so a st
 There are three roles:
 
 - Member: sign up, show the card, browse partner discounts, send a new photo.
-- Exec: everything a member can do, plus mark payments (cash or e-transfer) and undo them, approve or reject photos, scan cards at the door, import the paid list, edit events and partners, and make a member an exec.
-- Owner: everything an exec can do, plus take exec away from someone and delete events. An owner can only be set by hand in the Firebase console.
+- Exec: everything a member can do, plus mark payments (cash or e-transfer) and undo them, approve or reject photos, scan cards at the door, import the paid list, and edit events and partners.
+- Owner: everything an exec can do, plus make someone an exec, take exec away and delete events. An owner can only be set by hand in the Firebase console.
 
 ## What the card shows
 

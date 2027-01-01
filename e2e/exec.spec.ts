@@ -1,19 +1,24 @@
 import { cardStatus, checkInByName, expect, joinClub, openMember, signIn, test, DEMO } from './app';
 
-test('only an owner can take exec away from another exec', async ({ phone, newPhone }) => {
+test('only an owner can make someone an exec or take it away', async ({ phone, newPhone }) => {
   const other = await joinClub(await newPhone());
   await signIn(phone, DEMO.exec);
   await openMember(phone, other.last, other.name);
-  await phone.getByRole('button', { name: 'Make exec' }).click();
-  await phone.getByRole('dialog').getByRole('button', { name: 'Make exec' }).click();
-  await expect(phone.getByText(`${other.name} is an exec now.`)).toBeVisible();
   await expect(phone.getByRole('button', { name: 'Mark paid: cash' })).toBeVisible();
-  await expect(phone.getByRole('button', { name: 'Remove exec' })).toHaveCount(0);
+  await expect(phone.getByRole('button', { name: 'Make exec' })).toHaveCount(0);
 
   const owner = await newPhone();
   await signIn(owner, DEMO.owner);
   await openMember(owner, other.last, other.name);
+  await owner.getByRole('button', { name: 'Make exec' }).click();
+  await owner.getByRole('dialog').getByRole('button', { name: 'Make exec' }).click();
+  await expect(owner.getByText(`${other.name} is an exec now.`)).toBeVisible();
+  await expect(owner.getByRole('dialog')).toHaveCount(0);
   await expect(owner.getByRole('button', { name: 'Remove exec' })).toBeVisible();
+
+  await openMember(phone, other.last, other.name);
+  await expect(phone.getByRole('button', { name: 'Mark paid: cash' })).toBeVisible();
+  await expect(phone.getByRole('button', { name: 'Remove exec' })).toHaveCount(0);
 });
 
 test('a member who opens the member list is sent back to their card', async ({ phone }) => {

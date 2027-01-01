@@ -142,8 +142,8 @@ Nobody can become an owner from the app, so the first one is set in the console.
 4. Change the field `role` from `member` to `owner` (a string, all lowercase). Don't add a second `role` field.
 5. The exec tabs (Card, Members, Events, More) show up in their app. If not, reload it.
 
-The owner then makes execs in the app: Members > open the person > **Make exec**. Any exec can do that too, but only an
-owner can take it back. Set a second owner the same way as the first, so one lost login isn't a lockout.
+The owner then makes execs in the app: Members > open the person > **Make exec**. Only an owner can add or
+remove execs. Set a second owner the same way as the first, so one lost login isn't a lockout.
 
 ## 6. Import the 2026–27 list
 

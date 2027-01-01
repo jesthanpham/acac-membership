@@ -576,7 +576,8 @@ describe('matching to the paid list', () => {
 });
 
 describe('roles', () => {
-  test('any exec can make a member an exec, after asking', async () => {
+  test('an owner can make a member an exec, after asking', async () => {
+    signInAs('owner');
     await render(<MemberDetail />);
     await press('Make exec');
     expect(setRole).not.toHaveBeenCalled();
@@ -584,7 +585,13 @@ describe('roles', () => {
     await confirm('Make exec');
     expect(setRole).toHaveBeenCalledWith('u1', 'exec');
     expect(screen.getByText('Exec')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Remove exec' })).toBeNull();
+    expect(button('Remove exec')).toBeTruthy();
+  });
+  test.each(['member', 'exec'])('an exec cannot change the role of a %s', async (role) => {
+    user.mockResolvedValue({ ...ann, role });
+    await render(<MemberDetail />);
+    expect(button('Mark paid: cash')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /(Make|Remove) exec$/ })).toBeNull();
   });
   test('an owner can remove an exec', async () => {
     signInAs('owner');
