@@ -114,11 +114,12 @@ service cloud.firestore {
             || inOwnFolder(uid, request.resource.data.pendingPhotoPath));
       }
 
-      // Any exec can promote a member. Only an owner can demote an exec. Nobody can make or change an owner.
+      // Only an owner can make a member an exec or take exec away. Nobody can make or change an owner.
       function roleChangeOk() {
         return !('role' in changed())
-          || (resource.data.role == 'member' && request.resource.data.role == 'exec')
-          || (resource.data.role == 'exec' && request.resource.data.role == 'member' && isOwner());
+          || (isOwner()
+            && ((resource.data.role == 'member' && request.resource.data.role == 'exec')
+              || (resource.data.role == 'exec' && request.resource.data.role == 'member')));
       }
 
       // The pending photo can be left, cleared (reject), or moved to photoPath (approve). photoPath can also be

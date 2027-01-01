@@ -128,11 +128,10 @@ describe('users update', () => {
   it('member cannot delete own doc', async () => {
     await assertFails(deleteDoc(doc(as('alice'), 'users/alice')));
   });
-  it('exec can change another user role and approve their pending photo', async () => {
+  it('an exec can approve a pending photo', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await updateDoc(doc(ctx.firestore(), 'users/bob'), { pendingPhotoPath: 'photos/bob/1.jpg' });
     });
-    await assertSucceeds(updateDoc(doc(as('exec1'), 'users/alice'), { role: 'exec' }));
     await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { photoPath: 'photos/bob/1.jpg', pendingPhotoPath: null }));
   });
   describe('exec photoPath must be null, unchanged, or the pending photo in the member folder', () => {
@@ -154,7 +153,7 @@ describe('users update', () => {
     });
     it('allows other edits that leave photoPath unchanged', async () => {
       await seed({ photoPath: 'photos/bob/1.jpg', pendingPhotoPath: 'photos/bob/2.jpg' });
-      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { role: 'exec' }));
+      await assertSucceeds(updateDoc(doc(as('owner1'), 'users/bob'), { role: 'exec' }));
       await assertSucceeds(updateDoc(doc(as('exec1'), 'users/bob'), { name: 'Robert', searchName: 'robert' }));
     });
     it('allows rejecting the pending photo and leaves the approved one', async () => {
@@ -180,13 +179,13 @@ describe('users update', () => {
   describe('roles', () => {
     const setRole = (by: string, uid: string, role: string) => updateDoc(doc(as(by), `users/${uid}`), { role });
     it.each([
-      ['exec1', 'alice', 'exec'],
       ['owner1', 'alice', 'exec'],
       ['owner1', 'exec1', 'member'],
     ])('%s can change %s to %s', async (by, uid, role) => {
       await assertSucceeds(setRole(by, uid, role));
     });
     it.each([
+      ['exec1', 'alice', 'exec'],
       ['exec1', 'exec2', 'member'],
       ['exec1', 'owner1', 'member'],
       ['exec1', 'owner1', 'exec'],
@@ -196,6 +195,7 @@ describe('users update', () => {
       ['exec1', 'exec1', 'owner'],
       ['owner1', 'owner1', 'exec'],
       ['alice', 'alice', 'owner'],
+      ['alice', 'alice', 'exec'],
       ['alice', 'exec1', 'member'],
       // The owner is set by hand only.
       ['exec1', 'alice', 'owner'],
@@ -348,7 +348,7 @@ describe('member numbers', () => {
       await seedDoc('users/exec1', { memberNo: 8 });
       await assertFails(give('exec1', 'exec1', 142));
       // Everything else about them can still change.
-      await assertSucceeds(updateDoc(doc(as('exec1'), 'users/alice'), { role: 'exec' }));
+      await assertSucceeds(updateDoc(doc(as('owner1'), 'users/alice'), { role: 'exec' }));
     });
     it('the counter cannot move alone, go back, point at the wrong person, hold more, or be deleted', async () => {
       await seedDoc('users/bob', { memberNo: 142 });

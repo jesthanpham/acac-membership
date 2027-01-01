@@ -6,12 +6,12 @@ import { ConfirmSheet } from '@/ui/kit';
 import { color, hairline, space } from '@/ui/theme';
 import type { SectionProps } from './useMember';
 
-/** Promote a member, or (owners only) take exec away. Shows nothing when the signed-in exec can do neither. */
+/** Make a member an exec, or take exec away. Owners only: shows nothing to anyone else. */
 export function MemberRole({ uid, member, exec, busy, change, onNote }: SectionProps) {
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const removing = member.role === 'exec';
-  if (uid === exec.uid || member.role === 'owner' || (removing && !exec.owner)) return null;
+  if (!exec.owner || uid === exec.uid || member.role === 'owner') return null;
   const next = removing ? 'member' : 'exec';
   const label = removing ? 'Remove exec' : 'Make exec';
 
@@ -39,7 +39,7 @@ export function MemberRole({ uid, member, exec, busy, change, onNote }: SectionP
         body={
           removing
             ? 'They lose the exec tabs right away and keep their own card.'
-            : "They'll see every member and can mark payments, approve photos, run events and make other people execs. Only an owner can take it back."
+            : "They'll see every member and can mark payments, approve photos and run events. Only an owner can add or remove execs."
         }
         confirmLabel={label}
         destructive={removing}

@@ -166,9 +166,12 @@ describe('exec tools against the rules', () => {
       expect(await numbers('exec1')).toEqual([1]);
     });
   });
-  it('setRole promotes another user', async () => {
+  it('setRole works for an owner and is refused for an exec', async () => {
+    await assertFails(setRole('alice', 'exec'));
+    await seedDoc('users/boss', memberUser('boss', { role: 'owner' }));
+    (global as any).__execDb = env.authenticatedContext('boss', { email: 'boss@example.com' }).firestore();
     await assertSucceeds(setRole('alice', 'exec'));
-    await assertFails(setRole('exec1', 'member'));
+    await assertSucceeds(setRole('alice', 'member'));
   });
   it('a payment can leave the waiting photo waiting', async () => {
     await assertSucceeds(markPaid('alice', 'cash', 'exec1', 'photos/alice/1.jpg', 'exec1', { approvePhoto: false }));
