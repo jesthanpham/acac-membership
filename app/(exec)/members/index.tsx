@@ -1,14 +1,16 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { useRole } from '@/auth/useRole';
 import type { MemberListRow } from '@/data/memberships';
 import { filterMembers } from '@/domain/memberSearch';
+import { mayDo } from '@/domain/roles';
 import { ExportPayments, type ExportNote } from '@/exec/ExportPayments';
 import { memberList, MemberRow } from '@/exec/MemberRow';
 import { useMemberList } from '@/exec/useMemberList';
 import { Button, Field } from '@/ui/form';
 import { Banner, EmptyState, LiveRegion, Notice, Page, ScreenHeader, SkeletonRows, TextTab, TextTabs, TwoColumn, useWide } from '@/ui/kit';
-import { color, hairline, space, type, width } from '@/ui/theme';
+import { color, hairline, space, touch, type, width } from '@/ui/theme';
 
 type Filter = 'all' | 'unpaid' | 'photos';
 const FILTERS: Record<Filter, { label: string; keep: (m: MemberListRow) => boolean }> = {
@@ -21,6 +23,7 @@ const KEYS = Object.keys(FILTERS) as Filter[];
 export default function Members() {
   const router = useRouter();
   const wide = useWide();
+  const mayExport = mayDo(useRole(), 'exportPayments');
   const { rows, failed, retry } = useMemberList();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -44,7 +47,7 @@ export default function Members() {
     <View>
       <View style={[styles.summary, styles.edgeToEdge]}>
         <Text style={styles.count}>{rows ? `${shown.length} ${shown.length === 1 ? 'person' : 'people'}` : ''}</Text>
-        <ExportPayments onNote={setNote} />
+        {mayExport ? <ExportPayments onNote={setNote} /> : null}
       </View>
       <LiveRegion gap={0}>{note ? <Notice tone={note.tone} style={styles.note}>{note.text}</Notice> : null}</LiveRegion>
       {rows && failed ? <Banner icon="offline" text="Couldn't refresh. This list may be out of date." actionLabel="Retry" onAction={retry} style={styles.note} /> : null}
@@ -101,7 +104,7 @@ export default function Members() {
 const styles = StyleSheet.create({
   edgeToEdge: { marginHorizontal: -space.lg, paddingHorizontal: space.lg },
   top: { paddingHorizontal: space.lg },
-  summary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: hairline, borderBottomColor: color.line },
+  summary: { minHeight: touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: hairline, borderBottomColor: color.line },
   note: { marginVertical: space.sm },
   count: { ...type.small, color: color.muted, fontVariant: ['tabular-nums'] },
 });

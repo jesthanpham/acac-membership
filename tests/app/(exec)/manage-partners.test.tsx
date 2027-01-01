@@ -5,6 +5,8 @@ import ManagePartners from '../../../app/(exec)/manage-partners';
 const mockRouter = { dismissTo: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/firebase', () => ({ db: {} }));
+let mockRole = 'owner';
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { role: mockRole } }) }));
 jest.mock('@/data/partners', () => ({
   ...jest.requireActual('@/data/partners'),
   usePartnersState: jest.fn(),
@@ -24,6 +26,14 @@ beforeEach(() => {
 });
 
 const POSITION = 'Position in list (1 = first)';
+
+test('an exec who opens the address is told it is for owners', async () => {
+  mockRole = 'exec';
+  await render(<ManagePartners />);
+  mockRole = 'owner';
+  expect(screen.getByText('Only an owner can use this page')).toBeTruthy();
+  expect(screen.queryByText('Cafe')).toBeNull();
+});
 
 test('lists everything and marks hidden ones', async () => {
   await render(<ManagePartners />);

@@ -424,6 +424,16 @@ describe('undoing a payment', () => {
     expect(screen.getByText('An earlier payment was undone on Tue, Oct 6, 2026.')).toBeTruthy();
     expect(button('Mark paid: cash')).toBeEnabled();
   });
+  test("someone else's payment: an exec is told who can undo it, and an owner can", async () => {
+    membership.mockResolvedValue({ ...payment, markedBy: 'exec2' });
+    const view = await render(<MemberDetail />);
+    expect(screen.queryByRole('button', { name: 'Undo payment' })).toBeNull();
+    expect(screen.getByText('To undo this payment, ask an owner or the exec who recorded it.')).toBeTruthy();
+    await view.unmount();
+    signInAs('owner');
+    await render(<MemberDetail />);
+    expect(button('Undo payment')).toBeEnabled();
+  });
   test('a failure keeps the payment and says so', async () => {
     membership.mockResolvedValue(payment);
     (voidMembership as jest.Mock).mockRejectedValueOnce(new Error('x'));

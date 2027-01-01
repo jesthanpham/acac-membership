@@ -1,9 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { useRole } from '@/auth/useRole';
 import { useSession } from '@/auth/useSession';
 import { createEvent, useEvents } from '@/data/events';
 import { SaveTimeoutError } from '@/data/saving';
+import { mayDo } from '@/domain/roles';
 import { torontoDate } from '@/domain/torontoTime';
 import { EventForm } from '@/exec/EventForm';
 import { formatDay } from '@/exec/formatDay';
@@ -22,6 +24,7 @@ export default function Events() {
   /** Counts created events, to empty the form after each one. */
   const [created, setCreated] = useState(0);
   const today = torontoDate();
+  const mayEdit = mayDo(useRole(), 'editEvents');
 
   const create = async ({ name, date }: { name: string; date: string }) => {
     if (!uid) return 'Sign in again to create an event.';
@@ -39,7 +42,7 @@ export default function Events() {
   };
 
   const form =
-    wide || adding ? (
+    mayEdit && (wide || adding) ? (
       <>
         <SectionTitle>New event</SectionTitle>
         <EventForm key={created} initial={{ name: '', date: today }} submitLabel="Create event" onSave={create} onCancel={wide ? undefined : () => setAdding(false)} />
@@ -60,12 +63,12 @@ export default function Events() {
   ) : !loaded ? (
     <SkeletonRows avatar={false} label="Loading events" />
   ) : (
-    <EmptyState icon="calendar" title="No events yet" hint="Create one to start checking people in at the door." />
+    <EmptyState icon="calendar" title="No events yet" hint={mayEdit ? 'Create one to start checking people in at the door.' : 'They show up here once an owner creates one.'} />
   );
 
   return (
     <ScrollPage max={wide ? width.wide : width.list}>
-      <ScreenHeader title="Events" right={wide || adding ? null : <Button label="New event" compact onPress={() => setAdding(true)} />} />
+      <ScreenHeader title="Events" right={!mayEdit || wide || adding ? null : <Button label="New event" compact onPress={() => setAdding(true)} />} />
       {form ? <TwoColumn side={form} main={list} /> : list}
     </ScrollPage>
   );

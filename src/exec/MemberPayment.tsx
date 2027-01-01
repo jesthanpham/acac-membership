@@ -62,7 +62,11 @@ function Paid({ uid, member, membership, year, exec, busy, change, onNote }: Pro
         <Text style={styles.main}>Paid: {METHOD[membership.method]}</Text>
         {by || day ? <Text style={styles.detail}>{['Recorded', by ? `by ${by}` : null, day ? `on ${day}` : null].filter(Boolean).join(' ')}</Text> : null}
       </View>
-      <Button label="Undo payment" variant="secondary" compact disabled={busy !== null} onPress={() => { setError(null); setAsking(true); }} />
+      {exec.undoAny || membership.markedBy === exec.uid ? (
+        <Button label="Undo payment" variant="secondary" compact disabled={busy !== null} onPress={() => { setError(null); setAsking(true); }} />
+      ) : (
+        <Text style={styles.detail}>To undo this payment, ask an owner or the exec who recorded it.</Text>
+      )}
       <ConfirmSheet
         visible={asking}
         title={`Undo ${member.name}'s payment?`}

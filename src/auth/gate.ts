@@ -13,7 +13,7 @@ import type { Session } from './useSession';
 export function gateFor(
   session: Pick<Session, 'status' | 'user' | 'uid'>,
   signingUp: boolean,
-  savedCard: Pick<CardSnapshot, 'qrValue' | 'exec'> | null = null,
+  savedCard: Pick<CardSnapshot, 'qrValue' | 'exec' | 'owner'> | null = null,
 ) {
   const { status, uid } = session;
   const offlineCard = status === 'loading' && !!uid && savedCard?.qrValue === encodeMemberQr(uid);
@@ -22,6 +22,7 @@ export function gateFor(
     auth: !offlineCard && (status === 'signed-out' || status === 'loading'),
     member: status === 'signed-in' || offlineCard,
     exec: (status === 'signed-in' && isExecRole(session.user?.role)) || (offlineCard && savedCard?.exec === true),
+    owner: (status === 'signed-in' && session.user?.role === 'owner') || (offlineCard && savedCard?.owner === true),
     setup: status === 'needs-profile',
     spinner: status === 'loading' && !signingUp && !offlineCard,
     serverError: status === 'error',

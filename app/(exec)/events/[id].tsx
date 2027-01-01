@@ -1,8 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useRole } from '@/auth/useRole';
 import { useSession } from '@/auth/useSession';
 import { CHECKIN_CHANGED, deleteEvent, OWNER_ONLY_DELETE, undoCheckIn, updateEvent, useAttendance } from '@/data/events';
+import { mayDo } from '@/domain/roles';
 import { EventForm } from '@/exec/EventForm';
 import { formatDay } from '@/exec/formatDay';
 import { saveErrorText } from '@/exec/saveError';
@@ -20,7 +22,8 @@ export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const wide = useWide();
-  const { uid: execUid, user } = useSession();
+  const { uid: execUid } = useSession();
+  const mayEdit = mayDo(useRole(), 'editEvents');
   const { event, members, nonMemberCount, loading, error, offline, missing } = useAttendance(id);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -126,12 +129,12 @@ export default function EventDetail() {
           router.push(`/events/${id}/scan`);
         }}
       />
-      <View style={styles.manage}>
-        <Button label="Edit event" variant="quiet" compact onPress={() => setEditing(true)} />
-        {user?.role === 'owner' ? (
+      {mayEdit ? (
+        <View style={styles.manage}>
+          <Button label="Edit event" variant="quiet" compact onPress={() => setEditing(true)} />
           <Button label="Delete event" variant="quiet" compact onPress={() => { setDeleteError(null); setDeleting(true); }} />
-        ) : null}
-      </View>
+        </View>
+      ) : null}
     </>
   );
 

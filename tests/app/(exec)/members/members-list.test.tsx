@@ -15,6 +15,7 @@ jest.mock('expo-router', () => {
     },
   };
 });
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { role: 'exec' } }) }));
 jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn(async () => 'blob:x') }));
 jest.mock('@/data/memberships', () => ({ listMembers: jest.fn(), listPayments: jest.fn(), listPaymentYears: jest.fn() }));
 

@@ -202,7 +202,7 @@ describe('the membership year in the rules, at chosen moments', () => {
 
   async function at(ms: number, paidYear: string) {
     const parts = real.split(CALL);
-    expect(parts.length).toBe(2);
+    expect(parts.length).toBe(3); // recording a payment, and checking in
     const clock = await initializeTestEnvironment({
       projectId: 'demo-acac-clock',
       firestore: { rules: parts.join(`membershipYearAt(timestamp.value(${ms}))`), host: '127.0.0.1', port: 8080 },

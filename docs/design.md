@@ -47,9 +47,10 @@ about 150 members. It's a web app built with React Native and Firebase.
 ## Who uses it
 
 - Member: has a card, sees partners.
-- Exec: everything a member can do, plus marking and undoing payments, approving photos, running the door scanner,
-  and editing partners and events.
-- Owner: everything an exec can do, plus adding and removing execs and deleting events. Nobody can make an owner from the
+- Exec: everything a member can do, plus the booth and the door: marking payments and undoing their own, matching
+  people to the paid list, approving photos, and running the door scanner.
+- Owner: everything an exec can do, plus adding and removing execs, importing the paid list, exporting payments,
+  undoing any payment, and editing events and partners. There can be more than one. Nobody can make an owner from the
   app, and nobody can change their own role. I set the first owner by hand.
 
 ## Threats
@@ -65,7 +66,7 @@ about 150 members. It's a web app built with React Native and Firebase.
 | Change the phone's clock | Online, the card uses server time, as long as the clock function answers; until it does, it uses the difference saved last time, or the phone's own time if there is none. Offline, it stops showing Active if the clock is set back to before its last check. |
 | Stay offline after a payment is undone | The card stops showing Active after 7 days offline. Until then it says when it was last checked. |
 | Edit the offline copy on their own phone | It can fool a glance. It can't fool the scanner. |
-| Misuse an exec account | Each payment names who recorded it, and an undone one names who undid it, also after a new payment replaces it. Only an owner can demote an exec or delete events, check-ins and list entries. |
+| Misuse an exec account | Each payment names who recorded it, and an undone one names who undid it, also after a new payment replaces it. An exec can only undo payments they recorded. Everything else that changes the club's records (roles, names, the paid list, events, partners, deletes) needs an owner. |
 
 ## How it works
 
@@ -86,7 +87,7 @@ Mark paid: e-transfer. Marking someone paid also approves the photo that is wait
 ### Members who already paid for 2026–27
 
 About 150 people already paid this year and hold plastic cards. The club has a list of them. Before launch, an
-exec imports that list (name and email) into the app. When someone on the list signs up with that email and
+owner imports that list (name and email) into the app. When someone on the list signs up with that email and
 confirms it, they are marked paid for 2026–27 automatically. Their selfie still waits for an exec, and until then
 their card says Paid and asks for photo ID.
 
@@ -159,7 +160,7 @@ member list each status is an icon and a word in its own column, so an exec can 
 
 ### Event check-in
 
-- An exec creates an event (name and date) and opens the scanner on their phone.
+- An owner creates an event (name and date). Execs open its scanner on their phones.
 - Paid member: the screen turns green with a big check, "Member price", their photo and name, and when they were
   checked in. They're added to the event's attendance list.
 - Paid, but no approved photo: an amber screen saying to check ID. They're added to the list too.
@@ -174,14 +175,15 @@ member list each status is an icon and a word in its own column, so an exec can 
 ### Partners
 
 - A list of partner businesses: name, discount, and address or link, grouped by category.
-- Execs add, edit, and hide partners from the app.
+- Owners add, edit, and hide partners from the app.
 
 ## Technical decisions
 
 - Expo (React Native) + TypeScript, built for the web and hosted on Firebase Hosting.
 - Firebase Authentication with email and password.
 - Firestore for members, payments, events, check-ins, and partners. Firestore security rules enforce that
-  only execs and owners can mark payments, approve photos, change roles, or edit events and partners.
+  only execs and owners can mark payments, approve photos and check people in, and only owners can change roles, import
+  the paid list, or edit events and partners.
 - Cloud Storage for Firebase for photos. New projects need the pay-as-you-go plan for Storage, so a card must be
   on file. At this size, it should cost nothing.
 - The QR code holds the member's ID. The proof is the exec looking at the photo the scanner pulls from

@@ -152,8 +152,16 @@ describe('photos read', () => {
 });
 
 describe('photos delete', () => {
-  it.each(['exec1', 'owner1'])('%s can delete a member photo', async (uid) => {
+  const onCard = (photoPath: string | null) =>
+    env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'users/alice'), { photoPath }, { merge: true }));
+  it.each(['exec1', 'owner1'])('%s can delete a photo that is not on the card', async (uid) => {
+    await onCard('photos/alice/2.jpg');
     await assertSucceeds(deleteObject(ref(st(uid), 'photos/alice/seed.jpg')));
+  });
+  it('the approved photo can only be deleted by an owner', async () => {
+    await onCard('photos/alice/seed.jpg');
+    await assertFails(deleteObject(ref(st('exec1'), 'photos/alice/seed.jpg')));
+    await assertSucceeds(deleteObject(ref(st('owner1'), 'photos/alice/seed.jpg')));
   });
   it('other members and signed-out visitors cannot', async () => {
     await assertFails(deleteObject(ref(st('bob'), 'photos/alice/seed.jpg')));

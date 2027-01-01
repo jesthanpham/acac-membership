@@ -39,7 +39,7 @@ export function MemberRole({ uid, member, exec, busy, change, onNote }: SectionP
         body={
           removing
             ? 'They lose the exec tabs right away and keep their own card.'
-            : "They'll see every member and can mark payments, approve photos and run events. Only an owner can add or remove execs."
+            : "They'll see every member and can take payments, approve photos and check people in. Only an owner can add or remove execs."
         }
         confirmLabel={label}
         destructive={removing}

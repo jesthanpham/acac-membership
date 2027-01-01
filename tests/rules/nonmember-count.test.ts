@@ -203,13 +203,14 @@ describe('the count document rules', () => {
   });
 
   it('the name and date of an old event can still be edited', async () => {
+    signIn('boss');
     await updateEvent('e1', { name: 'Late night', date: '2026-10-02' });
     expect(await read('events/e1')).toEqual({ ...night, name: 'Late night', date: '2026-10-02', nonMemberCount: 7 });
   });
 });
 
 describe('a phone still on the old app', () => {
-  const create = (data: object) => setDoc(doc(as('exec1'), 'events/new'), { ...night, ...data });
+  const create = (data: object) => setDoc(doc(as('boss'), 'events/new'), { ...night, createdBy: 'boss', ...data });
 
   it('can make an event with a count of 0, and no other count', async () => {
     await assertFails(create({ nonMemberCount: 5 }));
@@ -217,11 +218,11 @@ describe('a phone still on the old app', () => {
   });
 
   it('cannot change, add or remove the number on an event, so its +1 shows an error', async () => {
-    const ref = doc(as('exec1'), 'events/e1');
+    const ref = doc(as('boss'), 'events/e1');
     await assertFails(updateDoc(ref, { nonMemberCount: 8 }));
     await assertFails(updateDoc(ref, { nonMemberCount: deleteField() }));
     await seed(['events/e2', night]);
-    await assertFails(updateDoc(doc(as('exec1'), 'events/e2'), { nonMemberCount: 1 }));
+    await assertFails(updateDoc(doc(as('boss'), 'events/e2'), { nonMemberCount: 1 }));
     await assertSucceeds(updateDoc(ref, { name: 'Renamed', date: '2026-10-02' }));
   });
 

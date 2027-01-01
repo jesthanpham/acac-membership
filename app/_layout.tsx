@@ -65,7 +65,7 @@ function RootNavigator() {
         // The screens stay mounted under the loading and "can't reach the server" cover; nobody should tab into them.
         <View {...({ inert: gate.spinner || gate.serverError } as object)} aria-hidden={gate.spinner || gate.serverError} style={{ flex: 1 }}>
           <Tabs
-            tabBar={({ insets }) => <NavBar tabs={gate.exec} wide={wide} insets={insets} />}
+            tabBar={({ insets }) => <NavBar tabs={gate.exec} more={gate.owner} wide={wide} insets={insets} />}
             screenOptions={{
               headerShown: false,
               sceneStyle: { backgroundColor: color.paper },

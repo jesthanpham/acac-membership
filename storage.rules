@@ -2,8 +2,17 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /photos/{uid}/{file} {
+      function role() {
+        return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role;
+      }
+
       function isExec() {
-        return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['exec', 'owner'];
+        return role() in ['exec', 'owner'];
+      }
+
+      // The approved photo, the one on their card and at the door.
+      function isOnCard() {
+        return firestore.get(/databases/(default)/documents/users/$(uid)).data.photoPath == 'photos/' + uid + '/' + file;
       }
 
       allow read: if request.auth != null && (request.auth.uid == uid || isExec());
@@ -22,8 +31,9 @@ service firebase.storage {
         && request.resource.contentType == 'image/jpeg'
         && isCounted();
 
-      // Execs remove rejected and old photos. Members can't delete, not even their own.
-      allow delete: if request.auth != null && isExec();
+      // Execs remove rejected photos, never the approved one. Owners can remove any. Members can't delete, not even
+      // their own.
+      allow delete: if request.auth != null && (role() == 'owner' || (role() == 'exec' && !isOnCard()));
     }
   }
 }

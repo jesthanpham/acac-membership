@@ -9,9 +9,10 @@ import * as RootLayout from '../../app/_layout';
 import * as execLayout from '../../app/(exec)/_layout';
 import * as More from '../../app/(exec)/more';
 
+let mockRole = 'owner';
 jest.mock('@/auth/useSession', () => ({
   SessionProvider: ({ children }: { children: React.ReactNode }) => children,
-  useSession: () => ({ status: 'signed-in', uid: 'u1', user: { role: 'exec', name: 'E' } }),
+  useSession: () => ({ status: 'signed-in', uid: 'u1', user: { role: mockRole, name: 'E' } }),
   signOutNow: jest.fn(),
 }));
 jest.mock('@/firebase', () => ({ auth: {}, db: {} }));
@@ -42,7 +43,16 @@ const start = async (url: string) => (await renderRouter(routes(), { initialUrl:
 const pressTab = (name: string) => act(async () => fireEvent.press(screen.getByRole('tab', { name })));
 const selectedTabs = () => screen.getAllByRole('tab', { selected: true }).map((t) => t.props['aria-label'] ?? t.props.accessibilityLabel);
 
-beforeEach(() => installFakeStorage());
+beforeEach(() => {
+  installFakeStorage();
+  mockRole = 'owner';
+});
+
+test('an exec has no More tab: everything on it is for owners', async () => {
+  mockRole = 'exec';
+  await start('/');
+  expect(screen.getAllByRole('tab').map((t) => t.props['aria-label'] ?? t.props.accessibilityLabel)).toEqual(['Card', 'Members', 'Events']);
+});
 
 test('every tab opens its own page and is the only one marked selected', async () => {
   await start('/');

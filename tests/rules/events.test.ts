@@ -11,7 +11,7 @@ jest.mock('../../src/firebase', () => ({
   },
   functions: {},
 }));
-import { addNonMember, CHECKIN_CHANGED, checkInAtDoor, createEvent, deleteEvent, undoCheckIn } from '../../src/data/events';
+import { addNonMember, CHECKIN_CHANGED, checkInAtDoor, createEvent as createAsSignedIn, deleteEvent, undoCheckIn } from '../../src/data/events';
 import { membershipYear } from '../../src/domain/membershipYear';
 
 let env: RulesTestEnvironment;
@@ -28,6 +28,7 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'users/exec1'), memberUser('exec1', { role: 'exec' }));
+    await setDoc(doc(db, 'users/owner1'), memberUser('owner1', { role: 'owner' }));
     await setDoc(doc(db, 'users/alice'), memberUser('alice', { name: 'Alice Wu', photoPath: 'photos/alice/1.jpg' }));
     await setDoc(doc(db, 'users/bob'), memberUser('bob', { name: 'Bob' }));
     await setDoc(doc(db, 'users/carol'), memberUser('carol', { name: 'Carol' }));
@@ -36,6 +37,17 @@ beforeEach(async () => {
   });
   (global as any).__execDb = env.authenticatedContext('exec1', { email: 'exec1@example.com' }).firestore();
 });
+
+/** Only owners make events; the rest of the file runs as an exec. */
+const createEvent = async (name: string, date: string) => {
+  const before = (global as any).__execDb;
+  (global as any).__execDb = env.authenticatedContext('owner1', { email: 'owner1@example.com' }).firestore();
+  try {
+    return await createAsSignedIn(name, date, 'owner1');
+  } finally {
+    (global as any).__execDb = before;
+  }
+};
 
 const checkins = async (eventId: string) => {
   let n = -1;
@@ -47,16 +59,16 @@ const checkins = async (eventId: string) => {
 
 describe('events data against the rules', () => {
   it('createEvent writes the event with no non-member count on it', async () => {
-    const id = await createEvent('Welcome Night', '2026-09-10', 'exec1');
+    const id = await createEvent('Welcome Night', '2026-09-10');
     await env.withSecurityRulesDisabled(async (ctx) => {
       expect((await getDoc(doc(ctx.firestore(), `events/${id}`))).data()).toEqual({
-        name: 'Welcome Night', date: '2026-09-10', createdBy: 'exec1',
+        name: 'Welcome Night', date: '2026-09-10', createdBy: 'owner1',
       });
     });
   });
 
   it('checkInAtDoor of an active member writes the check-in', async () => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     const res = await checkInAtDoor(id, 'alice', 'exec1');
     expect(res.outcome).toBe('member');
     expect(res.member).toMatchObject({ uid: 'alice', name: 'Alice Wu' });
@@ -69,7 +81,7 @@ describe('events data against the rules', () => {
   });
 
   it('a second scan is a duplicate with firstScannedAt and still one doc', async () => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     await checkInAtDoor(id, 'alice', 'exec1');
     const res = await checkInAtDoor(id, 'alice', 'exec1');
     expect(res.outcome).toBe('duplicate');
@@ -78,7 +90,7 @@ describe('events data against the rules', () => {
   });
 
   it('two concurrent scans give exactly one check-in', async () => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     const [a, b] = await Promise.all([checkInAtDoor(id, 'alice', 'exec1'), checkInAtDoor(id, 'alice', 'exec1')]);
     expect([a.outcome, b.outcome].sort()).toEqual(['duplicate', 'member']);
     expect(await checkins(id)).toBe(1);
@@ -86,21 +98,21 @@ describe('events data against the rules', () => {
 
   it('scans of the same card at the same moment never end in an error', async () => {
     for (let i = 0; i < 10; i++) {
-      const id = await createEvent('E', '2026-09-10', 'exec1');
+      const id = await createEvent('E', '2026-09-10');
       const outcomes = (await Promise.all([1, 2, 3].map(() => checkInAtDoor(id, 'alice', 'exec1')))).map((r) => r.outcome);
       expect(outcomes.sort()).toEqual(['duplicate', 'duplicate', 'member']);
     }
   }, 30_000);
 
   it('pending and expired members are not-member and nothing is written', async () => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     expect((await checkInAtDoor(id, 'bob', 'exec1')).outcome).toBe('not-member');
     expect((await checkInAtDoor(id, 'carol', 'exec1')).outcome).toBe('not-member');
     expect(await checkins(id)).toBe(0);
   });
 
   it('a paid member with no approved photo is checked in and flagged; a voided payment is not paid', async () => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'users/alice'), { photoPath: null }, { merge: true });
     });
@@ -119,12 +131,12 @@ describe('events data against the rules', () => {
   });
 
   it('an unknown member throws', async () => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     await expect(checkInAtDoor(id, 'ghost', 'exec1')).rejects.toThrow('Unknown member');
   });
 
   it('addNonMember twice makes the count 2', async () => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     await addNonMember(id);
     await addNonMember(id);
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -176,7 +188,7 @@ describe('undoing a check-in against the rules', () => {
 
   /** An event with alice checked in by exec1. */
   async function scanned() {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     await checkInAtDoor(id, 'alice', 'exec1');
     const checkin = await read(`events/${id}/checkins/alice`);
     return { id, checkin };
@@ -207,7 +219,7 @@ describe('undoing a check-in against the rules', () => {
   });
 
   it.each([0, 1000, 123456000, 999999000])('the app and the rules agree on the entry ID for %d nanoseconds', async (nanos) => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     const scannedAt = new Timestamp(1_789_000_000, nanos);
     await seed([[`events/${id}/checkins/alice`, { uid: 'alice', name: 'Alice Wu', scannedAt, scannedBy: 'exec1' }]]);
     await undoCheckIn(id, { uid: 'alice', scannedAt }, 'exec1');
@@ -340,7 +352,7 @@ describe('undoing a check-in against the rules', () => {
   });
 
   it.each([[450, 450], [0, 900], [400, 1]])('deletes %d check-ins and %d entries, more than one group holds', async (nCheckins, nLogs) => {
-    const id = await createEvent('E', '2026-09-10', 'exec1');
+    const id = await createEvent('E', '2026-09-10');
     await seed([
       ...Array.from({ length: nCheckins }, (_, i): [string, object] => [`events/${id}/checkins/p${i}`, { uid: `p${i}` }]),
       ...Array.from({ length: nLogs }, (_, i): [string, object] => [`events/${id}/undoneCheckins/p${i}_1`, { uid: `p${i}` }]),

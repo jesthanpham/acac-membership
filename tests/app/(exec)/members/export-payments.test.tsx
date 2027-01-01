@@ -8,6 +8,8 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn() }),
   useFocusEffect: (cb: () => void) => jest.requireActual('react').useEffect(cb, [cb]),
 }));
+let mockRole = 'owner';
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { role: mockRole } }) }));
 jest.mock('@/ui/saveTextFile', () => ({ saveTextFile: jest.fn(async () => {}) }));
 jest.mock('@/data/photos', () => ({ photoObjectUrl: jest.fn(async () => 'blob:x') }));
 jest.mock('@/data/memberships', () => ({ listMembers: jest.fn(async () => []), listPayments: jest.fn(), listPaymentYears: jest.fn() }));
@@ -27,6 +29,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   (listPaymentYears as jest.Mock).mockResolvedValue([year, lastYear]);
   (listPayments as jest.Mock).mockResolvedValue({ rows: [paid()], truncated: false });
+});
+
+test('only owners see it', async () => {
+  mockRole = 'exec';
+  await render(<Members />);
+  mockRole = 'owner';
+  expect(screen.queryByRole('button', { name: 'Export payments' })).toBeNull();
 });
 
 test('saves this year by default, says how much it holds, and closes', async () => {

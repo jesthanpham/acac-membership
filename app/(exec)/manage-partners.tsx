@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { groupByCategory, setPartnerHidden, usePartnersState, type PartnerRow } from '@/data/partners';
+import { OwnerOnly } from '@/exec/OwnerOnly';
 import { PartnerForm } from '@/exec/PartnerForm';
 import { saveErrorText } from '@/exec/saveError';
 import { useSaving } from '@/exec/useSaving';
@@ -11,6 +12,14 @@ import { EmptyState, Flag, ListRow, LiveRegion, Notice, OfflineBanner, OfflineSt
 import { color, hairline, radius, space, type, width } from '@/ui/theme';
 
 export default function ManagePartners() {
+  return (
+    <OwnerOnly job="editPartners" title="Manage partners">
+      <Partners />
+    </OwnerOnly>
+  );
+}
+
+function Partners() {
   const router = useRouter();
   const wide = useWide();
   const { partners, loading, error, offline } = usePartnersState(true);
