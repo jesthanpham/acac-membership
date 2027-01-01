@@ -2,8 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Roles: member, exec, owner. An owner can do everything an exec can. No rule here lets anyone become an
-    // owner: that is set by hand in the console.
+    // Roles: member, exec, owner. Execs do the booth and the door: take payments and undo their own, match people to
+    // the paid list, approve photos, check people in. An owner can do all of that and runs everything else. To move a
+    // job between the two, swap isExec() and isOwner() in its rule and in src/domain/roles.ts. No rule here lets anyone
+    // become an owner: that is set by hand in the console.
     function signedIn() {
       return request.auth != null;
     }
@@ -104,11 +106,11 @@ service cloud.firestore {
 
       // Your own doc: name and pending photo only. Once a photo is approved or a payment is recorded (that is when
       // the member number is given) the name is locked, so a card can't be renamed to someone else after an exec
-      // has checked it or taken money for it.
+      // has checked it or taken money for it. An exec's own name is always locked: it goes on the payments they record.
       function selfUpdateOk() {
         return changed().hasOnly(['name', 'searchName', 'pendingPhotoPath'])
           && (namesUnchanged()
-            || (resource.data.get('photoPath', null) == null && resource.data.get('memberNo', null) == null && namesOk()))
+            || (resource.data.role != 'exec' && resource.data.get('photoPath', null) == null && resource.data.get('memberNo', null) == null && namesOk()))
           && (!('pendingPhotoPath' in changed())
             || request.resource.data.pendingPhotoPath == null
             || inOwnFolder(uid, request.resource.data.pendingPhotoPath));
@@ -122,12 +124,12 @@ service cloud.firestore {
               || (resource.data.role == 'exec' && request.resource.data.role == 'member')));
       }
 
-      // The pending photo can be left, cleared (reject), or moved to photoPath (approve). photoPath can also be
-      // cleared. An exec can never point either field at a photo of their choosing.
+      // The pending photo can be left, cleared (reject), or moved to photoPath (approve). Only an owner can clear
+      // photoPath. Nobody can point either field at a photo of their choosing.
       function photoReviewOk() {
         return (!('pendingPhotoPath' in changed()) || request.resource.data.pendingPhotoPath == null)
           && (!('photoPath' in changed())
-            || request.resource.data.photoPath == null
+            || (request.resource.data.photoPath == null && isOwner())
             || (request.resource.data.photoPath == resource.data.get('pendingPhotoPath', null)
               && request.resource.data.pendingPhotoPath == null
               && inOwnFolder(uid, request.resource.data.photoPath)));
@@ -143,11 +145,11 @@ service cloud.firestore {
           && getAfter(memberCounter()).data.lastUid == uid;
       }
 
-      // Someone else's doc. Renaming stays allowed because a member with an approved photo can't fix their own name.
+      // Someone else's doc. Owners can rename, because a member with an approved photo can't fix their own name.
       function execUpdateOk() {
         return changed().hasOnly(['role', 'photoPath', 'pendingPhotoPath', 'name', 'searchName', 'memberNo'])
           && (!('memberNo' in changed()) || memberNoOk())
-          && (namesUnchanged() || namesOk())
+          && (namesUnchanged() || (isOwner() && namesOk()))
           && roleChangeOk()
           && photoReviewOk();
       }
@@ -206,16 +208,18 @@ service cloud.firestore {
       }
 
       // An imported payment takes no money now, so it must say why: an exec checked their ID against the name on the
-      // list, or an import carried last year's match over. Phones on the old app send neither and are refused.
+      // list, or an owner's import carried last year's match over. Phones on the old app send neither and are refused.
       function proofOk() {
         return request.resource.data.method == 'imported'
           ? request.resource.data.keys().hasAny(['idChecked', 'carriedOver'])
             && request.resource.data.get('idChecked', true) == true
             && request.resource.data.get('carriedOver', true) == true
+            && (!('carriedOver' in request.resource.data) || isOwner())
           : !request.resource.data.keys().hasAny(['idChecked', 'carriedOver']);
       }
 
       // A payment as an exec records it. The ID is {year}_{uid}; year matches membershipYear() in the app.
+      // Execs record payments for the year going on now; an owner's import can be for the next one.
       // `extra` is what may be there besides the usual fields.
       function paymentOk(extra) {
         return request.resource.data.keys().hasOnly(
@@ -225,6 +229,7 @@ service cloud.firestore {
             ['uid', 'year', 'method', 'markedBy', 'markedByName', 'paidAt', 'voidedAt', 'voidedBy'])
           && request.resource.data.uid is string
           && yearOk(request.resource.data.year, 0)
+          && (request.resource.data.year == membershipYearAt(request.time) || isOwner())
           && membershipId == request.resource.data.year + '_' + request.resource.data.uid
           && request.resource.data.method in ['cash', 'etransfer', 'imported']
           && request.resource.data.markedBy == request.auth.uid
@@ -235,8 +240,10 @@ service cloud.firestore {
           && proofOk();
       }
 
+      // Execs undo the payments they recorded; an owner can undo any.
       function voidOk() {
-        return changed().hasOnly(['voidedAt', 'voidedBy'])
+        return (resource.data.get('markedBy', null) == request.auth.uid || isOwner())
+          && changed().hasOnly(['voidedAt', 'voidedBy'])
           && request.resource.data.voidedAt == request.time
           && request.resource.data.voidedBy == request.auth.uid;
       }
@@ -288,7 +295,34 @@ service cloud.firestore {
           && resource.data.year in request.resource.data.previousYears;
       }
 
-      // Match an unclaimed entry to a member, or free it again. Never straight from one member to another.
+      // For execs, an entry only changes hands together with the payment that explains it: matched in the same write as
+      // the payment it stands for, or freed in the same write that undoes the holder's payment.
+      function paymentAfter(uid) {
+        return getAfter(/databases/$(database)/documents/memberships/$(resource.data.year + '_' + uid)).data;
+      }
+
+      function matchedNow() {
+        return text(request.resource.data.claimedBy, 128)
+          && (resource.data.claimedBy == null || resource.data.claimedBy == request.resource.data.claimedBy)
+          && paymentAfter(request.resource.data.claimedBy).method == 'imported'
+          && paymentAfter(request.resource.data.claimedBy).markedBy == request.auth.uid
+          && paymentAfter(request.resource.data.claimedBy).paidAt == request.time;
+      }
+
+      function freedNow() {
+        return request.resource.data.claimedBy == null
+          && resource.data.claimedBy != null
+          && paymentAfter(resource.data.claimedBy).voidedBy == request.auth.uid
+          && paymentAfter(resource.data.claimedBy).voidedAt == request.time;
+      }
+
+      function execClaimOk() {
+        return changed().hasOnly(['claimedBy', 'importedBy'])
+          && request.resource.data.importedBy == request.auth.uid
+          && (matchedNow() || freedNow());
+      }
+
+      // An owner can also match or free an entry by itself. Never straight from one member to another.
       function claimOk() {
         return changed().hasOnly(['claimedBy', 'importedBy'])
           && request.resource.data.importedBy == request.auth.uid
@@ -297,10 +331,10 @@ service cloud.firestore {
             || (resource.data.claimedBy == null && text(request.resource.data.claimedBy, 128)));
       }
 
-      allow create: if isExec() && entryOk()
+      allow create: if isOwner() && entryOk()
         && request.resource.data.claimedBy == null
         && !('previousYears' in request.resource.data);
-      allow update: if isExec() && (claimOk() || renewalOk());
+      allow update: if (isOwner() && (claimOk() || renewalOk())) || (isExec() && execClaimOk());
       allow delete: if isOwner();
     }
 
@@ -318,7 +352,7 @@ service cloud.firestore {
 
       // The non-member count has its own document (counts below). A phone on the old app still sends a zero here when
       // it makes an event. It can't change it, so its +1 shows an error rather than saving where nobody looks.
-      allow create: if isExec()
+      allow create: if isOwner()
         && request.resource.data.keys().hasOnly(['name', 'date', 'createdBy', 'nonMemberCount'])
         && request.resource.data.keys().hasAll(['name', 'date', 'createdBy'])
         && eventNameOk()
@@ -327,7 +361,7 @@ service cloud.firestore {
           || (request.resource.data.nonMemberCount is int && request.resource.data.nonMemberCount == 0))
         && request.resource.data.createdBy == request.auth.uid;
 
-      allow update: if isExec()
+      allow update: if isOwner()
         && changed().hasOnly(['name', 'date'])
         && (!('name' in changed()) || eventNameOk())
         && (!('date' in changed()) || eventDateOk());
@@ -420,7 +454,7 @@ service cloud.firestore {
     }
 
     match /partners/{partnerId} {
-      allow read: if signedIn() && (resource.data.hidden == false || isExec());
+      allow read: if signedIn() && (resource.data.hidden == false || isOwner());
 
       // The link is opened from members' phones, so it must be a web address.
       function partnerOk() {
@@ -436,8 +470,8 @@ service cloud.firestore {
           && request.resource.data.sortOrder is number;
       }
 
-      allow create, update: if isExec() && partnerOk();
-      allow delete: if isExec();
+      allow create, update: if isOwner() && partnerOk();
+      allow delete: if isOwner();
     }
   }
 }

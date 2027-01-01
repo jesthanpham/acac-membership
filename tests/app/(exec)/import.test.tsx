@@ -8,7 +8,8 @@ import ImportScreen from '../../../app/(exec)/import';
 const mockRouter = { push: jest.fn(), dismissTo: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
-jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { name: 'Exec One', role: 'exec' } }) }));
+let mockRole = 'owner';
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { name: 'Exec One', role: mockRole } }) }));
 jest.mock('@/data/imports', () => ({ importMemberList: jest.fn() }));
 
 const year = membershipYear(new Date());
@@ -29,6 +30,14 @@ const importTwo = async () => {
   await press('Import 2 people');
   await press('Import');
 };
+
+test('an exec who opens the address is told it is for owners', async () => {
+  mockRole = 'exec';
+  await render(<ImportScreen />);
+  mockRole = 'owner';
+  expect(screen.getByText('Only an owner can use this page')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
+});
 
 test('nothing can be imported before there is a list', async () => {
   await render(<ImportScreen />);

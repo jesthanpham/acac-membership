@@ -21,11 +21,22 @@ let env: RulesTestEnvironment;
 const year = membershipYear(new Date());
 setServerOffset(0); // the server runs on this machine
 
-const importList = async (rows: { name: string; email: string }[], forYear = year) => {
-  const { imported, renewed, skipped, failed } = await importMemberList(rows, { execUid: 'exec1', execName: 'exec1', year: forYear });
+const signIn = (uid: string) => ((global as any).__execDb = env.authenticatedContext(uid, { email: `${uid}@example.com` }).firestore());
+/** Importing is an owner's job; the rest of the file runs as an exec. */
+const asOwner = async <T>(job: () => Promise<T>): Promise<T> => {
+  signIn('owner1');
+  try {
+    return await job();
+  } finally {
+    signIn('exec1');
+  }
+};
+const runImport = async (rows: { name: string; email: string }[], forYear = year) => {
+  const { imported, renewed, skipped, failed } = await importMemberList(rows, { execUid: 'owner1', execName: 'owner1', year: forYear });
   expect(failed).toEqual([]);
   return { imported, renewed, skipped };
 };
+const importList = (...args: Parameters<typeof runImport>) => asOwner(() => runImport(...args));
 const ALAN = { idCheckedName: 'Alan' };
 /** Read and write as the server would, past the rules. */
 const stored = async (path: string) => {
@@ -51,11 +62,12 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'users/exec1'), memberUser('exec1', { role: 'exec' }));
+    await setDoc(doc(db, 'users/owner1'), memberUser('owner1', { role: 'owner' }));
     await setDoc(doc(db, 'users/alice'), memberUser('alice', { name: 'Alice Wu', searchName: 'alice wu', pendingPhotoPath: 'photos/alice/1.jpg' }));
     await setDoc(doc(db, 'users/bob'), memberUser('bob', { name: 'Bob', searchName: 'bob', pendingPhotoPath: 'photos/mallory/1.jpg' }));
     await setDoc(doc(db, 'users/carol'), memberUser('carol', { name: 'Carol', searchName: 'carol', email: 'alan@example.com' }));
   });
-  (global as any).__execDb = env.authenticatedContext('exec1', { email: 'exec1@example.com' }).firestore();
+  signIn('exec1');
 });
 
 describe('exec tools against the rules', () => {
@@ -205,7 +217,7 @@ describe('import tools against the rules', () => {
       await seedDoc('memberships/2000-01_alice', oldMembership);
       expect(await importList(rows)).toEqual({ imported: 0, renewed: 1, skipped: 0 });
       const previousYears = { '2000-01': { name: 'Alan Old', claimedBy: 'alice' } };
-      expect(await stored('importedMembers/alan@x.ca')).toEqual({ name: 'Alan', email: 'alan@x.ca', year, claimedBy: null, importedBy: 'exec1', previousYears });
+      expect(await stored('importedMembers/alan@x.ca')).toEqual({ name: 'Alan', email: 'alan@x.ca', year, claimedBy: null, importedBy: 'owner1', previousYears });
       await linkImport('alan@x.ca', 'alice', 'exec1', null, ALAN);
       expect(await stored('importedMembers/alan@x.ca')).toMatchObject({ claimedBy: 'alice', previousYears });
       expect(await stored(`memberships/${year}_alice`)).toMatchObject({ method: 'imported' });
@@ -218,7 +230,7 @@ describe('import tools against the rules', () => {
       await seedDoc('importedMembers/alan@x.ca', { ...old, year: shiftYear(year, -1) });
       expect(await importList(rows)).toEqual({ imported: 0, renewed: 1, skipped: 0 });
       expect(await stored('importedMembers/alan@x.ca')).toMatchObject({ year, claimedBy: 'alice' });
-      expect(await stored(`memberships/${year}_alice`)).toMatchObject({ method: 'imported', markedBy: 'exec1', voidedAt: null, carriedOver: true });
+      expect(await stored(`memberships/${year}_alice`)).toMatchObject({ method: 'imported', markedBy: 'owner1', voidedAt: null, carriedOver: true });
       expect(await stored('users/alice')).toMatchObject({ memberNo: 1 });
     });
     it('leaves entries of the same or a newer year alone', async () => {
@@ -232,11 +244,11 @@ describe('import tools against the rules', () => {
       await seedDoc('importedMembers/alan@x.ca', old);
       const many = Array.from({ length: 250 }, (_, i) => ({ name: `N${i}`, email: `n${i}@x.ca` }));
       expect(await importList([...many, ...rows])).toEqual({ imported: 250, renewed: 1, skipped: 0 });
-      expect(await stored('importedMembers/n249@x.ca')).toEqual({ name: 'N249', email: 'n249@x.ca', year, claimedBy: null, importedBy: 'exec1' });
+      expect(await stored('importedMembers/n249@x.ca')).toEqual({ name: 'N249', email: 'n249@x.ca', year, claimedBy: null, importedBy: 'owner1' });
     }, 30000);
-    it('two execs importing at once renew once and lose no history', async () => {
+    it('two owners importing at once renew once and lose no history', async () => {
       await seedDoc('importedMembers/alan@x.ca', old);
-      const res = await Promise.all([importList(rows), importList(rows)]);
+      const res = await asOwner(() => Promise.all([runImport(rows), runImport(rows)]));
       expect(res.map((r) => r.renewed).sort()).toEqual([0, 1]);
       expect((await stored('importedMembers/alan@x.ca')).previousYears).toEqual({ '2000-01': { name: 'Alan Old', claimedBy: 'alice' } });
     });
@@ -258,7 +270,7 @@ describe('import tools against the rules', () => {
     const carol = { name: 'Carol', email: 'alan@example.com' }; // the email on Carol's account
     await importList([alan]);
     await seedDoc(`importedMembers/${carol.email}`, { ...carol, year, claimedBy: 'carol', importedBy: 'exec1' });
-    const report = await importMemberList([alan, carol, { name: 'Zed', email: 'zed@x.ca' }], { execUid: 'exec1', year: next });
+    const report = await asOwner(() => importMemberList([alan, carol, { name: 'Zed', email: 'zed@x.ca' }], { execUid: 'owner1', year: next }));
     expect(report).toMatchObject({ imported: 1, renewed: 1, failed: [], kept: [{ ...alan, why: 'not-signed-up' }] });
     expect(await stored('importedMembers/alan@x.ca')).toMatchObject({ year, claimedBy: null });
     expect(await stored(`importedMembers/${carol.email}`)).toMatchObject({ year: next, claimedBy: null });
@@ -307,6 +319,10 @@ describe('import tools against the rules', () => {
     expect(m.idChecked).toBe(true);
     expect(m.previous[0]).toEqual(older); // as it was
     expect(m.previous[1]).toMatchObject({ method: 'imported', idChecked: null, carriedOver: null });
+  });
+  it('an exec cannot import', async () => {
+    const report = await importMemberList([{ name: 'Zed', email: 'zed@x.ca' }], { execUid: 'exec1', year });
+    expect(report).toMatchObject({ imported: 0, chunks: [{ reason: 'You do not have permission to import.' }] });
   });
   it('linkImport refuses a member who already paid', async () => {
     await importList([{ name: 'Al', email: 'al@x.ca' }]);

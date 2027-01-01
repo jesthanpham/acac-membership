@@ -59,7 +59,7 @@ test('the non-member count loads, goes up with +1 and shows on the event page', 
 });
 
 test('a list pasted from Google Forms is previewed, then imported without its bad line', async ({ phone }) => {
-  await signIn(phone, DEMO.exec);
+  await signIn(phone, DEMO.owner);
   await phone.goto('/import');
   await phone.getByLabel('Or paste the list').fill(
     [

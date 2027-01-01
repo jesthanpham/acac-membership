@@ -8,7 +8,8 @@ import Events from '../../../app/(exec)/events/index';
 const mockRouter = { push: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/firebase', () => ({ db: {} }));
-jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', user: null, uid: 'exec1' }) }));
+let mockRole = 'owner';
+jest.mock('@/auth/useSession', () => ({ useSession: () => ({ status: 'signed-in', uid: 'exec1', user: { role: mockRole } }) }));
 jest.mock('@/data/events', () => ({ useEvents: jest.fn(), createEvent: jest.fn() }));
 
 const set = (state: object) => (useEvents as jest.Mock).mockReturnValue({ events: [], loaded: true, error: false, offline: false, ...state });
@@ -24,6 +25,7 @@ const fill = async (name: string, date: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRole = 'owner';
   set({});
   (createEvent as jest.Mock).mockResolvedValue('new1');
 });
@@ -44,6 +46,16 @@ test('loading, offline and empty lists read differently', async () => {
   set({});
   await view.rerender(<Events />);
   expect(screen.getByText('No events yet')).toBeTruthy();
+});
+
+test('an exec sees the events but cannot make one', async () => {
+  mockRole = 'exec';
+  const view = await render(<Events />);
+  expect(screen.getByText('They show up here once an owner creates one.')).toBeTruthy();
+  set({ events: [event] });
+  await view.rerender(<Events />);
+  expect(screen.getByText('Mooncake Night')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'New event' })).toBeNull();
 });
 
 test('lists events with readable dates, and is a first page with no way back', async () => {

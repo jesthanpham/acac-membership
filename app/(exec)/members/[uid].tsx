@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSession } from '@/auth/useSession';
 import { isPaid } from '@/domain/cardStatus';
 import { formatMemberNo } from '@/domain/memberNo';
-import { isExecRole } from '@/domain/roles';
+import { isExecRole, mayDo } from '@/domain/roles';
 import { MemberPayment } from '@/exec/MemberPayment';
 import { MemberPhotos, useShownPhoto } from '@/exec/MemberPhotos';
 import { MemberRole } from '@/exec/MemberRole';
@@ -57,7 +57,7 @@ export default function MemberDetail() {
         member={data.member}
         membership={data.membership}
         year={year}
-        exec={{ uid: execUid, name: user.name, owner: user.role === 'owner' }}
+        exec={{ uid: execUid, name: user.name, owner: user.role === 'owner', undoAny: mayDo(user.role, 'undoAnyPayment') }}
         busy={busy}
         change={change}
         outdated={failed}

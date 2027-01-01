@@ -21,10 +21,10 @@ afterAll(async () => {
 beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
-    await setDoc(doc(ctx.firestore(), 'users/exec1'), memberUser('exec1', { role: 'exec' }));
+    await setDoc(doc(ctx.firestore(), 'users/owner1'), memberUser('owner1', { role: 'owner' }));
     await setDoc(doc(ctx.firestore(), 'users/alice'), memberUser('alice'));
   });
-  (global as any).__execDb = env.authenticatedContext('exec1', { email: 'exec1@example.com' }).firestore();
+  (global as any).__execDb = env.authenticatedContext('owner1', { email: 'owner1@example.com' }).firestore();
 });
 
 const memberSees = async () => {
@@ -34,7 +34,7 @@ const memberSees = async () => {
 };
 
 describe('partners data against the rules', () => {
-  it('a partner an exec saves appears in the member query; hiding removes it', async () => {
+  it('a partner an owner saves appears in the member query; hiding removes it', async () => {
     const id = await savePartner({ name: 'Cafe', discount: '10%', category: 'Food', address: null, url: 'cafe.ca' });
     await savePartner({ name: 'Gym', discount: '5%', category: 'Fitness', address: '1 Main', url: null });
     expect(await memberSees()).toEqual(['Cafe', 'Gym']);

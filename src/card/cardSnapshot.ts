@@ -15,6 +15,8 @@ export type CardSnapshot = {
   savedAt: number;
   /** The card's owner was an exec when saved, so a reload can keep exec pages while the profile loads. */
   exec?: boolean;
+  /** The same for an owner, who has the More tab too. */
+  owner?: boolean;
 };
 
 export const SNAPSHOT_KEY = 'acac.card.v1';
@@ -63,6 +65,7 @@ export function loadSnapshot(): CardSnapshot | null {
       offsetMs: typeof s.offsetMs === 'number' ? s.offsetMs : 0,
       savedAt: typeof s.savedAt === 'number' ? s.savedAt : 0,
       exec: s.exec === true,
+      owner: s.owner === true,
     };
   } catch {
     return null;

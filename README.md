@@ -18,8 +18,8 @@ It's a web app, made with Expo (React Native) and exported as a website, so a st
 There are three roles:
 
 - Member: sign up, show the card, browse partner discounts, send a new photo.
-- Exec: everything a member can do, plus mark payments (cash or e-transfer) and undo them, approve or reject photos, scan cards at the door, import the paid list, and edit events and partners.
-- Owner: everything an exec can do, plus make someone an exec, take exec away and delete events. An owner can only be set by hand in the Firebase console.
+- Exec: everything a member can do, plus the booth and the door: mark payments (cash or e-transfer) and undo the ones they recorded, match people to the paid list, approve or reject photos, and scan cards.
+- Owner: everything an exec can do, plus run the club's side: add and remove execs, import the paid list, export payments, undo any payment, and edit events and partners. There can be more than one. An owner can only be set by hand in the Firebase console.
 
 ## What the card shows
 
@@ -49,15 +49,15 @@ Online, the clock uses server time and checks it again each time the app comes b
 
 At the booth, a student signs up and their card says Not paid yet. They pay, an exec scans the card, checks the photo against their face and taps Mark paid: cash or Mark paid: e-transfer. The card changes on their phone without a reload. A photo can also be added after sign-up.
 
-About 150 people paid for 2026-27 before the app existed. An exec imports that list as a CSV. When someone on it signs up with the same email and confirms it, the `claimImportedMembership` Cloud Function (code that runs on Firebase's servers) marks them paid. An exec still has to approve their photo.
+About 150 people paid for 2026-27 before the app existed. An owner imports that list as a CSV. When someone on it signs up with the same email and confirms it, the `claimImportedMembership` Cloud Function (code that runs on Firebase's servers) marks them paid. An exec still has to approve their photo.
 
 If they signed up with another email, an exec can match them to their entry by hand (Match to paid list). The exec has to check their ID against the name on the list first, and the payment records that they did. The app also shows execs whether an account's email is confirmed, since anyone can sign up with someone else's address.
 
-A membership covers one school year (Sept 1 to Aug 31, Toronto time). Undo payment keeps the record, marked as voided with who undid it. Marking that person paid again for the same year replaces it. Export payments saves one year as a CSV for the treasurer, including undone payments and people on the imported list who haven't signed up.
+A membership covers one school year (Sept 1 to Aug 31, Toronto time). Undo payment (your own, or any for an owner) keeps the record, marked as voided with who undid it. Marking that person paid again for the same year replaces it. Export payments, for owners, saves one year as a CSV for the treasurer, including undone payments and people on the imported list who haven't signed up.
 
 ## At the door
 
-An exec opens an event's scanner on their phone:
+An owner creates the event, and an exec opens its scanner on their phone:
 
 - Green "Member price", with their photo. Attendance is saved. It clears itself 1.5 seconds after the photo shows.
 - Amber "Photo didn't load. Check ID." if the photo fails or takes more than 4 seconds. Attendance is saved, and the screen waits for a tap.

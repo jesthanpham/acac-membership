@@ -9,6 +9,7 @@ import { formatYear, membershipYear, shiftYear } from '@/domain/membershipYear';
 import { NO_SERVER_TIME, serverDate } from '@/domain/serverClock';
 import { ImportPreview } from '@/exec/ImportPreview';
 import { ImportOutcome, ImportSummary, mergeReports } from '@/exec/ImportSummary';
+import { OwnerOnly } from '@/exec/OwnerOnly';
 import { useSaving } from '@/exec/useSaving';
 import { reportFailure } from '@/report/reportFailure';
 import { Button, Field } from '@/ui/form';
@@ -18,6 +19,14 @@ import { color, space, type } from '@/ui/theme';
 const NOTHING = { rows: [], errors: [] };
 
 export default function ImportScreen() {
+  return (
+    <OwnerOnly job="importList" title="Import list">
+      <Import />
+    </OwnerOnly>
+  );
+}
+
+function Import() {
   const router = useRouter();
   const { uid, user } = useSession();
   const thisYear = membershipYear(serverDate());

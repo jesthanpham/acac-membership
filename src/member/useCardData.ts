@@ -72,10 +72,11 @@ export function useCardData({ status: sessionStatus, user, uid }: Session): Card
   const name = user?.name;
   const memberNo = user?.memberNo ?? null;
   const exec = isExecRole(user?.role);
+  const owner = user?.role === 'owner';
   useEffect(() => {
     if (checkedAt === null || !liveStatus || !name || !qrValue) return;
-    saveSnapshot({ name, status: liveStatus, year: cardYear, memberNo, photoPath, photoDataUrl: photoBytes, qrValue, offsetMs, savedAt: checkedAt, exec });
-  }, [checkedAt, liveStatus, name, cardYear, memberNo, photoPath, photoBytes, qrValue, offsetMs, exec]);
+    saveSnapshot({ name, status: liveStatus, year: cardYear, memberNo, photoPath, photoDataUrl: photoBytes, qrValue, offsetMs, savedAt: checkedAt, exec, owner });
+  }, [checkedAt, liveStatus, name, cardYear, memberNo, photoPath, photoBytes, qrValue, offsetMs, exec, owner]);
 
   // Set while what is on screen is an older answer: the saved copy, or live records since the connection dropped.
   const oldSince = live ? (fromCache ? checkedAt : null) : (snapshot?.savedAt ?? null);

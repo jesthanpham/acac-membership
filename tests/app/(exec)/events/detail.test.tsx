@@ -111,6 +111,7 @@ test('offline before the check-ins came, it does not claim there are none', asyn
 });
 
 test('renames an event', async () => {
+  mockRole = 'owner';
   await render(<EventDetail />);
   await press('Edit event');
   await fireEvent.changeText(screen.getByDisplayValue('Welcome Night'), 'Frosh Night');
@@ -120,6 +121,7 @@ test('renames an event', async () => {
 });
 
 test('a failed rename keeps the form open', async () => {
+  mockRole = 'owner';
   (updateEvent as jest.Mock).mockRejectedValueOnce(new Error('x'));
   await render(<EventDetail />);
   await press('Edit event');
@@ -127,8 +129,10 @@ test('a failed rename keeps the form open', async () => {
   expect(screen.getByText("Couldn't save the event. Try again.")).toBeTruthy();
 });
 
-test('an exec is not offered Delete', async () => {
+test('an exec is offered neither Edit nor Delete, but can scan', async () => {
   await render(<EventDetail />);
+  expect(screen.queryByRole('button', { name: 'Edit event' })).toBeNull();
+  expect(canScan()).toBe(true);
   expect(screen.queryByRole('button', { name: 'Delete event' })).toBeNull();
 });
 

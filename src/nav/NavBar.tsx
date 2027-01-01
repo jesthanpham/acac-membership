@@ -14,9 +14,9 @@ const inset = (base: number, side: keyof Insets, insets: Insets) =>
 
 /**
  * The bottom bar on a phone, or the side rail on a wide window. Members have a single tab, so without `tabs`
- * this only makes room for the update bar.
+ * this only makes room for the update bar. `more`: the More tab too, which only owners need.
  */
-export function NavBar({ tabs, wide, insets }: { tabs: boolean; wide: boolean; insets: Insets }) {
+export function NavBar({ tabs, more, wide, insets }: { tabs: boolean; more: boolean; wide: boolean; insets: Insets }) {
   const router = useRouter();
   const pathname = usePathname();
   const showUpdate = useAutoUpdate(!tabs);
@@ -39,7 +39,7 @@ export function NavBar({ tabs, wide, insets }: { tabs: boolean; wide: boolean; i
     else router.navigate(href, { dangerouslySingular: true });
   };
 
-  const items = TABS.map((item) => {
+  const items = TABS.filter((item) => more || item.key !== 'more').map((item) => {
     const selected = item.key === active;
     const tint = selected ? color.forest : color.muted;
     return (

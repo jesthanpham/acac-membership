@@ -140,7 +140,7 @@ Nobody can become an owner from the app, so the first one is set in the console.
 2. Firebase console > Authentication > Users: copy their **User UID**.
 3. Firestore > `users` > the document named with that UID.
 4. Change the field `role` from `member` to `owner` (a string, all lowercase). Don't add a second `role` field.
-5. The exec tabs (Card, Members, Events, More) show up in their app. If not, reload it.
+5. The owner tabs (Card, Members, Events, More) show up in their app. If not, reload it. Execs get the same without More.
 
 The owner then makes execs in the app: Members > open the person > **Make exec**. Only an owner can add or
 remove execs. Set a second owner the same way as the first, so one lost login isn't a lockout.
@@ -153,7 +153,7 @@ remove execs. Set a second owner the same way as the first, so one lost login is
    Ann Lee,ann@example.com
    ```
    Take out anyone who hasn't paid first. The app doesn't read a "Paid" column: everyone on the list counts as paid.
-2. More > **Import list**. Pick **This year**, choose the file or paste the list, check the preview and the skipped
+2. As an owner, More > **Import list**. Pick **This year**, choose the file or paste the list, check the preview and the skipped
    lines, then Import. If a line says **Unclosed quote**, everything after it was not read: fix the file and load it
    again. Importing twice is safe.
 3. People on the list turn active once they join with that same email **and confirm it** from the email they get. Their
@@ -167,7 +167,7 @@ remove execs. Set a second owner the same way as the first, so one lost login is
 Do this once before the real booth day, at the booth spot, on campus Wi-Fi, with two execs and two test phones.
 
 1. Make a QR code for the site address, print it large with "Scan to join ACAC", and test it with two phones.
-2. Sign up on a test phone from the sign and time it. If Wi-Fi is bad it gives up after about 30 to 40 seconds and
+2. As an owner, make a test event: execs can't. Then sign up on a test phone from the sign and time it. If Wi-Fi is bad it gives up after about 30 to 40 seconds and
    says so. Note where the signal is good.
 3. Run the real-phone test below.
 4. Delete the test people with `scripts/delete-member.mjs` and `--delete-memberships` (see [`DATA.md`](DATA.md)).
@@ -228,7 +228,7 @@ Offline and updates:
 - [ ] Open the card online, close the app, turn on airplane mode, open it again. The card, photo and QR show, with
       "Offline. Last checked …".
 - [ ] Deploy a small change. The phone shows **Update ready**, and Reload brings in the new version.
-- [ ] As an exec, Members > **Export payments** from the home-screen app. The CSV saves or opens.
+- [ ] As an owner, Members > **Export payments** from the home-screen app. The CSV saves or opens.
 - [ ] iPhone: Share > Add to Home Screen. Android: **Install** under the card. It opens full screen from the icon.
 
 ### Get an email when the app fails
@@ -254,7 +254,7 @@ the real file and line. What a report holds is in [`DATA.md`](DATA.md).
 
 ## 9. Fixing a payment mistake
 
-An exec opens the person in Members and taps **Undo payment**, then marks the right person paid, or picks the right
+The exec who recorded the payment, or any owner, opens the person in Members and taps **Undo payment**, then marks the right person paid, or picks the right
 method. The undone payment stays in the export, marked as voided, even if the same person is marked paid again for
 that year.
 

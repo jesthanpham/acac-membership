@@ -14,6 +14,7 @@ const snap: CardSnapshot = {
   offsetMs: 1234,
   savedAt: 1000,
   exec: false,
+  owner: false,
 };
 
 const storage = installFakeStorage();

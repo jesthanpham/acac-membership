@@ -220,7 +220,7 @@ describe('the saved card', () => {
     signedIn({ role });
     await render(<MemberHome />);
     await push(PAID);
-    expect(savedCard().exec).toBe(exec);
+    expect(savedCard()).toMatchObject({ exec, owner: role === 'owner' });
   });
 });
 

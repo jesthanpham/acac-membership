@@ -85,7 +85,7 @@ export type ChangeMember = ReturnType<typeof useMember>['change'];
 export type SectionProps = {
   uid: string;
   member: UserDoc;
-  exec: { uid: string; name: string; owner: boolean };
+  exec: { uid: string; name: string; owner: boolean; undoAny: boolean };
   busy: string | null;
   change: ChangeMember;
   /** Tell the exec how it went, at the top of the page. */
